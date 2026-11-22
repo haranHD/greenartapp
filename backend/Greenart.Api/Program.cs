@@ -121,12 +121,14 @@ static string NormalizePostgresConnectionString(string connection)
 {
     if (string.IsNullOrWhiteSpace(connection)) return connection;
 
-    if (connection.StartsWith("postgres://", StringComparison.OrdinalIgnoreCase) ||
-        connection.StartsWith("postgresql://", StringComparison.OrdinalIgnoreCase))
+    var cleaned = connection.Trim().Trim('"', '\'');
+
+    if (cleaned.StartsWith("postgres://", StringComparison.OrdinalIgnoreCase) ||
+        cleaned.StartsWith("postgresql://", StringComparison.OrdinalIgnoreCase))
     {
         try
         {
-            var uri = new Uri(connection);
+            var uri = new Uri(cleaned);
             var userInfo = uri.UserInfo.Split(':');
             var username = userInfo.Length > 0 ? Uri.UnescapeDataString(userInfo[0]) : "";
             var password = userInfo.Length > 1 ? Uri.UnescapeDataString(userInfo[1]) : "";
@@ -141,25 +143,39 @@ static string NormalizePostgresConnectionString(string connection)
                 Database = database,
                 Username = username,
                 Password = password,
-                SslMode = Npgsql.SslMode.Prefer
+                SslMode = Npgsql.SslMode.Prefer,
+                TrustServerCertificate = true
             };
             return builder.ConnectionString;
         }
         catch
         {
-            return connection;
+            return cleaned;
         }
     }
 
-    return connection;
+    try
+    {
+        var builder = new Npgsql.NpgsqlConnectionStringBuilder(cleaned)
+        {
+            TrustServerCertificate = true
+        };
+        return builder.ConnectionString;
+    }
+    catch
+    {
+        return cleaned;
+    }
 }
 
 // Configure PostgreSQL + PostGIS Persistence
-var rawConnectionString = builder.Configuration.GetConnectionString("DefaultConnection")
+var rawConnectionString = (builder.Configuration["DATABASE_URL"]
+    ?? Environment.GetEnvironmentVariable("DATABASE_URL")
+    ?? builder.Configuration.GetConnectionString("DefaultConnection")
     ?? Environment.GetEnvironmentVariable("ConnectionStrings__DefaultConnection")
     ?? builder.Configuration["DB_CONNECTION_STRING"]
     ?? Environment.GetEnvironmentVariable("DB_CONNECTION_STRING")
-    ?? "Host=localhost;Port=5432;Database=greenart_db;Username=postgres";
+    ?? "Host=localhost;Port=5432;Database=greenart_db;Username=postgres")?.Trim().Trim('"', '\'');
 
 var connectionString = NormalizePostgresConnectionString(rawConnectionString);
 
@@ -568,15 +584,18 @@ if (app.Configuration.GetValue<bool>("Database:InitializeOnStartup", true))
             {
                 var pendingMigrations = (await dbContext.Database.GetPendingMigrationsAsync()).ToList();
                 bool isDev = app.Environment.IsDevelopment();
-                bool autoMigrateConfigured = app.Configuration.GetValue<bool>("Database:AutoMigrate", isDev);
+                bool autoMigrateConfigured = app.Configuration.GetValue<bool>("Database:AutoMigrate", false)
+                    || string.Equals(Environment.GetEnvironmentVariable("AUTO_MIGRATE"), "true", StringComparison.OrdinalIgnoreCase)
+                    || !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("DATABASE_URL"))
+                    || isDev;
 
                 if (pendingMigrations.Count > 0)
                 {
-                    if (isDev || autoMigrateConfigured)
+                    if (autoMigrateConfigured)
                     {
                         logger.LogInformation("Applying {Count} pending database migration(s)...", pendingMigrations.Count);
                         await dbContext.Database.MigrateAsync();
-                        if (app.Configuration.GetValue<bool>("Database:SeedPilotData"))
+                        if (app.Configuration.GetValue<bool>("Database:SeedPilotData", true) || !await dbContext.LandPriceRecords.AnyAsync())
                             await LandPriceDataSeeder.SeedAsync(dbContext, logger);
                     }
                     else
@@ -592,10 +611,9 @@ if (app.Configuration.GetValue<bool>("Database:InitializeOnStartup", true))
                 else
                 {
                     logger.LogInformation("Database schema is up to date. No pending migrations.");
-                    if (isDev || autoMigrateConfigured)
+                    if (app.Configuration.GetValue<bool>("Database:SeedPilotData", true) || !await dbContext.LandPriceRecords.AnyAsync())
                     {
-                        if (app.Configuration.GetValue<bool>("Database:SeedPilotData"))
-                            await LandPriceDataSeeder.SeedAsync(dbContext, logger);
+                        await LandPriceDataSeeder.SeedAsync(dbContext, logger);
                     }
                 }
 

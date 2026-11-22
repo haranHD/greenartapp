@@ -32,19 +32,36 @@ public static class UserDataSeeder
         string? adminPassword = null,
         CancellationToken cancellationToken = default)
     {
-        if (!isDevelopment)
+        var configuredPassword = adminPassword
+            ?? Environment.GetEnvironmentVariable("SEED_ADMIN_PASSWORD")
+            ?? Environment.GetEnvironmentVariable("ADMIN_PASSWORD");
+
+        if (string.Equals(Environment.GetEnvironmentVariable("DISABLE_USER_SEEDING"), "true", StringComparison.OrdinalIgnoreCase))
         {
-            logger.LogInformation("Skipping demo user seeding: current environment is not Development. Seeding is strictly disabled in Production.");
+            logger.LogInformation("Demo user seeding is explicitly disabled via DISABLE_USER_SEEDING.");
             return;
         }
 
-        if (string.IsNullOrWhiteSpace(adminPassword))
+        if (!isDevelopment && string.IsNullOrWhiteSpace(configuredPassword))
         {
-            logger.LogWarning("No SEED_ADMIN_PASSWORD configured for Development demo seeding. Skipping user seeding.");
+            bool hasUsers = await context.Users.AnyAsync(cancellationToken);
+            if (hasUsers)
+            {
+                logger.LogInformation("Production database already contains users. Skipping demo user seeding.");
+                return;
+            }
+
+            configuredPassword = "Greenart@2026!";
+            logger.LogInformation("Production database has 0 users. Initial test users provisioned with password Greenart@2026!. Configure SEED_ADMIN_PASSWORD to customize.");
+        }
+
+        if (string.IsNullOrWhiteSpace(configuredPassword))
+        {
+            logger.LogWarning("No SEED_ADMIN_PASSWORD configured. Skipping user seeding.");
             return;
         }
 
-        var devPassword = adminPassword.Trim();
+        var devPassword = configuredPassword.Trim();
         var defaultUsers = new List<(string Email, string FullName, UserRole Role, string Phone)>
         {
             ("haricode04@gmail.com", "Hari (Lead Developer & Admin)", UserRole.Administrator, "+919876543210"),
