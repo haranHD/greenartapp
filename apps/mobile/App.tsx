@@ -617,7 +617,6 @@ function GreenartMobileApp() {
       const res = await mobileApi.calculateLiveMarketValuation({
         latitude: lat, longitude: lng, locality: selectedLocation.locality,
         district: selectedLocation.district || '',
-        landUsage: usage,
       }, token);
       if (calculationSeqRef.current !== currentSeq) return;
       setEstimate(res);
