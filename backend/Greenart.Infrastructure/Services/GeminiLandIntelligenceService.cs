@@ -135,7 +135,8 @@ public class GeminiLandIntelligenceService : IGeminiLandIntelligenceService
             generationConfig = new
             {
                 responseMimeType = "application/json",
-                temperature = 0.2
+                temperature = 0.0,
+                seed = 42
             }
         };
 
@@ -573,7 +574,8 @@ Respond strictly in valid JSON format:
             generationConfig = new
             {
                 responseMimeType = "application/json",
-                temperature = 0.2
+                temperature = 0.0,
+                seed = 42
             }
         };
 

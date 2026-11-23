@@ -10,6 +10,7 @@ using Greenart.Domain.Enums;
 using Greenart.Domain.ValueObjects;
 using Greenart.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using NetTopologySuite.Geometries;
 
 namespace Greenart.Api.Pricing;
@@ -41,7 +42,7 @@ public static partial class PriceResearchEndpoints
     };
 
     private static async Task<IResult> GenerateMobileResearch(MobilePriceResearchRequest input, ClaimsPrincipal user,
-        LandPriceDbContext db, ILandMarketResearchService research, IConfiguration config, ILandPriceRepository repository, IGeocodingService geocoding, IGeminiLandIntelligenceService geminiService, CancellationToken ct)
+        LandPriceDbContext db, ILandMarketResearchService research, IConfiguration config, ILandPriceRepository repository, IGeocodingService geocoding, IGeminiLandIntelligenceService geminiService, IMemoryCache memoryCache, CancellationToken ct)
     {
         IResult Complete(MarketPriceRangeDto? range, string status, bool cached, string message, Guid? researchId = null)
         {
@@ -91,6 +92,12 @@ public static partial class PriceResearchEndpoints
         if (input.RequestId == Guid.Empty) return Results.BadRequest(new { error = "A request ID is required." });
         if (!double.IsFinite(input.Latitude) || !double.IsFinite(input.Longitude) || !TamilNaduGeoBounds.IsWithinTamilNadu(input.Latitude, input.Longitude))
             return Results.BadRequest(new { error = "Select a valid Tamil Nadu map point for asking-price research." });
+
+        var liveCacheKey = $"live-valuation:{Math.Round(input.Latitude, 3):F3}:{Math.Round(input.Longitude, 3):F3}:{(input.Locality ?? "").Trim().ToLowerInvariant()}:{input.LandUsage}";
+        if (input.LiveValuation && memoryCache.TryGetValue(liveCacheKey, out LiveMarketValuationResponse? cachedLive) && cachedLive != null)
+        {
+            return Results.Ok(cachedLive);
+        }
         var pinOnly = input.LiveValuation && input.LandUsage == 0;
         var locationResolved = IsResolvedLocation(input.Locality, input.District);
         if (!locationResolved)
@@ -180,7 +187,7 @@ public static partial class PriceResearchEndpoints
 
                 if (cleanEstimate != null && cleanEstimate.EstimatedRatePerCent > 0)
                 {
-                    return Results.Ok(new LiveMarketValuationResponse("Success", new(input.Latitude, input.Longitude),
+                    var liveResp = new LiveMarketValuationResponse("Success", new(input.Latitude, input.Longitude),
                         input.Locality ?? "", input.District ?? "", new LiveMarketPriceDto(
                             cleanEstimate.EstimatedRatePerCent,
                             cleanEstimate.RatePerSqFt,
@@ -191,7 +198,10 @@ public static partial class PriceResearchEndpoints
                             now,
                             now,
                             "Residential"),
-                        cleanEstimate.MarketSummary));
+                        cleanEstimate.MarketSummary);
+
+                    memoryCache.Set(liveCacheKey, liveResp, TimeSpan.FromDays(7));
+                    return Results.Ok(liveResp);
                 }
 
                 return Complete(null, "AuthorizedSourcesMissing", false, "");
