@@ -24,7 +24,7 @@ public static partial class PriceResearchEndpoints
     }
     private static async Task RunGroundedResearch(PriceResearch item, ILandMarketResearchService service, LandPriceDbContext db, CancellationToken ct) {
         var outcome = await service.AnalyzeAsync(new LandResearchInput(item.Id, item.Latitude, item.Longitude, item.Locality,
-            item.District, item.Taluk, item.LandUsage, item.InputArea ?? 0, item.InputAreaUnit, item.CoverageRadiusMeters,
+            item.District, item.Taluk, item.LandUsage, item.InputArea, item.InputAreaUnit, item.CoverageRadiusMeters,
             item.RoadAccess, item.Context, ReadAuthorizedSources(item)), ct);
         var a = outcome.Research;
         var proposal = new ModelPriceProposal("Gemini", a.ModelName, a.Status == "PassedEvidenceReview" ? "Proposed" : a.Status,
@@ -62,8 +62,8 @@ public static partial class PriceResearchEndpoints
         admin.MapPost("/{id:guid}/sources", async (Guid id, AuthorizedMarketSourcesRequest request, LandPriceDbContext db, ClaimsPrincipal user, CancellationToken ct) => {
             var original = await db.PriceResearch.SingleOrDefaultAsync(x => x.Id == id, ct);
             if (original == null) return Results.NotFound(); CheckVersion(original, request.Version);
-            if (request.Sources == null || request.Sources.Length < 3 || request.Sources.Length > 8)
-                return Results.BadRequest(new { error = "Supply 3–8 distinct source references with retrieval/storage/display permission." });
+            if (request.Sources == null || request.Sources.Length < 1 || request.Sources.Length > 8)
+                return Results.BadRequest(new { error = "Supply 1–8 distinct source references with retrieval/storage/display permission." });
             foreach (var source in request.Sources) {
                 if (source == null || string.IsNullOrWhiteSpace(source.Name) || source.Name.Length > 300 ||
                     !Greenart.Infrastructure.Services.SafeMarketEvidenceRetriever.IsPublicUrl(source.Url) ||
@@ -75,7 +75,7 @@ public static partial class PriceResearchEndpoints
                 return Results.BadRequest(new { error = "Source references must be distinct." });
             var item = original;
             if (original.ProposalsJson != "[]" || original.ResearchResultJson != "{}" || original.Status != "Draft") {
-                if (!original.InputArea.HasValue) return Results.Conflict(new { error = "Legacy inputs have no land area. Create a complete new research request." });
+                if (original.PipelineVersion != "GroundedGeminiV1" && !original.InputArea.HasValue) return Results.Conflict(new { error = "Create a new research request for this legacy record." });
                 var already = await db.PriceResearch.AsNoTracking().FirstOrDefaultAsync(x => x.SupersedesResearchId == original.Id, ct);
                 if (already != null) return Results.Conflict(new { error = "A follow-up already exists. Select that exercise before registering different sources." });
                 item = new PriceResearch(original.Locality, original.District, original.Latitude, original.Longitude, original.LandUsage, original.CoverageRadiusMeters, original.RoadAccess, original.Context);
@@ -91,7 +91,7 @@ public static partial class PriceResearchEndpoints
             var original = await db.PriceResearch.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct);
             if (original == null) return Results.NotFound(); CheckVersion(original, request.Version);
             if (original.Status == "Researching") return Results.Conflict(new { error = "Research is already running. Refresh the queue or use recovery after an interruption." });
-            if (!original.InputArea.HasValue || !service.IsConfigured) return Results.Conflict(new { error = "A valid land area and configured grounded Gemini are required. Create a complete new request if legacy inputs are missing." });
+            if (original.PipelineVersion != "GroundedGeminiV1" || !service.IsConfigured) return Results.Conflict(new { error = "A grounded research request and configured Gemini are required." });
             PriceResearch item;
             await MobileResearchGate.WaitAsync(ct);
             try {
@@ -120,7 +120,7 @@ public static partial class PriceResearchEndpoints
             var accepted = assessment?.Evidence.Where(e => e.Status == "EligibleAskingObservation" && review != null && review.AcceptedEvidenceIds.Contains(e.Id)).ToArray() ?? [];
             var visible = (item.Status is "Draft" or "BrokerReviewed" or "Approved") && assessment?.Status == "PassedEvidenceReview" && review?.Status == "PassedEvidenceReview"
                 && assessment.GroundingStatus == "AuthorizedSourcesRetrieved" && assessment.ResearchTimestampUtc <= now
-                && assessment.ResearchTimestampUtc > now.AddDays(-ResearchCacheDays(config)) && accepted.Length >= 3
+                && assessment.ResearchTimestampUtc > now.AddDays(-ResearchCacheDays(config)) && accepted.Length >= 1
                 && accepted.All(e => e.Observation.ObservationDate.HasValue && e.Observation.ObservationDate.Value.Date <= now.Date
                     && e.Observation.ObservationDate.Value.Date >= now.Date.AddDays(-ResearchSourceMaxAge(config)));
             return Results.Ok(new { researchId = id, locality = item.Locality, district = item.District,

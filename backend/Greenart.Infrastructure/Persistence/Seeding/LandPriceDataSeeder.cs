@@ -56,7 +56,7 @@ public static class LandPriceDataSeeder
             sourceReference: "SRO Sulur Doc 3412/2023",
             observationDate: new DateTime(2023, 11, 14, 0, 0, 0, DateTimeKind.Utc),
             verificationStatus: VerificationStatus.Verified,
-            isSynthetic: false,
+            isSynthetic: true,
             notes: "Registered sale deed; rectangular plot facing 30ft panchayat road."
         ),
         new(
@@ -76,7 +76,7 @@ public static class LandPriceDataSeeder
             sourceReference: "SRO Sulur Doc 1089/2024",
             observationDate: new DateTime(2024, 2, 20, 0, 0, 0, DateTimeKind.Utc),
             verificationStatus: VerificationStatus.Verified,
-            isSynthetic: false,
+            isSynthetic: true,
             notes: "Verified transaction; DTCP approved layout."
         ),
         new(
@@ -96,7 +96,7 @@ public static class LandPriceDataSeeder
             sourceReference: "Local Broker Listing #KP-94",
             observationDate: new DateTime(2024, 4, 10, 0, 0, 0, DateTimeKind.Utc),
             verificationStatus: VerificationStatus.Unverified,
-            isSynthetic: false,
+            isSynthetic: true,
             notes: "Asking rate in local classifieds; negotiation margin expected."
         ),
         new(
@@ -116,7 +116,7 @@ public static class LandPriceDataSeeder
             sourceReference: "Client Research Document: Kannampalayam Layout Breakup",
             observationDate: new DateTime(2023, 9, 15, 0, 0, 0, DateTimeKind.Utc),
             verificationStatus: VerificationStatus.Unverified,
-            isSynthetic: false,
+            isSynthetic: true,
             notes: "Client-supplied historical indicative rate; labelled as research estimate."
         ),
         new(
@@ -136,7 +136,7 @@ public static class LandPriceDataSeeder
             sourceReference: "TNREGINET 2024 Guideline Value",
             observationDate: new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc),
             verificationStatus: VerificationStatus.Verified,
-            isSynthetic: false,
+            isSynthetic: true,
             notes: "Statutory guideline valuation benchmark from TN Registration Dept."
         ),
 
@@ -160,7 +160,7 @@ public static class LandPriceDataSeeder
             sourceReference: "SRO Sulur Doc 844/2024",
             observationDate: new DateTime(2024, 3, 12, 0, 0, 0, DateTimeKind.Utc),
             verificationStatus: VerificationStatus.Verified,
-            isSynthetic: false,
+            isSynthetic: true,
             notes: "Corner plot with twin road frontage."
         ),
         new(
@@ -180,7 +180,7 @@ public static class LandPriceDataSeeder
             sourceReference: "SRO Sulur Doc 1420/2024",
             observationDate: new DateTime(2024, 5, 2, 0, 0, 0, DateTimeKind.Utc),
             verificationStatus: VerificationStatus.Verified,
-            isSynthetic: false,
+            isSynthetic: true,
             notes: "Clear title verified with encumbrance certificate."
         ),
         new(
@@ -200,7 +200,7 @@ public static class LandPriceDataSeeder
             sourceReference: "Portal Listing #SLR-202",
             observationDate: new DateTime(2024, 6, 1, 0, 0, 0, DateTimeKind.Utc),
             verificationStatus: VerificationStatus.Unverified,
-            isSynthetic: false,
+            isSynthetic: true,
             notes: "Advertised residential plot rate."
         ),
         new(
@@ -220,7 +220,7 @@ public static class LandPriceDataSeeder
             sourceReference: "TNREGINET 2024 Guideline Value",
             observationDate: new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc),
             verificationStatus: VerificationStatus.Verified,
-            isSynthetic: false,
+            isSynthetic: true,
             notes: "Sulur statutory guideline valuation baseline."
         ),
 
@@ -244,7 +244,7 @@ public static class LandPriceDataSeeder
             sourceReference: "SRO Gandhipuram Doc 5122/2024",
             observationDate: new DateTime(2024, 4, 18, 0, 0, 0, DateTimeKind.Utc),
             verificationStatus: VerificationStatus.Verified,
-            isSynthetic: false,
+            isSynthetic: true,
             notes: "IT corridor residential development plot."
         ),
         new(
@@ -264,7 +264,7 @@ public static class LandPriceDataSeeder
             sourceReference: "SRO Gandhipuram Doc 6204/2024",
             observationDate: new DateTime(2024, 5, 29, 0, 0, 0, DateTimeKind.Utc),
             verificationStatus: VerificationStatus.Verified,
-            isSynthetic: false,
+            isSynthetic: true,
             notes: "Gated layout near IT SEZ."
         ),
         new(
@@ -284,7 +284,7 @@ public static class LandPriceDataSeeder
             sourceReference: "Online Listing #SVP-882",
             observationDate: new DateTime(2024, 6, 12, 0, 0, 0, DateTimeKind.Utc),
             verificationStatus: VerificationStatus.Unverified,
-            isSynthetic: false,
+            isSynthetic: true,
             notes: "Premium asking rate near tech park."
         ),
         new(
@@ -304,7 +304,7 @@ public static class LandPriceDataSeeder
             sourceReference: "TNREGINET 2024 Guideline Value",
             observationDate: new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc),
             verificationStatus: VerificationStatus.Verified,
-            isSynthetic: false,
+            isSynthetic: true,
             notes: "Saravanampatti statutory guideline benchmark."
         )
     };

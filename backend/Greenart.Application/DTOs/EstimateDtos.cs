@@ -51,7 +51,8 @@ public record AskingPriceReferenceDto(
     decimal MinRatePerSqFt,
     decimal MaxRatePerSqFt,
     string Notice,
-    string SectionLabel = "Asking Price Benchmark"
+    string SectionLabel = "Asking Price Benchmark",
+    IReadOnlyList<SaleObservationDto>? Observations = null
 );
 
 public record SourceCitationDto(
@@ -90,6 +91,12 @@ public record TotalValuationDto(
     decimal? TotalGuidelinePrice = null
 );
 
+public record SaleObservationDto(
+    Guid Id, string SourceReference, DateTime ObservationDate, string EvidenceCategory,
+    string VerificationStatus, decimal OriginalPrice, decimal Area, string AreaUnit,
+    decimal RatePerCent, string Locality, string LandUsage, CoordinatesDto Coordinates, double DistanceMeters
+);
+
 public record EstimateSuccessResponse(
     string Status,
     CoordinatesDto TargetCoordinates,
@@ -110,7 +117,21 @@ public record EstimateSuccessResponse(
     string SectionLabel = "Completed Transaction Evidence",
     string? GuidelineLookupStatus = null,
     string? GuidelineLookupMessage = null,
-    LiveMarketCompsDto? LiveMarketComps = null
+    LiveMarketCompsDto? LiveMarketComps = null,
+    IReadOnlyList<SaleObservationDto>? Observations = null,
+    string? EvidenceNotice = null
+);
+
+public record CleanLandEstimateResult(
+    decimal EstimatedRatePerCent,
+    decimal MinRatePerCent,
+    decimal MaxRatePerCent,
+    decimal RatePerSqFt,
+    decimal MinRatePerSqFt,
+    decimal MaxRatePerSqFt,
+    decimal RatePerAcre,
+    string MarketSummary,
+    string TierClassification
 );
 
 public record EstimateInsufficientDataResponse(

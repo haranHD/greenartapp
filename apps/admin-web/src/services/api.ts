@@ -167,6 +167,13 @@ export interface LiveMarketCompsDto {
 }
 
 export interface EstimateSuccessResponse {
+  evidenceNotice?: string;
+  observations?: {
+    id: string;
+    ratePerCent: number;
+    sourceReference: string;
+    observationDate: string;
+  }[];
   status: 'Success';
   targetCoordinates: { latitude: number; longitude: number };
   searchRadiusMeters: number;
@@ -185,7 +192,7 @@ export interface EstimateSuccessResponse {
 }
 
 export interface EstimateInsufficientDataResponse {
-  status: 'InsufficientData';
+  status: 'InsufficientData' | 'NoLiveMarketData';
   targetCoordinates: { latitude: number; longitude: number };
   searchRadiusMeters: number;
   comparableRecordsFound: number;

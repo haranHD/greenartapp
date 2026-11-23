@@ -13,15 +13,14 @@ import {
   StyleSheet,
 } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { AreaUnit, UserProfile } from '@greenart/shared-types';
+import { UserProfile } from '@greenart/shared-types';
 import { authService, AuthState } from './src/services/auth';
 import { locationService } from './src/services/location';
 
 import {
   mobileApi,
   LandRecordDto,
-  EstimateApiResponse,
-  EstimateSuccessResponse,
+  LiveMarketValuationResponse,
   LocalityReference,
   LocalitySuggestionDto,
   NearbyLandRecordDto,
@@ -137,7 +136,6 @@ function GreenartMobileApp() {
   const [activeLocality, setActiveLocality] = useState<string>('Kannampalayam');
   const [activeDistrict, setActiveDistrict] = useState<string>('Coimbatore');
   const [landUsage, setLandUsage] = useState<number>(1);
-  const [displayUnit, setDisplayUnit] = useState<'Cent' | 'SqFt' | 'Acre'>('Cent');
 
   // Search & Navigation State
   const [showAdvancedCoords, setShowAdvancedCoords] = useState<boolean>(false);
@@ -150,7 +148,7 @@ function GreenartMobileApp() {
   // Valuation Calculation State
   const [loadingEstimate, setLoadingEstimate] = useState<boolean>(false);
   const [estimateError, setEstimateError] = useState<string | null>(null);
-  const [estimate, setEstimate] = useState<EstimateApiResponse | null>(null);
+  const [estimate, setEstimate] = useState<LiveMarketValuationResponse | null>(null);
 
   // Real Valuation History (Session Saved Valuations)
   const [valuationHistory, setValuationHistory] = useState<ValuationHistoryItem[]>([]);
@@ -222,11 +220,7 @@ function GreenartMobileApp() {
       const res = await locationService.requestForegroundLocation();
       if (res.success && res.location) {
         setUserDeviceLocation({ latitude: res.location.latitude, longitude: res.location.longitude });
-        setTargetLat(res.location.latitude);
-        setTargetLng(res.location.longitude);
-        setLatInput(res.location.latitude.toFixed(4));
-        setLngInput(res.location.longitude.toFixed(4));
-        setActiveLocality('My Current Location');
+        handleSelectCoordinates(res.location.latitude, res.location.longitude, 'My Current Location');
         setLocationStatusMessage(`Centered map on current location (lat: ${res.location.latitude.toFixed(4)}, lng: ${res.location.longitude.toFixed(4)})`);
       } else {
         setLocationStatusMessage(res.errorMessage || 'Location permission was declined. Manual search is active.');
@@ -336,59 +330,19 @@ function GreenartMobileApp() {
 
   const currentUsageObj = LAND_USAGES.find((u) => u.id === landUsage) || LAND_USAGES[0];
 
-  const handleGenerateValuationPdf = (estSuccess: EstimateSuccessResponse) => {
-    const reportId = `GA-VAL-2026-TN-${Math.floor(10000 + Math.random() * 90000)}`;
-    const extentCent = 5.0;
-    const medianRatePerCent = estSuccess.priceRangePerCent.medianRate;
-    const extentSqFt = Math.round(extentCent * 435.6);
-    const totalEstimatedMedianValue = Math.round(medianRatePerCent * extentCent);
-
+  const handleGenerateValuationPdf = (result: Extract<LiveMarketValuationResponse, { status: 'Success' }>) => {
     const report: ValuationPdfReport = {
-      reportId,
+      reportId: `GA-VAL-${new Date().getFullYear()}-TN-${Date.now()}`,
       generatedAt: new Date().toISOString(),
       targetLocation: {
-        locality: activeLocality,
-        district: activeDistrict || 'Not specified',
+        locality: result.locality,
+        district: result.district,
         state: 'Tamil Nadu',
-        coordinates: { latitude: targetLat, longitude: targetLng },
+        coordinates: result.targetCoordinates,
       },
-      landUsage: currentUsageObj.label as any,
-      extentCent,
-      extentSqFt,
-      valuationRange: {
-        minRatePerCent: estSuccess.priceRangePerCent.minRate,
-        p25RatePerCent: estSuccess.priceRangePerCent.percentile25,
-        medianRatePerCent: estSuccess.priceRangePerCent.medianRate,
-        p75RatePerCent: estSuccess.priceRangePerCent.percentile75,
-        maxRatePerCent: estSuccess.priceRangePerCent.maxRate,
-        totalEstimatedMedianValue,
-        unit: AreaUnit.Cent,
-      },
-      guidelineReference: estSuccess.governmentGuidelineReference
-        ? {
-          guidelineRatePerCent: estSuccess.governmentGuidelineReference.guidelineRatePerCent,
-          guidelineRatePerSqFt: estSuccess.governmentGuidelineReference.guidelineRatePerSqFt,
-          locality: estSuccess.governmentGuidelineReference.locality || activeLocality,
-        }
-        : undefined,
-      factorBreakdown: estSuccess.factorBreakdown,
-      comparablesCount: estSuccess.comparableRecordCount,
-      comparables: nearbyRecords.slice(0, 5).map((nr) => ({
-        id: nr.id,
-        locality: nr.locality,
-        ratePerCent: nr.normalizedRatePerCent,
-        distanceMeters: nr.distanceMeters,
-        observationDate: nr.observationDate,
-        sourceCategory: nr.sourceCategory as any,
-        verificationStatus: nr.verificationStatus as any,
-      })),
-      confidence: estSuccess.confidence as any,
-      verificationHash: Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join(''),
-      disclaimer:
-        estSuccess.disclaimer ||
-        'Indicative statistical estimate derived strictly from recent 1,000m comparables; not an official legal appraisal or guaranteed sale price.',
+      landUsage: result.price.comparableLandCategory ?? "Unspecified",
+      price: result.price,
     };
-
     setValuationPdfReport(report);
     setPdfModalVisible(true);
   };
@@ -584,11 +538,7 @@ function GreenartMobileApp() {
   const [isLocatingAddress, setIsLocatingAddress] = useState<boolean>(false);
   const [addressLocateStatus, setAddressLocateStatus] = useState<string | null>(null);
 
-  // Micro-Location Valuation Multiplier State
-  const [researchArea, setResearchArea] = useState('');
-  const [researchAreaUnit, setResearchAreaUnit] = useState('Cent');
-  const [selectedRoadFrontage, setSelectedRoadFrontage] = useState<string>('Main Road / Highway (40ft-100ft)');
-  const [selectedAmenities, setSelectedAmenities] = useState<string>('Near Bus Stand / Commercial Transit Apex');
+  // Property details supplied by the user
 
   const handleLocateAddress = async (rawAddress: string) => {
     if (!rawAddress || !rawAddress.trim()) return;
@@ -642,7 +592,7 @@ function GreenartMobileApp() {
       return;
     }
     handleSelectCoordinates(lat, lng, 'Custom Coordinates');
-    executeCalculation(lat, lng, landUsage, undefined, undefined, { locality: 'Custom Coordinates' });
+    executeCalculation(lat, lng, landUsage, { locality: 'Custom Coordinates' });
   };
 
   // Valuation Calculation Action
@@ -650,48 +600,41 @@ function GreenartMobileApp() {
     lat: number = targetLat,
     lng: number = targetLng,
     usage: number = landUsage,
-    road: string = selectedRoadFrontage,
-    amenities: string = selectedAmenities,
-    subject: { locality: string; district?: string } = { locality: activeLocality, district: activeDistrict }
+    subject?: { locality: string; district?: string }
   ) => {
-    if (loadingEstimate) return;
+    if (loadingEstimate && !subject) return;
+    const selectedLocation = subject ?? { locality: activeLocality, district: activeDistrict };
     const currentSeq = ++calculationSeqRef.current;
     setLoadingEstimate(true);
     setEstimateError(null);
+    setEstimate(null);
     setEstimateStep('result');
     setActiveTab('estimate');
 
     try {
-      const res = await mobileApi.calculateEstimate(
-        lat,
-        lng,
-        usage,
-        1000,
-        subject.locality,
-        subject.district || undefined,
-        road,
-        amenities,
-        Number(researchArea) > 0 && Number.isFinite(Number(researchArea)) ? Number(researchArea) : undefined,
-        researchAreaUnit === 'SqFt' ? 1 : researchAreaUnit === 'Acre' ? 3 : 2
-      );
+      const token = authService.getAccessToken();
+      if (!token) throw new Error('Sign in again to check the market price.');
+      const res = await mobileApi.calculateLiveMarketValuation({
+        latitude: lat, longitude: lng, locality: selectedLocation.locality,
+        district: selectedLocation.district || '',
+        landUsage: usage,
+      }, token);
       if (calculationSeqRef.current !== currentSeq) return;
       setEstimate(res);
 
-      if (res && res.status === 'Success') {
-        const estSuccess = res as EstimateSuccessResponse;
-        const usageLabel = LAND_USAGES.find((u) => u.id === usage)?.label || 'Residential';
+      if (res.status === 'Success') {
+        const usageLabel = res.price.comparableLandCategory ?? 'Local comparables';
         const newHistoryItem: ValuationHistoryItem = {
           id: `${Date.now()}_${lat.toFixed(3)}_${lng.toFixed(3)}`,
-          locality: subject.locality,
-          district: subject.district || 'Not specified',
+          locality: res.locality,
+          district: res.district,
           targetLat: lat,
           targetLng: lng,
           landUsage: usage,
           landUsageLabel: usageLabel,
-          ratePerCent: estSuccess.priceRangePerCent.medianRate,
-          ratePerSqFt: estSuccess.priceRangePerSqFt.medianRate,
-          confidence: estSuccess.confidence,
-          comparableCount: estSuccess.comparableRecordCount,
+          ratePerCent: res.price.perCent,
+          ratePerSqFt: res.price.perSqFt,
+          basis: res.price.basis,
           calculatedAt: new Date().toLocaleTimeString('en-IN', {
             hour: '2-digit',
             minute: '2-digit',
@@ -871,16 +814,9 @@ function GreenartMobileApp() {
               setEstimateStep={setEstimateStep}
               activeLocality={activeLocality}
               activeDistrict={activeDistrict}
-              researchArea={researchArea}
-              setResearchArea={setResearchArea}
-              researchAreaUnit={researchAreaUnit}
-              setResearchAreaUnit={setResearchAreaUnit}
               targetLat={targetLat}
               targetLng={targetLng}
               landUsage={landUsage}
-              setLandUsage={setLandUsage}
-              displayUnit={displayUnit}
-              setDisplayUnit={setDisplayUnit}
               showAdvancedCoords={showAdvancedCoords}
               setShowAdvancedCoords={setShowAdvancedCoords}
               latInput={latInput}
@@ -889,17 +825,11 @@ function GreenartMobileApp() {
               setLngInput={setLngInput}
               handleManualCoordSubmit={handleManualCoordSubmit}
               executeCalculation={executeCalculation}
-              selectedRoadFrontage={selectedRoadFrontage}
-              setSelectedRoadFrontage={setSelectedRoadFrontage}
-              selectedAmenities={selectedAmenities}
-              setSelectedAmenities={setSelectedAmenities}
               loadingEstimate={loadingEstimate}
               estimateError={estimateError}
               estimate={estimate}
-              currentUsageObj={currentUsageObj}
               handleGenerateValuationPdf={handleGenerateValuationPdf}
               setActiveTab={setActiveTab}
-              setPreviousTab={setPreviousTab}
             />
           )}
 
@@ -908,13 +838,16 @@ function GreenartMobileApp() {
               bottomInset={insets.bottom}
               valuationHistory={valuationHistory}
               setValuationHistory={setValuationHistory}
-              setTargetLat={setTargetLat}
-              setTargetLng={setTargetLng}
-              setActiveLocality={setActiveLocality}
-              setLandUsage={setLandUsage}
-              executeCalculation={executeCalculation}
-              setActiveTab={setActiveTab}
-              setEstimateStep={setEstimateStep}
+              onStartValuation={() => {
+                setActiveTab('estimate');
+                setEstimateStep('selection');
+              }}
+              onOpenValuation={item => {
+                handleSelectCoordinates(item.targetLat, item.targetLng, item.locality);
+                setActiveDistrict(item.district);
+                setLandUsage(item.landUsage);
+                void executeCalculation(item.targetLat, item.targetLng, item.landUsage, item);
+              }}
             />
           )}
 
@@ -999,11 +932,8 @@ function GreenartMobileApp() {
           onClose={() => setDetailModalVisible(false)}
           onSubmitEnquiry={handleSubmitEnquiry}
           onOpenValuation={(loc, coords) => {
-            setActiveLocality(loc);
-            setTargetLat(coords.latitude);
-            setTargetLng(coords.longitude);
+            handleSelectCoordinates(coords.latitude, coords.longitude, loc);
             setActiveTab('estimate');
-            setEstimateStep('selection');
           }}
         />
 

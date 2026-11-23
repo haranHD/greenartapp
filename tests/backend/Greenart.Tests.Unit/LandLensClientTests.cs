@@ -419,7 +419,7 @@ public class LandLensClientTests
         });
         var result = Assert.IsType<EstimateInsufficientDataResponse>(await new EstimationEngine(new CoimbatorePilotRepository(), client)
             .EstimateMarketPriceAsync(new(11.4471,77.6840)));
-        Assert.Equal("InsufficientData", result.Status);
+        Assert.Equal("NoLiveMarketData", result.Status);
         Assert.Equal("Available", result.GuidelineLookupStatus);
         Assert.NotNull(result.GovernmentGuidelineReference);
         using var sent = JsonDocument.Parse(guidelineBody!);

@@ -7,6 +7,14 @@ public interface IGeminiLandIntelligenceService
 {
     bool IsConfigured { get; }
 
+    Task<CleanLandEstimateResult?> EstimatePriceAsync(
+        double latitude,
+        double longitude,
+        string locality,
+        string district,
+        LandUsageType landUsage,
+        CancellationToken ct = default);
+
     Task<AiLandPriceIntelligenceResponse?> AnalyzeLandPriceAsync(
         AiLandPriceIntelligenceRequest request,
         GuidelineReferenceDto? guidelineBenchmark,

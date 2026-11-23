@@ -2,7 +2,7 @@ using Greenart.Domain.Enums;
 namespace Greenart.Application.DTOs;
 
 public record LandResearchInput(Guid ResearchId, double Latitude, double Longitude, string Locality, string District,
-    string Taluk, LandUsageType LandUsage, decimal Area, string AreaUnit, int RadiusMeters, string RoadAccess, string Context, AuthorizedMarketSourceInput[]? AuthorizedSources = null);
+    string Taluk, LandUsageType LandUsage, decimal? Area, string AreaUnit, int RadiusMeters, string RoadAccess, string Context, AuthorizedMarketSourceInput[]? AuthorizedSources = null);
 public class MarketEvidenceCandidate
 {
     public string SourceName { get; set; } = "";
@@ -48,7 +48,7 @@ public class GroundedMarketAssessment
     public double Latitude { get; set; }
     public double Longitude { get; set; }
     public int LandCategory { get; set; }
-    public decimal RequestedArea { get; set; }
+    public decimal? RequestedArea { get; set; }
     public string RequestedAreaUnit { get; set; } = "";
     public int RadiusMeters { get; set; }
     public string ModelVersion { get; set; } = "";

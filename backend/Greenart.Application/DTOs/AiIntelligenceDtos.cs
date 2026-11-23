@@ -30,8 +30,8 @@ public record AiLandPriceIntelligenceResponse(
     string Locality,
     string District,
     string LandUsage,
-    decimal EstimatedCurrentPricePerCent,
-    decimal EstimatedCurrentPricePerSqFt,
+    decimal? EstimatedCurrentPricePerCent,
+    decimal? EstimatedCurrentPricePerSqFt,
     string PriceRangeSummary,
     string MarketSentiment,
     List<string> GrowthDrivers,
@@ -42,6 +42,7 @@ public record AiLandPriceIntelligenceResponse(
     string Model,
     DateTime GeneratedAtUtc,
     ValuationFactorBreakdownDto? FactorBreakdown = null,
-    string SectionLabel = "Completed Transaction Evidence"
+    string SectionLabel = "Completed Transaction Evidence",
+    IReadOnlyList<SaleObservationDto>? Observations = null
 );
 

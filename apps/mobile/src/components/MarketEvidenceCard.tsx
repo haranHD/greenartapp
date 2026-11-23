@@ -1,3 +1,4 @@
+import { convertCentToAcreRate } from '../utils/formatters';
 import React, { useState } from 'react';
 import { View, StyleSheet, Linking, useWindowDimensions } from 'react-native';
 import Feather from '@expo/vector-icons/Feather';
@@ -22,7 +23,7 @@ export function MarketEvidenceCard({ data, displayUnit }: { data: LiveMarketComp
   const cent = (n: number) => `₹${n.toFixed(2)}L`;
   const sqft = (n: number) => `₹${Math.round(n * 100000 / 435.6).toLocaleString('en-IN')}`;
   const acre = (n: number) => {
-    const total = n * 100000 * 0.75 * 100;
+    const total = convertCentToAcreRate(n * 100000);
     if (total >= 10000000) return `₹${(total / 10000000).toFixed(2)}Cr`;
     return `₹${(total / 100000).toFixed(2)}L`;
   };
@@ -38,8 +39,8 @@ export function MarketEvidenceCard({ data, displayUnit }: { data: LiveMarketComp
     ? `${sqft(data.minPricePerCentLakhs)} – ${sqft(data.maxPricePerCentLakhs)} / sq ft`
     : displayUnit === 'SqFt'
     ? `${cent(data.minPricePerCentLakhs)} – ${cent(data.maxPricePerCentLakhs)} / cent`
-    : `${cent(data.minPricePerCentLakhs)} – ${cent(data.maxPricePerCentLakhs)} / cent (retail)`;
-  const helperUnit = displayUnit === 'Acre' ? '1 acre = 100 cents (with 75% bulk layout factor applied)' : '1 cent = 435.6 sq ft';
+    : `${cent(data.minPricePerCentLakhs)} – ${cent(data.maxPricePerCentLakhs)} / cent`;
+  const helperUnit = displayUnit === 'Acre' ? '1 acre = 100 cents' : '1 cent = 435.6 sq ft';
 
   return <ScreenEntrance><View style={[s.card, compact && { padding: 16 }]}>
     <View style={s.header}><View style={s.headingGroup}><Feather name="layers" size={18} color="#047857" /><Text style={s.heading}>Market Evidence</Text></View>

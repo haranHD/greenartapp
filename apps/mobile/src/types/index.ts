@@ -34,8 +34,7 @@ export interface ValuationHistoryItem {
   landUsageLabel: string;
   ratePerCent: number;
   ratePerSqFt: number;
-  confidence: string;
-  comparableCount: number;
+  basis: 'AdvertisedAskingPrice' | 'VerifiedCompletedSale';
   calculatedAt: string;
 }
 

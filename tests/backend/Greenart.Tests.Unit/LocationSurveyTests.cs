@@ -106,7 +106,7 @@ public class LocationSurveyTests
     }
 
     [Fact]
-    public async Task GeminiService_CrossVerify_DeterministicFallback_CalibratesFromGuideline()
+    public async Task GeminiService_DoesNotGenerateMarketPriceFromGuidelineOrPremiumInputs()
     {
         var inMemoryConfig = new TestConfig(new Dictionary<string, string?>
         {
@@ -138,12 +138,7 @@ public class LocationSurveyTests
 
         var result = await geminiService.CrossVerifyIndicativeMarketPriceAsync(request, guideline, null);
 
-        Assert.NotNull(result);
-        Assert.True(result.PriceRangePerCent.MedianRate >= guideline.GuidelineRatePerCent, 
-            "Audited rate must respect the statutory guideline floor.");
-        Assert.Equal("Moderate", result.Confidence);
-        Assert.NotNull(result.FactorBreakdown);
-        Assert.True(result.FactorBreakdown.RoadFrontageAdjustmentPerCent > 0, "60ft main road should yield a positive frontage adjustment.");
+        Assert.Null(result);
     }
 
     [Fact]

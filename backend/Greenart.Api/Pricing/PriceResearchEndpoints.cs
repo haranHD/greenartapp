@@ -63,7 +63,7 @@ public static partial class PriceResearchEndpoints
             if (item == null) return Results.NotFound();
             CheckVersion(item, input.Version);
             if (!research.IsConfigured) return Results.Conflict(new { error = "Grounded Gemini research is not configured. Broker opinion review remains available separately." });
-            if (!item.InputArea.HasValue) return Results.BadRequest(new { error = "Create a research request with a valid land area before calling Gemini." });
+            if (item.PipelineVersion != "GroundedGeminiV1") return Results.BadRequest(new { error = "Create a grounded research request before calling Gemini." });
             item.StartResearch(); Audit(db, item, "ResearchStarted", user, "Draft");
             await db.SaveChangesAsync(ct); // Optimistic concurrency prevents duplicate paid starts.
             try
@@ -143,14 +143,13 @@ public static partial class PriceResearchEndpoints
                 x.Longitude >= longitude - .02 && x.Longitude <= longitude + .02)
                 .OrderByDescending(x => x.ApprovedAtUtc).ToListAsync(ct);
             var target = new GeoCoordinate(latitude, longitude);
-            var match = rows.Where(x => string.Equals(x.RoadAccess, roadAccess?.Trim(), StringComparison.OrdinalIgnoreCase))
+            var match = rows.Where(x => string.Equals(x.RoadAccess, (string.IsNullOrWhiteSpace(roadAccess) ? "Unknown" : roadAccess.Trim()), StringComparison.OrdinalIgnoreCase))
                 .Select(x => new { Item = x, Distance = target.DistanceToMeters(new GeoCoordinate(x.Latitude, x.Longitude)) })
                 .Where(x => x.Distance <= x.Item.CoverageRadiusMeters).OrderBy(x => x.Distance).FirstOrDefault()?.Item;
             return Results.Ok(new { range = match == null ? null : PublicDto(match) });
         }).WithTags("Price research").RequireRateLimiting("EstimatesRateLimit");
         app.MapGet("/api/v1/pricing/market-range", async (double latitude, double longitude, LandUsageType landUsage,
             string? roadAccess, decimal? area, string? areaUnit, LandPriceDbContext db,
-            [FromServices] ISurveyRequestService surveyService,
             IConfiguration config, CancellationToken ct) =>
         {
             if (!double.IsFinite(latitude) || !double.IsFinite(longitude) || latitude < 6 || latitude > 38 ||
@@ -163,63 +162,28 @@ public static partial class PriceResearchEndpoints
             var saved = await FindMarketRange(latitude, longitude, landUsage, roadAccess, db, ct, normalizedArea, ResearchCacheDays(config), ResearchSourceMaxAge(config));
             if (saved != null) return Results.Ok(new { range = saved });
 
-            // Check if there is an indicative or confirmed survey for this location
-            var surveys = await surveyService.GetAllSurveysAsync(ct: ct);
-            var nearbySurvey = surveys.FirstOrDefault(s =>
-                s.LandUsage == landUsage &&
-                Math.Abs(s.Latitude - latitude) < 0.015 &&
-                Math.Abs(s.Longitude - longitude) < 0.015);
-
-            if (nearbySurvey != null)
-            {
-                decimal rateCent = nearbySurvey.Status == "Confirmed" && nearbySurvey.ConfirmedRatePerCent.HasValue
-                    ? nearbySurvey.ConfirmedRatePerCent.Value
-                    : nearbySurvey.EstimatedRatePerCent;
-                decimal rateSqFt = nearbySurvey.Status == "Confirmed" && nearbySurvey.ConfirmedRatePerCent.HasValue
-                    ? Math.Round(rateCent / 435.6m, 2)
-                    : nearbySurvey.EstimatedRatePerSqFt;
-
-                var surveyRange = new MarketPriceRangeDto(
-                    ResearchId: nearbySurvey.Id,
-                    Locality: nearbySurvey.Locality,
-                    District: nearbySurvey.District,
-                    LandUsage: nearbySurvey.LandUsage.ToString(),
-                    RoadAccess: roadAccess ?? "Colony Road",
-                    CoverageRadiusMeters: 1000,
-                    LowPerCent: Math.Round(rateCent * 0.90m, 2),
-                    HighPerCent: Math.Round(rateCent * 1.10m, 2),
-                    LowPerSqFt: Math.Round(rateSqFt * 0.90m, 2),
-                    HighPerSqFt: Math.Round(rateSqFt * 1.10m, 2),
-                    Basis: "BrokerReviewed",
-                    ObservationCount: 1,
-                    ReviewedAtUtc: nearbySurvey.ConfirmedAtUtc,
-                    GeneratedAtUtc: nearbySurvey.CreatedAtUtc,
-                    ValidUntilUtc: DateTime.UtcNow.AddDays(30),
-                    Providers: new[] { "LocalRateSurvey" },
-                    Label: "Indicative Market Range",
-                    Notice: "Prevailing market range based on local area benchmarks and micro-location factors."
-                );
-                return Results.Ok(new { range = surveyRange });
-            }
-
             return Results.Ok(new { range = (MarketPriceRangeDto?)null });
         }).WithTags("Price research").RequireRateLimiting("EstimatesRateLimit");
     }
     // Read saved research only. This public lookup never starts provider calls or changes approval state.
     private static async Task<MarketPriceRangeDto?> FindMarketRange(double latitude, double longitude,
-        LandUsageType landUsage, string? roadAccess, LandPriceDbContext db, CancellationToken ct, decimal? areaSqFt = null, int cacheDays = 14, int maxSourceAgeDays = 90)
+        LandUsageType landUsage, string? roadAccess, LandPriceDbContext db, CancellationToken ct, decimal? areaSqFt = null, int cacheDays = 14, int maxSourceAgeDays = 90,
+        MobilePriceResearchRequest? live = null)
     {
         var now = DateTime.UtcNow;
         var target = new GeoCoordinate(latitude, longitude);
         var rows = await db.PriceResearch.AsNoTracking().Where(x => x.LandUsage == landUsage &&
             x.Latitude >= latitude - .02 && x.Latitude <= latitude + .02 &&
             x.Longitude >= longitude - .02 && x.Longitude <= longitude + .02).ToListAsync(ct);
-        var matching = rows.Where(x => string.Equals(x.RoadAccess, roadAccess?.Trim(), StringComparison.OrdinalIgnoreCase))
+        var matching = rows.Where(x => live == null
+                ? string.Equals(x.RoadAccess, (string.IsNullOrWhiteSpace(roadAccess) ? "Unknown" : roadAccess.Trim()), StringComparison.OrdinalIgnoreCase)
+                : string.Equals(x.Locality, live.Locality, StringComparison.OrdinalIgnoreCase) &&
+                  string.Equals(x.District, live.District, StringComparison.OrdinalIgnoreCase))
             .Select(x => new { Item = x, Distance = target.DistanceToMeters(new GeoCoordinate(x.Latitude, x.Longitude)) })
-            .Where(x => x.Distance <= x.Item.CoverageRadiusMeters).ToList();
+            .Where(x => x.Distance <= (live == null ? x.Item.CoverageRadiusMeters : Math.Min(x.Item.CoverageRadiusMeters, MobileResearchRadiusMeters))).ToList();
         var approved = matching.Where(x => x.Item.Status == "Approved" && x.Item.ValidUntilUtc > now)
             .OrderBy(x => x.Distance).ThenByDescending(x => x.Item.ApprovedAtUtc).FirstOrDefault()?.Item;
-        if (approved != null)
+        if (live == null && approved != null)
             return new(approved.Id, approved.Locality, approved.District, approved.LandUsage.ToString(),
                 approved.RoadAccess, approved.CoverageRadiusMeters, approved.LowPerCent!.Value, approved.HighPerCent!.Value,
                 Math.Round(approved.LowPerCent.Value / 435.6m, 2), Math.Round(approved.HighPerCent.Value / 435.6m, 2),
@@ -228,24 +192,37 @@ public static partial class PriceResearchEndpoints
                 0, null, "HumanReviewed", "NotApplicable");
 
         // The newest exercise at the nearest location supersedes older suggestions, including rejection/withdrawal.
-        var candidate = matching.Where(x => areaSqFt.HasValue && x.Item.AreaSqFt == areaSqFt).OrderBy(x => x.Distance).ThenByDescending(x => x.Item.CreatedAtUtc).FirstOrDefault()?.Item;
-        if (candidate == null || (candidate.Status != "Draft" && candidate.Status != "BrokerReviewed")) return null;
-        if (candidate.PipelineVersion != "GroundedGeminiV1" || areaSqFt == null || candidate.AreaSqFt != areaSqFt) return null;
+        var candidate = matching.Where(x => (live != null || areaSqFt.HasValue) && x.Item.AreaSqFt == areaSqFt).OrderBy(x => x.Distance).ThenByDescending(x => x.Item.CreatedAtUtc).FirstOrDefault()?.Item;
+        if (candidate == null || (candidate.Status != "Draft" && candidate.Status != "BrokerReviewed" && !(live != null && candidate.Status == "Approved"))) return null;
+        if (candidate.PipelineVersion != "GroundedGeminiV1" || candidate.AreaSqFt != areaSqFt) return null;
         var assessment = ReadResearch(candidate); var review = ReadReview(candidate);
         if (assessment?.Status != "PassedEvidenceReview" || review?.Status != "PassedEvidenceReview" ||
-            assessment.GroundingStatus != "AuthorizedSourcesRetrieved" || assessment.SourceCount < 3 || !assessment.LowPerCent.HasValue || !assessment.HighPerCent.HasValue || assessment.LowPerCent <= 0 ||
+            assessment.GroundingStatus != "AuthorizedSourcesRetrieved" || assessment.SourceCount < 1 || !assessment.LowPerCent.HasValue || !assessment.HighPerCent.HasValue || assessment.LowPerCent <= 0 ||
             assessment.HighPerCent < assessment.LowPerCent || assessment.ResearchTimestampUtc > now || assessment.ResearchTimestampUtc <= now.AddDays(-cacheDays)) return null;
-        var acceptedEvidence = assessment.Evidence.Where(e => e.Status == "EligibleAskingObservation" && review.AcceptedEvidenceIds.Contains(e.Id)).ToArray();
-        if (acceptedEvidence.Length < 3 || acceptedEvidence.Any(e => e.Observation.ObservationDate == null || e.Observation.ObservationDate.Value.Date > now.Date || e.Observation.ObservationDate.Value.Date < now.Date.AddDays(-maxSourceAgeDays))) return null;
-        var evidenceExpiry = DateTime.SpecifyKind(acceptedEvidence.Min(e => e.Observation.ObservationDate!.Value).Date, DateTimeKind.Utc).AddDays(maxSourceAgeDays + 1);
+        var acceptedEvidence = assessment.Evidence
+            .Where(e => e.Status == "EligibleAskingObservation" && review.AcceptedEvidenceIds.Contains(e.Id) && e.Observation.ObservationDate.HasValue &&
+                e.RatePerCent is > 0 && e.Observation.Latitude.HasValue && e.Observation.Longitude.HasValue)
+            .Select(e => new { Evidence = e, Distance = target.DistanceToMeters(
+                new GeoCoordinate(e.Observation.Latitude!.Value, e.Observation.Longitude!.Value)) })
+            .Where(e => e.Distance <= (live == null ? candidate.CoverageRadiusMeters : Math.Min(candidate.CoverageRadiusMeters, MobileResearchRadiusMeters)))
+            .Select(e => new AskingObservationDto(e.Evidence.Observation.SourceName, e.Evidence.ResolvedUrl,
+                e.Evidence.Observation.AskingPrice, e.Evidence.Observation.Area, e.Evidence.Observation.AreaUnit,
+                e.Evidence.RatePerCent!.Value, e.Evidence.Observation.LocationDescription, e.Evidence.Observation.LandCategory,
+                e.Evidence.Observation.ObservationDate!.Value, e.Evidence.Observation.Latitude,
+                e.Evidence.Observation.Longitude, e.Distance, "AdvertisedAskingPrice", "SourceContentVerified"))
+            .ToArray();
+        if (acceptedEvidence.Length < 1 || acceptedEvidence.Any(e => e.ObservationDate.Date > now.Date || e.ObservationDate.Date < now.Date.AddDays(-maxSourceAgeDays))) return null;
+        var evidenceExpiry = DateTime.SpecifyKind(acceptedEvidence.Min(e => e.ObservationDate).Date, DateTimeKind.Utc).AddDays(maxSourceAgeDays + 1);
         var cacheExpiry = assessment.ResearchTimestampUtc.AddDays(cacheDays);
         var validUntil = cacheExpiry < evidenceExpiry ? cacheExpiry : evidenceExpiry;
+        var rates = acceptedEvidence.Select(e => e.RatePerCent).Order().ToList();
         return new(candidate.Id, candidate.Locality, candidate.District, candidate.LandUsage.ToString(), candidate.RoadAccess,
-            candidate.CoverageRadiusMeters, assessment.LowPerCent!.Value, assessment.HighPerCent!.Value,
-            Math.Round(assessment.LowPerCent.Value / 435.6m, 2), Math.Round(assessment.HighPerCent.Value / 435.6m, 2),
-            "AiSuggested", 0, null, assessment.ResearchTimestampUtc, validUntil, ["Gemini"],
+            candidate.CoverageRadiusMeters, rates.First(), rates.Last(),
+            Math.Round(rates.First() / LandArea.SqFtPerCent, 2), Math.Round(rates.Last() / LandArea.SqFtPerCent, 2),
+            "AiSuggested", acceptedEvidence.Length, null, assessment.ResearchTimestampUtc, validUntil, ["Gemini"],
             "AI-Assisted Asking-Price Research", "Provisional asking-price research with AI evidence review. AI agreement is not independent market verification. Not a completed-sale valuation.",
-            assessment.SourceCount, $"/api/v1/pricing/research/{candidate.Id}/evidence", review.Status, assessment.GroundingStatus, assessment.TypicalPerCent);
+            acceptedEvidence.Length, $"/api/v1/pricing/research/{candidate.Id}/evidence", review.Status, assessment.GroundingStatus,
+            rates.Count >= 3 ? Greenart.Application.Estimation.EstimationEngine.GetPercentile(rates, 0.5) : null, acceptedEvidence);
     }
     private static int ResearchSourceMaxAge(IConfiguration config) => int.TryParse(config["MARKET_RESEARCH_SOURCE_MAX_AGE_DAYS"], out var days) ? Math.Clamp(days, 1, 365) : 90;
     private static int ResearchCacheDays(IConfiguration config) => int.TryParse(config["MARKET_RESEARCH_CACHE_DAYS"], out var days) ? Math.Clamp(days, 1, 30) : 14;

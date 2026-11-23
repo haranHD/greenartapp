@@ -15,7 +15,7 @@ namespace Greenart.Tests.Integration;
 public class PriceResearchHttpTests
 {
     private const string AdminKey = "test-only-price-admin";
-    private static WebApplicationFactory<Program> Factory(int userLimit = 3, int globalLimit = 30) {
+    private static WebApplicationFactory<Program> Factory(int userLimit = 3, int globalLimit = 30, bool realResearch = false) {
         var dbName = Guid.NewGuid().ToString();
         return new WebApplicationFactory<Program>().WithWebHostBuilder(builder => {
             builder.UseEnvironment("Testing"); builder.UseSetting("Database:InitializeOnStartup", "false");
@@ -23,15 +23,22 @@ public class PriceResearchHttpTests
             builder.UseSetting("ADMIN_API_KEY", AdminKey);
             builder.UseSetting("PRICE_RESEARCH_DAILY_USER_LIMIT", userLimit.ToString());
             builder.UseSetting("PRICE_RESEARCH_DAILY_GLOBAL_LIMIT", globalLimit.ToString());
+            if (realResearch) {
+                builder.UseSetting("PRICE_RESEARCH_ENABLED", "true");
+                builder.UseSetting("PriceResearch:Gemini:ApiKey", "unused-test-key");
+                builder.UseSetting("PriceResearch:Gemini:Model", "unused-test-model");
+                builder.UseSetting("MARKET_RESEARCH_SOURCE_MODE", "AuthorizedEvidence");
+            }
             builder.ConfigureServices(services => {
                 services.RemoveAll<DbContextOptions<LandPriceDbContext>>();
                 services.RemoveAll<LandPriceDbContext>();
                 services.AddScoped(_ => new LandPriceDbContext(new DbContextOptionsBuilder<LandPriceDbContext>().UseInMemoryDatabase(dbName).Options));
-                services.RemoveAll<IPriceResearchModels>(); services.RemoveAll<ILandMarketResearchService>();
+                services.RemoveAll<IPriceResearchModels>();
+                if (!realResearch) services.RemoveAll<ILandMarketResearchService>();
                 services.RemoveAll<ILandPriceRepository>();
                 services.AddScoped<ILandPriceRepository>(sp => new ResearchTestRepository(sp.GetRequiredService<LandPriceDbContext>(), sp.GetRequiredService<FakeModels>()));
                 services.AddSingleton<FakeModels>(); services.AddSingleton<IPriceResearchModels>(sp => sp.GetRequiredService<FakeModels>());
-                services.AddSingleton<ILandMarketResearchService>(sp => sp.GetRequiredService<FakeModels>());
+                if (!realResearch) services.AddSingleton<ILandMarketResearchService>(sp => sp.GetRequiredService<FakeModels>());
             });
         });
     }
@@ -125,7 +132,7 @@ public class PriceResearchHttpTests
         Assert.Equal(400000, ai.GetProperty("lowPerCent").GetDecimal());
         Assert.Equal(600000, ai.GetProperty("highPerCent").GetDecimal());
         Assert.Equal(Math.Round(400000m / 435.6m, 2), ai.GetProperty("lowPerSqFt").GetDecimal());
-        Assert.Equal(0, ai.GetProperty("observationCount").GetInt32());
+        Assert.Equal(3, ai.GetProperty("observationCount").GetInt32());
         Assert.Equal(1, ai.GetProperty("providers").GetArrayLength());
         Assert.Equal("AI-Assisted Asking-Price Research", ai.GetProperty("label").GetString());
         Assert.False(ai.TryGetProperty("proposals", out _)); Assert.False(ai.TryGetProperty("brokerEvidence", out _));
@@ -190,6 +197,107 @@ public class PriceResearchHttpTests
     private static object MobileRequest(Guid? requestId = null, double latitude = 11.4471) => new {
         requestId = requestId ?? Guid.NewGuid(), locality = "Bhavani", district = "Erode", latitude, longitude = 77.684,
         landUsage = 1, roadAccess = "Layout Road", area = 5, areaUnit = "Cent", taluk = "Bhavani" };
+    private static async Task<JsonElement> LiveValuation(HttpClient client, string locality, double latitude, double longitude = 77.684) {
+        using var response = await client.PostAsJsonAsync("/api/v1/pricing/research", new {
+            requestId = Guid.NewGuid(), liveValuation = true, locality, district = "Erode",
+            latitude, longitude, landUsage = 1, roadAccess = ""
+        });
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<JsonElement>());
+    }
+
+    [Fact] public async Task LiveValuation_UsesLocationSpecificAskingEvidenceWithoutAreaOrSaleGate() {
+        using var factory = Factory(); using var client = factory.CreateClient();
+        await SignInCustomer(factory, client);
+        var models = factory.Services.GetRequiredService<FakeModels>();
+        models.Transactions.Add(new LandPriceRecord(Guid.NewGuid(), "India", "Tamil Nadu", "Erode", "Bhavani", "Bhavani", null, "42",
+            new(11.4471, 77.684), Greenart.Domain.Enums.LandUsageType.Residential,
+            new(5, Greenart.Domain.Enums.AreaUnit.Cent), 10000000, Greenart.Domain.Enums.SourceCategory.VerifiedTransaction,
+            "Completed sale reference", DateTime.UtcNow.AddDays(-10), Greenart.Domain.Enums.VerificationStatus.Verified));
+
+        var core = await LiveValuation(client, "Bhavani", 11.4471);
+        var outer = await LiveValuation(client, "Bhavani outskirts", 11.453);
+        Assert.Equal("Success", core.GetProperty("status").GetString());
+        Assert.Equal("Success", outer.GetProperty("status").GetString());
+        var price = core.GetProperty("price");
+        Assert.Equal("AdvertisedAskingPrice", price.GetProperty("basis").GetString());
+        Assert.Equal(500000m, price.GetProperty("perCent").GetDecimal());
+        Assert.Equal(1147.84m, price.GetProperty("perSqFt").GetDecimal());
+        Assert.Equal(50000000m, price.GetProperty("perAcre").GetDecimal());
+        Assert.Equal(400000m, price.GetProperty("lowPerCent").GetDecimal());
+        Assert.Equal(600000m, price.GetProperty("highPerCent").GetDecimal());
+        Assert.Equal(DateTime.UtcNow.AddDays(-1).Date, price.GetProperty("latestObservationDate").GetDateTime().Date);
+        Assert.False(core.TryGetProperty("observations", out _));
+        var outerPrice = outer.GetProperty("price");
+        Assert.Equal(300000m, outerPrice.GetProperty("perCent").GetDecimal());
+        Assert.Equal(JsonValueKind.Null, outerPrice.GetProperty("lowPerCent").ValueKind);
+        Assert.Equal(JsonValueKind.Null, outerPrice.GetProperty("highPerCent").ValueKind);
+
+        await LiveValuation(client, "Bhavani", 11.4471);
+        Assert.Equal(2, models.Calls);
+        using var scope = factory.Services.CreateScope();
+        Assert.Equal(4, await scope.ServiceProvider.GetRequiredService<LandPriceDbContext>().MarketResearchEvidence.CountAsync());
+    }
+
+    [Fact] public async Task PinOnlyValuationUsesNearbySaleCategoryAndDoesNotBlendTypes() {
+        using var factory = Factory(); using var client = factory.CreateClient();
+        await SignInCustomer(factory, client);
+        var models = factory.Services.GetRequiredService<FakeModels>();
+        var today = DateTime.UtcNow;
+        LandPriceRecord Sale(double lat, decimal amount, Greenart.Domain.Enums.LandUsageType usage, DateTime date) =>
+            new(Guid.NewGuid(), "India", "Tamil Nadu", "Erode", "Bhavani", "Bhavani", null, "42",
+                new(lat, 77.684), usage, new(1, Greenart.Domain.Enums.AreaUnit.Cent), amount,
+                Greenart.Domain.Enums.SourceCategory.VerifiedTransaction, "Registered sale reference", date,
+                Greenart.Domain.Enums.VerificationStatus.Verified);
+        models.Transactions.AddRange([
+            Sale(11.4471, 550000, Greenart.Domain.Enums.LandUsageType.Residential, today.AddDays(-10)),
+            Sale(11.4472, 950000, Greenart.Domain.Enums.LandUsageType.Commercial, today.AddDays(-10)),
+            Sale(11.454, 240000, Greenart.Domain.Enums.LandUsageType.AgriculturalDry, today.AddDays(-20)),
+            Sale(11.452, 20000, Greenart.Domain.Enums.LandUsageType.Residential, today.AddYears(-1))
+        ]);
+        async Task<JsonElement> Read(double latitude) {
+            using var response = await client.PostAsJsonAsync("/api/v1/pricing/research", new {
+                requestId = Guid.NewGuid(), liveValuation = true, locality = "Bhavani", district = "Erode",
+                latitude, longitude = 77.684
+            });
+            response.EnsureSuccessStatusCode();
+            return await response.Content.ReadFromJsonAsync<JsonElement>();
+        }
+        var core = (await Read(11.4471)).GetProperty("price");
+        Assert.Equal("VerifiedCompletedSale", core.GetProperty("basis").GetString());
+        Assert.Equal("Residential", core.GetProperty("comparableLandCategory").GetString());
+        Assert.Equal(550000m, core.GetProperty("perCent").GetDecimal());
+        var outer = (await Read(11.454)).GetProperty("price");
+        Assert.Equal("AgriculturalDry", outer.GetProperty("comparableLandCategory").GetString());
+        Assert.Equal(240000m, outer.GetProperty("perCent").GetDecimal());
+        var empty = await Read(11.467);
+        Assert.Equal("NoLiveMarketData", empty.GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.Null, empty.GetProperty("price").ValueKind);
+        Assert.Equal("AuthorizedSourcesMissing", empty.GetProperty("unavailableReason").GetString());
+        Assert.Contains("no local listing sources", empty.GetProperty("message").GetString());
+        Assert.Equal(0, models.Calls);
+    }
+
+    [Fact] public async Task LiveValuation_RealResearchServiceFailsClosedAtBothPinsWithoutAuthorizedSources() {
+        using var factory = Factory(realResearch: true); using var client = factory.CreateClient();
+        await SignInCustomer(factory, client);
+        foreach (var (locality, latitude) in new[] { ("Bhavani", 11.4471), ("Komarapalayam outskirts", 11.462) }) {
+            var result = await LiveValuation(client, locality, latitude);
+            Assert.Equal("NoLiveMarketData", result.GetProperty("status").GetString());
+            Assert.Equal(JsonValueKind.Null, result.GetProperty("price").ValueKind);
+        }
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<LandPriceDbContext>();
+        var requests = await db.PriceResearch.ToListAsync();
+        Assert.Equal(2, requests.Count);
+        Assert.All(requests, request => {
+            var assessment = JsonSerializer.Deserialize<GroundedMarketAssessment>(request.ResearchResultJson)!;
+            Assert.Equal("AuthorizedSourcesMissing", assessment.GroundingStatus);
+            Assert.Equal(0, assessment.AttemptedCalls);
+        });
+        Assert.Empty(db.MarketResearchEvidence);
+    }
+
     [Fact] public async Task MobileGeneration_RequiresAuthentication_AndMakesNoAnonymousCalls() {
         using var factory = Factory(); using var client = factory.CreateClient();
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync("/api/v1/pricing/research", MobileRequest())).StatusCode);
@@ -361,6 +469,16 @@ public class PriceResearchHttpTests
         Assert.Equal(1,((FakeModels)factory.Services.GetRequiredService<IPriceResearchModels>()).Calls);
     }
     private class ResearchTestRepository(LandPriceDbContext db, FakeModels models) : Greenart.Infrastructure.Repositories.EfLandPriceRepository(db), ILandPriceRepository {
+        public new Task<IReadOnlyList<(LandPriceRecord Record, double DistanceMeters)>> GetNearbyAsync(
+            double latitude, double longitude, double radiusMeters, Greenart.Domain.Enums.LandUsageType? usage = null, CancellationToken ct = default)
+        {
+            var pin = new Greenart.Domain.ValueObjects.GeoCoordinate(latitude, longitude);
+            return Task.FromResult<IReadOnlyList<(LandPriceRecord, double)>>(models.Transactions
+                .Where(r => usage == null || r.LandUsage == usage)
+                .Select(r => (Record: r, DistanceMeters: pin.DistanceToMeters(r.Coordinates)))
+                .Where(x => x.DistanceMeters <= radiusMeters).ToArray());
+        }
+
         public new Task<IReadOnlyList<LandPriceRecord>> GetNearbyComparableAsync(double latitude, double longitude, double radiusMeters, Greenart.Domain.Enums.LandUsageType usage, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<LandPriceRecord>>(models.Transactions.Where(x => x.LandUsage == usage && new Greenart.Domain.ValueObjects.GeoCoordinate(latitude, longitude).DistanceToMeters(x.Coordinates) <= radiusMeters).ToArray());
     }
@@ -375,17 +493,21 @@ public class PriceResearchHttpTests
         public IReadOnlyList<ResearchProviderStatus> GetStatus() => [new("OpenAI", Enabled), new("Claude", Enabled), new("Gemini", Enabled)];
         public async Task<GroundedResearchOutcome> AnalyzeAsync(LandResearchInput input, CancellationToken ct) {
             await ResearchAsync(new PriceResearch(input.Locality, input.District, input.Latitude, input.Longitude, input.LandUsage, input.RadiusMeters, input.RoadAccess, input.Context), ct);
+            var outer = input.Locality == "Bhavani outskirts";
+            var count = outer ? 1 : 3;
+            var initial = outer ? 200000m : 300000m;
             var a = new GroundedMarketAssessment { ResearchId = input.ResearchId, ModelName = "test-grounded-gemini", GroundingStatus = "AuthorizedSourcesRetrieved",
-                Status = NoEstimate ? "InsufficientEvidence" : "PassedEvidenceReview", SourceCount = NoEstimate ? 0 : 3,
+                Status = NoEstimate ? "InsufficientEvidence" : "PassedEvidenceReview", SourceCount = NoEstimate ? 0 : count,
                 LowPerCent = NoEstimate ? null : 400000m, HighPerCent = NoEstimate ? null : 600000m, TypicalPerCent = NoEstimate ? null : 500000m,
                 TypicalPerSqFt = NoEstimate ? null : Math.Round(500000m/435.6m,2), AttemptedCalls = 1 };
-            if (!NoEstimate) a.Evidence = Enumerable.Range(1,3).Select(i => new MarketEvidenceAssessment { Id = "e"+i,
+            if (!NoEstimate) a.Evidence = Enumerable.Range(1,count).Select(i => new MarketEvidenceAssessment { Id = "e"+i,
                 Observation = new MarketEvidenceCandidate { SourceCategory="AdvertisedAskingPrice", Currency="INR", SourceName="Public listing "+i, SourceUrl="https://example.com/listing-"+i,
-                    LandCategory=1, Area=5, AreaUnit="Cent", AskingPrice=2500000, ObservationDate=DateTime.UtcNow.AddDays(-1), LocationDescription="Bhavani, Erode" },
+                    LandCategory=(int)input.LandUsage, Latitude=input.Latitude + i * 0.0001, Longitude=input.Longitude,
+                    Area=5, AreaUnit="Cent", AskingPrice=(initial + i * 100000) * 5, ObservationDate=DateTime.UtcNow.AddDays(-1), LocationDescription="Bhavani, Erode" },
                 ResolvedUrl="https://example.com/listing-"+i, Status="EligibleAskingObservation", RetrievalStatus="Retrieved", RetrievedAtUtc=DateTime.UtcNow,
-                AreaSqFt=2178, RatePerCent=500000, RatePerSqFt=Math.Round(500000m/435.6m,2) }).ToList();
+                AreaSqFt=2178, RatePerCent=initial + i * 100000, RatePerSqFt=Math.Round((initial + i * 100000m)/435.6m,2) }).ToList();
             return new(a, new MarketEvidenceReview { ResearchId=input.ResearchId, Status=NoEstimate?"InsufficientEvidence":"PassedEvidenceReview", ReviewerModel="test-review",
-                AcceptedEvidenceIds=NoEstimate?[]:["e1","e2","e3"], AttemptedCalls=NoEstimate?0:1 });
+                AcceptedEvidenceIds=NoEstimate?[]:Enumerable.Range(1,count).Select(i => "e"+i).ToArray(), AttemptedCalls=NoEstimate?0:1 });
         }
         public async Task<IReadOnlyList<ModelPriceProposal>> ResearchAsync(PriceResearch research, CancellationToken ct) {
             Interlocked.Increment(ref Calls); Started.TrySetResult(true);

@@ -66,44 +66,40 @@ test('research matching includes the selected area and unit', async () => {
   await mobileApi.getMarketPriceRange(11.4471, 77.684, 1, 'Road', undefined, 5, 'Cent');
 });
 
-test('acre valuation applies the 3/4 layout factor rule (RatePerCent * 3/4 * 100 = RatePerCent * 75)', async () => {
-  const { convertCentToAcreRate, formatRateForUnit, calculateMarketRateBuffer } = await import('../utils/formatters');
+test('rates convert using 100 cents and 43,560 square feet per acre', async () => {
+  const { convertCentToAcreRate, convertCentToSqFtRate, formatRateForUnit } = await import('../utils/formatters');
+  assert.equal(convertCentToSqFtRate(435600), 1000);
+  assert.equal(convertCentToAcreRate(435600), 43560000);
+  assert.equal(convertCentToAcreRate(100000), 10000000);
+  assert.equal(formatRateForUnit(convertCentToAcreRate(100000), 'Acre'), '₹1.00\u00a0Cr');
+});
 
-  // Urban/Suburban: ₹10.00 Lakhs / cent -> (10L * 0.75) * 100 = ₹7.50 Crores / acre
-  assert.equal(convertCentToAcreRate(1000000), 75000000);
-  assert.equal(formatRateForUnit(convertCentToAcreRate(1000000), 'Acre'), '₹7.50\u00a0Cr');
+const liveInput = { locality: 'Bhavani', district: 'Erode', latitude: 11.447123, longitude: 77.684 };
+const liveLocation = { locality: liveInput.locality, district: liveInput.district, targetCoordinates: { latitude: liveInput.latitude, longitude: liveInput.longitude } };
+const livePrice = {
+  basis: 'AdvertisedAskingPrice', perCent: 435600, perSqFt: 1000, perAcre: 43560000,
+  lowPerCent: null, highPerCent: null, latestObservationDate: '2026-11-20T00:00:00Z', researchedAtUtc: '2026-11-23T00:00:00Z',
+};
 
-  // Rural/Agri: ₹40,000 / cent -> (40k * 0.75) * 100 = ₹30.00 Lakhs / acre
-  assert.equal(convertCentToAcreRate(40000), 3000000);
-  assert.equal(formatRateForUnit(convertCentToAcreRate(40000), 'Acre'), '₹30.00\u00a0L');
+test('live valuation starts research directly for the selected pin and accepts a price without a range', async () => {
+  globalThis.fetch = async (url, options) => {
+    assert(String(url).endsWith('/pricing/research'));
+    assert.equal((options?.headers as Record<string, string>).Authorization, 'Bearer test-token');
+    const { requestId, ...body } = JSON.parse(String(options?.body));
+    assert.match(requestId, /^[\da-f-]{36}$/);
+    assert.deepEqual(body, { ...liveInput, liveValuation: true, roadAccess: '' });
+    return new Response(JSON.stringify({ ...liveLocation, status: 'Success', price: livePrice }));
+  };
+  assert.deepEqual(await mobileApi.calculateLiveMarketValuation(liveInput, 'test-token'),
+    { ...liveLocation, status: 'Success', price: livePrice });
+});
 
-  // ₹1.00 Lakh / cent -> (1L * 0.75) * 100 = ₹75.00 Lakhs / acre
-  assert.equal(convertCentToAcreRate(100000), 7500000);
-  assert.equal(formatRateForUnit(convertCentToAcreRate(100000), 'Acre'), '₹75.00\u00a0L');
-
-  // Buffer formatting for Acre in Crores
-  const bufferCr = calculateMarketRateBuffer(75000000, 'Acre');
-  assert(bufferCr.rangeFormatted.includes('Cr'));
-  assert.equal(bufferCr.unit, 'Acre');
-
-  // Buffer formatting for Acre in Lakhs
-  const bufferL = calculateMarketRateBuffer(3000000, 'Acre');
-  assert(bufferL.rangeFormatted.includes('L'));
-  assert.equal(bufferL.unit, 'Acre');
-
-  // Verify multi-unit price formatting for hero card: Cent, SqFt, and Acre
-  const minCentRupees = 1400000; // 14 Lakhs
-  const maxCentRupees = 1800000; // 18 Lakhs
-  assert.equal(formatRateForUnit(minCentRupees, 'Cent'), '₹14.00\u00a0L');
-  assert.equal(formatRateForUnit(maxCentRupees, 'Cent'), '₹18.00\u00a0L');
-
-  const minSqFt = Math.round(minCentRupees / 435.6);
-  const maxSqFt = Math.round(maxCentRupees / 435.6);
-  assert.equal(formatRateForUnit(minSqFt, 'SqFt'), '₹3,214');
-  assert.equal(formatRateForUnit(maxSqFt, 'SqFt'), '₹4,132');
-
-  const minAcre = convertCentToAcreRate(minCentRupees); // 1.05 Cr
-  const maxAcre = convertCentToAcreRate(maxCentRupees); // 1.35 Cr
-  assert.equal(formatRateForUnit(minAcre, 'Acre'), '₹10.50\u00a0Cr');
-  assert.equal(formatRateForUnit(maxAcre, 'Acre'), '₹13.50\u00a0Cr');
+test('live valuation preserves unavailable results and rejects unsupported prices or ranges', async () => {
+  const unavailable = { ...liveLocation, status: 'NoLiveMarketData', price: null, message: 'No current evidence.' };
+  globalThis.fetch = async () => new Response(JSON.stringify(unavailable));
+  assert.deepEqual(await mobileApi.calculateLiveMarketValuation(liveInput, 'test-token'), unavailable);
+  for (const price of [{ ...livePrice, perCent: 0 }, { ...livePrice, basis: 'GeminiEstimate' }, { ...livePrice, lowPerCent: 500000, highPerCent: 600000 }]) {
+    globalThis.fetch = async () => new Response(JSON.stringify({ ...liveLocation, status: 'Success', price }));
+    await assert.rejects(mobileApi.calculateLiveMarketValuation(liveInput, 'test-token'), /could not be verified/);
+  }
 });

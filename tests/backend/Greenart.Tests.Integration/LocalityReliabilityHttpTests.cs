@@ -81,7 +81,7 @@ public class LocalityReliabilityHttpTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(11.4471, result!.TargetCoordinates.Latitude, 4);
         Assert.Equal(77.684, result.TargetCoordinates.Longitude, 4);
-        Assert.Equal("InsufficientData", result.Status);
+        Assert.Equal("NoLiveMarketData", result.Status);
     }
 
     [Fact]

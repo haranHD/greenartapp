@@ -77,6 +77,17 @@ public class GroundedMarketResearchTests
         Assert.Equal("AuthorizedSourcesRetrieved", outcome.Research.GroundingStatus); Assert.DoesNotContain("private-contract-reference", handler.Prompts);
         Assert.Equal(3, outcome.Research.SourceCount); Assert.Equal(300, outcome.Research.TotalTokens);
     }
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task IndependentlyCheckedOneOrTwoAskingObservationsAreRetained(int count) {
+        var outcome = await Service(new GeminiHandler { ObservationCount = count }, new Retriever()).AnalyzeAsync(Input(), default);
+        Assert.Equal("PassedEvidenceReview", outcome.Review.Status);
+        Assert.Equal(count, outcome.Research.SourceCount);
+        Assert.Equal(420000m, outcome.Research.LowPerCent);
+        Assert.Equal(400000m + count * 20000m, outcome.Research.HighPerCent);
+        Assert.All(outcome.Research.Evidence, e => Assert.Equal("EligibleAskingObservation", e.Status));
+    }
     [Theory] [InlineData("MissingEvidence")] [InlineData("RetrievalFailure")] [InlineData("WrongSource")]
     public async Task UnusableFirstStageSkipsSecondCallAndReturnsNoPrice(string issue) {
         var handler = new GeminiHandler { Issue = issue }; var retriever = new Retriever { Fails = issue == "RetrievalFailure" };
@@ -130,16 +141,18 @@ public class GroundedMarketResearchTests
         }
     }
     private class GeminiHandler : HttpMessageHandler {
+        public int ObservationCount = 3;
         public string Prompts = ""; public int Calls; public string Issue=""; public bool FirstWasGrounded; public bool SecondWasGrounded;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) {
             Calls++; if (Issue == "Timeout") throw new TaskCanceledException();
             var requestBody = await request.Content!.ReadAsStringAsync(ct); Prompts += requestBody;
             var payload = JsonDocument.Parse(requestBody).RootElement;
             if (Calls == 1) FirstWasGrounded = payload.TryGetProperty("tools", out _); else SecondWasGrounded = payload.TryGetProperty("tools", out _);
-            var evidence = Enumerable.Range(1, 3).Select(Observation).ToArray();
-            if (Issue == "WrongSource") evidence[0].SourceUrl = "https://invented.example.com/plot-1";
+            var evidence = Enumerable.Range(1, ObservationCount).Select(Observation).ToArray();
+            if (Issue == "WrongSource")
+                foreach (var item in evidence) item.SourceUrl = "https://invented.example.com/plot-1";
             var answer = Calls == 1 ? JsonSerializer.Serialize(new { evidenceItems = Issue == "MissingEvidence" ? Array.Empty<MarketEvidenceCandidate>() : evidence, assumptions = Array.Empty<string>(), limitations = Array.Empty<string>() })
-                : JsonSerializer.Serialize(new { status="PassedEvidenceReview", evidenceQuality="Adequate asking observations", acceptedEvidenceIds=new[]{"e1","e2","e3"}, rejectedEvidenceIds=Array.Empty<string>(),calculationErrors=Array.Empty<string>(),locationMismatch=false,categoryMismatch=false,contradictions=Array.Empty<string>(),recommendedCorrections=Array.Empty<string>() });
+                : JsonSerializer.Serialize(new { status="PassedEvidenceReview", evidenceQuality="Adequate asking observations", acceptedEvidenceIds=Enumerable.Range(1, ObservationCount).Select(i => "e" + i), rejectedEvidenceIds=Array.Empty<string>(),calculationErrors=Array.Empty<string>(),locationMismatch=false,categoryMismatch=false,contradictions=Array.Empty<string>(),recommendedCorrections=Array.Empty<string>() });
             var c = new Dictionary<string,object> { ["content"]=new {parts=new[]{new{text=answer}}} };
             if (Issue != "NoGrounding") c["groundingMetadata"] = new { groundingChunks = Enumerable.Range(1,3).Select(i=>new{web=new{uri=Observation(i).SourceUrl,title="Listing"}}).ToArray(), webSearchQueries = new[]{"Bhavani Erode residential land"} };
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new { candidates=new[]{c}, usageMetadata=new{promptTokenCount=100,candidatesTokenCount=200,totalTokenCount=300} }) };

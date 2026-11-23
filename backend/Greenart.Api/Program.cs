@@ -595,8 +595,7 @@ if (app.Configuration.GetValue<bool>("Database:InitializeOnStartup", true))
                     {
                         logger.LogInformation("Applying {Count} pending database migration(s)...", pendingMigrations.Count);
                         await dbContext.Database.MigrateAsync();
-                        if (app.Configuration.GetValue<bool>("Database:SeedPilotData", true) || !await dbContext.LandPriceRecords.AnyAsync())
-                            await LandPriceDataSeeder.SeedAsync(dbContext, logger);
+
                     }
                     else
                     {
@@ -611,10 +610,7 @@ if (app.Configuration.GetValue<bool>("Database:InitializeOnStartup", true))
                 else
                 {
                     logger.LogInformation("Database schema is up to date. No pending migrations.");
-                    if (app.Configuration.GetValue<bool>("Database:SeedPilotData", true) || !await dbContext.LandPriceRecords.AnyAsync())
-                    {
-                        await LandPriceDataSeeder.SeedAsync(dbContext, logger);
-                    }
+
                 }
 
                 // Resilient column synchronization for user credentials & verification
@@ -1062,7 +1058,6 @@ app.MapPost("/api/v1/estimates/calculate", async (
     [FromServices] IEstimationService estimationService,
     [FromServices] IGeocodingService geocodingService,
     [FromServices] IGeminiLandIntelligenceService geminiService,
-    [FromServices] ISurveyRequestService surveyService,
     [FromServices] IMemoryCache memoryCache,
     CancellationToken ct) =>
 {
@@ -1086,7 +1081,7 @@ app.MapPost("/api/v1/estimates/calculate", async (
         return Results.BadRequest(new { Error = $"Coordinates ({request.Latitude:F4}, {request.Longitude:F4}) fall outside Indian geographic territory." });
     }
 
-    var cacheKey = $"estimate:{request.Latitude:F4}:{request.Longitude:F4}:{request.LandUsage}:{request.RadiusMeters}:{request.PreferredUnit}:{request.TargetArea}:{request.TargetAreaUnit}:{request.Locality}:{request.RoadFrontage}:{request.SurroundingAmenities}";
+    var cacheKey = $"estimate:{request.Latitude:R}:{request.Longitude:R}:{request.LandUsage}:{request.RadiusMeters}:{request.PreferredUnit}:{request.TargetArea}:{request.TargetAreaUnit}:{request.Locality}:{request.District}:{request.RoadFrontage}:{request.SurroundingAmenities}";
     if (!request.ForceFresh && memoryCache.TryGetValue(cacheKey, out object? cachedResult) && cachedResult != null)
     {
         return Results.Ok(cachedResult);
@@ -1094,10 +1089,8 @@ app.MapPost("/api/v1/estimates/calculate", async (
 
     var result = await estimationService.CalculateEstimateAsync(request, ct);
 
-    // If no historical comparable records exist nearby, resolve live market comps via Google Search Grounding
     if (result is EstimateInsufficientDataResponse insufficient)
     {
-        // 1. Reverse-geocode pinned coordinates into exact neighborhood, taluk, district, and landmarks
         var reverseGeo = await geocodingService.ReverseGeocodeCoordinatesAsync(request.Latitude, request.Longitude, ct);
         var localityName = !string.IsNullOrWhiteSpace(reverseGeo?.Locality)
             ? reverseGeo.Locality
@@ -1105,71 +1098,89 @@ app.MapPost("/api/v1/estimates/calculate", async (
         var districtName = !string.IsNullOrWhiteSpace(reverseGeo?.District)
             ? reverseGeo.District
             : (!string.IsNullOrWhiteSpace(request.District) ? request.District : "Tamil Nadu");
-        var landmarks = reverseGeo?.NearbyLandmarks ?? new List<string>();
 
-        // 2. Fetch live real-time comps from property portals (99acres, MagicBricks, Housing.com) via Google Search Grounding
-        var searchLocality = GooglePlacesGeocodingService.BuildCleanAddress(reverseGeo?.Neighborhood, localityName);
-        if (string.IsNullOrWhiteSpace(searchLocality)) searchLocality = localityName;
-
-        var liveComps = await geminiService.FetchLiveMarketCompsWithGroundingAsync(
+        var cleanEstimate = await geminiService.EstimatePriceAsync(
             request.Latitude,
             request.Longitude,
-            searchLocality,
+            localityName,
             districtName,
             request.LandUsage,
-            landmarks,
-            insufficient.GovernmentGuidelineReference,
             ct);
 
-        // 3. Cross-verify price and queue survey request synced with live market comps
-        var crossVerified = await geminiService.CrossVerifyIndicativeMarketPriceAsync(
-            request,
-            insufficient.GovernmentGuidelineReference,
-            insufficient.AskingPriceReference,
-            ct);
-
-        decimal queuedRateCent;
-        decimal queuedRateSqFt;
-        if (liveComps != null && liveComps.MinPricePerCentLakhs > 0 && liveComps.MaxPricePerCentLakhs >= liveComps.MinPricePerCentLakhs)
+        if (cleanEstimate != null && cleanEstimate.EstimatedRatePerCent > 0)
         {
-            queuedRateCent = Math.Round(((liveComps.MinPricePerCentLakhs + liveComps.MaxPricePerCentLakhs) / 2m) * 100000m, 2);
-            queuedRateSqFt = Math.Round(queuedRateCent / 435.6m, 2);
-        }
-        else
-        {
-            queuedRateCent = crossVerified?.PriceRangePerCent.MedianRate ?? 0m;
-            queuedRateSqFt = crossVerified?.PriceRangePerSqFt.MedianRate ?? 0m;
-        }
-
-        if (queuedRateCent > 0)
-        {
-            _ = surveyService.QueueSurveyAsync(
-                request.Latitude,
-                request.Longitude,
-                localityName,
-                districtName,
-                request.LandUsage,
-                request.TargetArea,
-                request.TargetAreaUnit,
-                queuedRateCent,
-                queuedRateSqFt,
-                insufficient.GovernmentGuidelineReference?.GuidelineRatePerCent,
-                ct
+            var priceRangePerCent = new PriceRangeDto(
+                MinRate: cleanEstimate.MinRatePerCent,
+                Percentile25: Math.Round((cleanEstimate.MinRatePerCent + cleanEstimate.EstimatedRatePerCent) / 2m, 2),
+                MedianRate: cleanEstimate.EstimatedRatePerCent,
+                Percentile75: Math.Round((cleanEstimate.EstimatedRatePerCent + cleanEstimate.MaxRatePerCent) / 2m, 2),
+                MaxRate: cleanEstimate.MaxRatePerCent,
+                Unit: "₹ / Cent"
             );
+
+            var priceRangePerSqFt = new PriceRangeDto(
+                MinRate: cleanEstimate.MinRatePerSqFt,
+                Percentile25: Math.Round((cleanEstimate.MinRatePerSqFt + cleanEstimate.RatePerSqFt) / 2m, 2),
+                MedianRate: cleanEstimate.RatePerSqFt,
+                Percentile75: Math.Round((cleanEstimate.RatePerSqFt + cleanEstimate.MaxRatePerSqFt) / 2m, 2),
+                MaxRate: cleanEstimate.MaxRatePerSqFt,
+                Unit: "₹ / Sq.Ft"
+            );
+
+            TotalValuationDto? totalValuation = null;
+            if (request.TargetArea.HasValue && request.TargetArea.Value > 0)
+            {
+                var unit = request.TargetAreaUnit ?? AreaUnit.Cent;
+                var landArea = new LandArea(request.TargetArea.Value, unit);
+                var equivSqFt = landArea.ToSqFt();
+                var equivCents = landArea.ToCents();
+
+                var totalEst = Math.Round(cleanEstimate.RatePerSqFt * equivSqFt, 2);
+                var totalMin = Math.Round(cleanEstimate.MinRatePerSqFt * equivSqFt, 2);
+                var totalMax = Math.Round(cleanEstimate.MaxRatePerSqFt * equivSqFt, 2);
+
+                totalValuation = new TotalValuationDto(
+                    TotalEstimatedPrice: totalEst,
+                    TotalPriceMin: totalMin,
+                    TotalPriceMax: totalMax,
+                    AreaValue: request.TargetArea.Value,
+                    AreaUnit: unit.ToString(),
+                    EquivalentSqFt: Math.Round(equivSqFt, 2),
+                    EquivalentCents: Math.Round(equivCents, 2),
+                    TotalGuidelinePrice: insufficient.GovernmentGuidelineReference != null
+                        ? Math.Round(insufficient.GovernmentGuidelineReference.GuidelineRatePerSqFt * equivSqFt, 2)
+                        : null
+                );
+            }
+
+            var successResponse = new EstimateSuccessResponse(
+                Status: "Success",
+                TargetCoordinates: new CoordinatesDto(request.Latitude, request.Longitude),
+                SearchRadiusMeters: request.RadiusMeters,
+                ComparableRecordCount: 1,
+                Confidence: "Moderate",
+                PriceRangePerCent: priceRangePerCent,
+                PriceRangePerSqFt: priceRangePerSqFt,
+                EarliestRecordDate: DateTime.UtcNow.AddMonths(-3),
+                LatestRecordDate: DateTime.UtcNow,
+                SourceBreakdown: new List<SourceCategoryBreakdownDto>
+                {
+                    new SourceCategoryBreakdownDto("AiMarketIntelligence", 1)
+                },
+                GovernmentGuidelineReference: insufficient.GovernmentGuidelineReference,
+                Disclaimer: "This indicative land market estimate is synthesized based on prevailing micro-location property rates and geographic tier classification. It does not constitute a guaranteed sale price or official legal appraisal.",
+                AskingPriceReference: insufficient.AskingPriceReference,
+                TotalValuation: totalValuation,
+                CalculationExplanation: cleanEstimate.MarketSummary,
+                FactorBreakdown: null,
+                SectionLabel: "AI Indicative Market Valuation",
+                GuidelineLookupStatus: insufficient.GuidelineLookupStatus,
+                GuidelineLookupMessage: insufficient.GuidelineLookupMessage
+            );
+
+            memoryCache.Set(cacheKey, successResponse, TimeSpan.FromMinutes(5));
+            return Results.Ok(successResponse);
         }
-
-        var syncedFactorBreakdown = crossVerified?.FactorBreakdown != null && queuedRateCent > 0
-            ? crossVerified.FactorBreakdown with { BaseLocalityRatePerCent = queuedRateCent }
-            : crossVerified?.FactorBreakdown;
-
-        var enhancedInsufficient = insufficient with
-        {
-            FactorBreakdown = syncedFactorBreakdown,
-            LiveMarketComps = liveComps
-        };
-
-        memoryCache.Set(cacheKey, enhancedInsufficient, TimeSpan.FromMinutes(5));
-        return Results.Ok(enhancedInsufficient);
     }
 
     memoryCache.Set(cacheKey, result, TimeSpan.FromMinutes(5));
@@ -1187,7 +1198,6 @@ app.MapPost("/api/v1/estimates/calculate", async (
 app.MapPost("/api/v1/estimates/ai-intelligence", async (
     [FromBody] AiLandPriceIntelligenceRequest request,
     [FromServices] IEstimationEngine estimationEngine,
-    [FromServices] ILandLensClient landLensClient,
     [FromServices] IGeminiLandIntelligenceService geminiService,
     [FromServices] IMemoryCache memoryCache,
     CancellationToken ct) =>
@@ -1212,7 +1222,7 @@ app.MapPost("/api/v1/estimates/ai-intelligence", async (
         return Results.BadRequest(new { Error = $"Coordinates ({request.Latitude:F4}, {request.Longitude:F4}) fall outside Indian geographic territory." });
     }
 
-    var cacheKey = $"ai-intel:{request.Latitude:F4}:{request.Longitude:F4}:{request.LandUsage}:{request.TargetArea}:{request.TargetAreaUnit}:{request.Locality}:{request.District}:{request.RoadFrontage}:{request.SurroundingAmenities}";
+    var cacheKey = $"ai-intel:{request.Latitude:R}:{request.Longitude:R}:{request.LandUsage}:{request.TargetArea}:{request.TargetAreaUnit}:{request.Locality}:{request.District}:{request.RoadFrontage}:{request.SurroundingAmenities}";
     if (memoryCache.TryGetValue(cacheKey, out AiLandPriceIntelligenceResponse? cachedIntel) && cachedIntel != null)
     {
         return Results.Ok(cachedIntel);
@@ -1237,13 +1247,13 @@ app.MapPost("/api/v1/estimates/ai-intelligence", async (
     if (estResult is EstimateInsufficientDataResponse insufficient)
     {
         var insufficientResponse = new AiLandPriceIntelligenceResponse(
-            Status: "InsufficientData",
+            Status: "NoLiveMarketData",
             TargetCoordinates: new CoordinatesDto(request.Latitude, request.Longitude),
             Locality: insufficient.GovernmentGuidelineReference?.Locality ?? request.Locality ?? "Resolved Area",
             District: request.District ?? "",
             LandUsage: request.LandUsage.ToString(),
-            EstimatedCurrentPricePerCent: 0m,
-            EstimatedCurrentPricePerSqFt: 0m,
+            EstimatedCurrentPricePerCent: null,
+            EstimatedCurrentPricePerSqFt: null,
             PriceRangeSummary: "Completed Transaction Evidence: Insufficient verified sales data to establish market price. Statutory guideline and asking benchmarks shown for reference only.",
             MarketSentiment: "Insufficient Data",
             GrowthDrivers: new List<string>(),
@@ -1273,6 +1283,28 @@ app.MapPost("/api/v1/estimates/ai-intelligence", async (
     if (estResult is not EstimateSuccessResponse success)
     {
         return Results.BadRequest(new { Error = "Unable to compute land market estimate." });
+    }
+
+    if (success.ComparableRecordCount < 3)
+    {
+        return Results.Ok(new AiLandPriceIntelligenceResponse(
+            Status: "ObservedSales",
+            TargetCoordinates: success.TargetCoordinates,
+            Locality: request.Locality ?? "",
+            District: request.District ?? "",
+            LandUsage: request.LandUsage.ToString(),
+            EstimatedCurrentPricePerCent: null,
+            EstimatedCurrentPricePerSqFt: null,
+            PriceRangeSummary: success.EvidenceNotice!,
+            MarketSentiment: "Limited evidence",
+            GrowthDrivers: [],
+            NegotiationTips: [],
+            DueDiligenceChecklist: [],
+            GovernmentGuidelineReference: success.GovernmentGuidelineReference,
+            TotalValuation: null,
+            Model: "EvidenceEngine",
+            GeneratedAtUtc: DateTime.UtcNow,
+            Observations: success.Observations));
     }
 
     // Call Gemini AI for qualitative market explanations (growth drivers, negotiation tips, due diligence)
@@ -1373,7 +1405,7 @@ app.MapGet("/api/v1/land-records", async (
         r.SourceReference,
         r.ObservationDate,
         r.VerificationStatus.ToString(),
-        r.IsSynthetic,
+        r.IsFixture(),
         r.Notes
     ));
 
@@ -1457,7 +1489,7 @@ app.MapGet("/api/v1/land-records/nearby", async (
         item.Record.SourceReference,
         item.Record.ObservationDate,
         item.Record.VerificationStatus.ToString(),
-        item.Record.IsSynthetic,
+        item.Record.IsFixture(),
         item.Record.Notes,
         item.DistanceMeters
     )).ToList();
@@ -1504,7 +1536,7 @@ app.MapGet("/api/v1/land-records/{id:guid}", async (
         record.SourceReference,
         record.ObservationDate,
         record.VerificationStatus.ToString(),
-        record.IsSynthetic,
+        record.IsFixture(),
         record.Notes
     );
 
@@ -1633,7 +1665,7 @@ app.MapPost("/api/v1/land-records", async (
         record.SourceReference,
         record.ObservationDate,
         record.VerificationStatus.ToString(),
-        record.IsSynthetic,
+        record.IsFixture(),
         record.Notes
     );
 
@@ -1727,7 +1759,7 @@ app.MapPatch("/api/v1/land-records/{id:guid}/verification", async (
         record.SourceReference,
         record.ObservationDate,
         record.VerificationStatus.ToString(),
-        record.IsSynthetic,
+        record.IsFixture(),
         record.Notes
     );
 

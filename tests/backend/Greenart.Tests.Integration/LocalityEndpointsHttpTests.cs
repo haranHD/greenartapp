@@ -237,21 +237,11 @@ public class LocalityEndpointsHttpTests : IClassFixture<WebApplicationFactory<Pr
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
 
-        // Under strict data eligibility, Kannampalayam pilot seed contains exactly 2 verified completed deeds.
-        // Advertised asking prices and historical client research are strictly excluded from the market pool.
-        // The engine honestly reports InsufficientData (2 of 3 required) while providing Layer 2 & 3 references.
-        Assert.Equal("InsufficientData", root.GetProperty("status").GetString());
+        Assert.Equal("NoLiveMarketData", root.GetProperty("status").GetString());
         Assert.Equal(1000, root.GetProperty("searchRadiusMeters").GetInt32());
-        Assert.Equal(2, root.GetProperty("comparableRecordsFound").GetInt32());
-        Assert.Equal(3, root.GetProperty("minimumRequiredRecords").GetInt32());
-
-        // Verify separate statutory guideline reference
-        Assert.True(root.TryGetProperty("governmentGuidelineReference", out var guideline));
-        Assert.Equal(650000m, guideline.GetProperty("guidelineRatePerCent").GetDecimal());
-
-        // Verify separate asking price reference
-        Assert.True(root.TryGetProperty("askingPriceReference", out var asking));
-        Assert.Equal(1, asking.GetProperty("listingCount").GetInt32());
+        Assert.Equal(0, root.GetProperty("comparableRecordsFound").GetInt32());
+        Assert.Equal(JsonValueKind.Null, root.GetProperty("governmentGuidelineReference").ValueKind);
+        Assert.Equal(JsonValueKind.Null, root.GetProperty("askingPriceReference").ValueKind);
     }
 
     [Fact]
@@ -275,8 +265,8 @@ public class LocalityEndpointsHttpTests : IClassFixture<WebApplicationFactory<Pr
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
 
-        Assert.Equal("InsufficientData", root.GetProperty("status").GetString());
-        Assert.Equal(3, root.GetProperty("minimumRequiredRecords").GetInt32());
+        Assert.Equal("NoLiveMarketData", root.GetProperty("status").GetString());
+        Assert.Equal(1, root.GetProperty("minimumRequiredRecords").GetInt32());
         Assert.NotEmpty(root.GetProperty("recommendations").EnumerateArray());
     }
 
@@ -304,8 +294,8 @@ public class LocalityEndpointsHttpTests : IClassFixture<WebApplicationFactory<Pr
             var json = await response.Content.ReadAsStringAsync();
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
-            Assert.Equal("InsufficientData", root.GetProperty("status").GetString());
-            Assert.Equal(2, root.GetProperty("comparableRecordsFound").GetInt32());
+            Assert.Equal("NoLiveMarketData", root.GetProperty("status").GetString());
+            Assert.Equal(0, root.GetProperty("comparableRecordsFound").GetInt32());
         }
     }
 

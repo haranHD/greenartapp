@@ -45,7 +45,7 @@ public class LandPriceRecordTests
             Guid.NewGuid(), "India", "Tamil Nadu", "Coimbatore", "Sulur", "Kannampalayam",
             null, null, new GeoCoordinate(11.0, 77.0), LandUsageType.Residential,
             new LandArea(3.0m, AreaUnit.Cent), 3000000m, SourceCategory.VerifiedTransaction,
-            null, new DateTime(2026, 4, 1), VerificationStatus.Verified, isSynthetic: false
+            "Registered sale deed reference", new DateTime(2026, 4, 1), VerificationStatus.Verified, isSynthetic: false
         );
         Assert.True(verifiedRecord.IsEligibleForMarketEstimation(asOf, maxAgeMonths: 36));
 

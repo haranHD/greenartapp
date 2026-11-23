@@ -98,7 +98,7 @@ public class EstimationEngineTests
     // =========================================================================
 
     [Fact]
-    public async Task WhenLessThanThreeVerifiedRecords_ShouldReturn_InsufficientDataResponse()
+    public async Task TwoVerifiedSalesReturnBothObservationsAndObservedRange()
     {
         // Only 2 verified records near target
         var records = new List<LandPriceRecord>
@@ -113,25 +113,27 @@ public class EstimationEngineTests
         var request = new CalculateEstimateRequest(11.0012, 77.0874, LandUsageType.Residential, RadiusMeters: 1000);
         var response = await engine.EstimateMarketPriceAsync(request);
 
-        var insufficient = Assert.IsType<EstimateInsufficientDataResponse>(response);
-        Assert.Equal("InsufficientData", insufficient.Status);
-        Assert.Equal(2, insufficient.ComparableRecordsFound);
-        Assert.Equal(3, insufficient.MinimumRequiredRecords);
-        Assert.NotEmpty(insufficient.Recommendations);
+        var success = Assert.IsType<EstimateSuccessResponse>(response);
+        Assert.Equal(2, success.ComparableRecordCount);
+        Assert.Equal(2, success.Observations!.Count);
+        Assert.Equal(1000000m, success.PriceRangePerCent.MinRate);
+        Assert.Equal(1100000m, success.PriceRangePerCent.MaxRate);
+        Assert.Contains("limited evidence", success.EvidenceNotice);
+        Assert.Null(success.PriceRangePerCent.MarketRateBuffer);
     }
 
     [Fact]
     public async Task AskingPrices_MustBeExcludedFromPrimaryMarketPool_AndPlacedInLayer2()
     {
         // 2 Verified deeds + 2 Asking prices
-        // Market pool must contain ONLY the 2 verified deeds -> insufficient data (< 3)!
+        // Market pool contains only the two verified deeds.
         // Asking prices must be surfaced in AskingPriceReference (Layer 2)
         var records = new List<LandPriceRecord>
         {
             CreateVerifiedDeed(11.0010, 77.0870, 1000000m),
             CreateVerifiedDeed(11.0015, 77.0875, 1100000m),
-            CreateRecordWithStatus(11.0020, 77.0878, 1400000m, SourceCategory.AdvertisedAskingPrice, VerificationStatus.Unverified),
-            CreateRecordWithStatus(11.0025, 77.0880, 1500000m, SourceCategory.AdvertisedAskingPrice, VerificationStatus.Unverified)
+            CreateRecordWithStatus(11.0020, 77.0878, 1400000m, SourceCategory.AdvertisedAskingPrice, VerificationStatus.Verified),
+            CreateRecordWithStatus(11.0025, 77.0880, 1500000m, SourceCategory.AdvertisedAskingPrice, VerificationStatus.Verified)
         };
 
         var repo = new MockLandPriceRepository(records);
@@ -140,14 +142,13 @@ public class EstimationEngineTests
         var request = new CalculateEstimateRequest(11.0012, 77.0874, LandUsageType.Residential, RadiusMeters: 1000);
         var response = await engine.EstimateMarketPriceAsync(request);
 
-        var insufficient = Assert.IsType<EstimateInsufficientDataResponse>(response);
-        Assert.Equal("InsufficientData", insufficient.Status);
-        Assert.Equal(2, insufficient.ComparableRecordsFound); // ONLY the 2 verified deeds counted
+        var success = Assert.IsType<EstimateSuccessResponse>(response);
+        Assert.Equal(2, success.ComparableRecordCount); // ONLY the 2 verified deeds counted
 
         // Layer 2 is populated independently
-        Assert.NotNull(insufficient.AskingPriceReference);
-        Assert.Equal(2, insufficient.AskingPriceReference.ListingCount);
-        Assert.Equal(1450000m, insufficient.AskingPriceReference.MedianRatePerCent);
+        Assert.NotNull(success.AskingPriceReference);
+        Assert.Equal(2, success.AskingPriceReference.ListingCount);
+        Assert.Equal(1450000m, success.AskingPriceReference.MedianRatePerCent);
     }
 
     [Fact]
@@ -184,7 +185,6 @@ public class EstimationEngineTests
     public async Task UnverifiedAndSyntheticRecords_MustBeStrictlyExcluded()
     {
         // 2 Verified deeds + 1 ClientResearch (unverified) + 1 Synthetic verified deed
-        // Total eligible completed sales = 2 -> InsufficientData (< 3)
         var records = new List<LandPriceRecord>
         {
             CreateVerifiedDeed(11.0010, 77.0870, 1000000m),
@@ -199,16 +199,14 @@ public class EstimationEngineTests
         var request = new CalculateEstimateRequest(11.0012, 77.0874, LandUsageType.Residential, RadiusMeters: 1000);
         var response = await engine.EstimateMarketPriceAsync(request);
 
-        var insufficient = Assert.IsType<EstimateInsufficientDataResponse>(response);
-        Assert.Equal("InsufficientData", insufficient.Status);
-        Assert.Equal(2, insufficient.ComparableRecordsFound);
+        var success = Assert.IsType<EstimateSuccessResponse>(response);
+        Assert.Equal(2, success.ComparableRecordCount);
     }
 
     [Fact]
     public async Task PendingReviewAndRejectedRecords_MustBeStrictlyExcluded()
     {
         // 2 Verified deeds + 1 PendingReview deed + 1 Rejected deed
-        // Total eligible = 2 -> InsufficientData
         var records = new List<LandPriceRecord>
         {
             CreateVerifiedDeed(11.0010, 77.0870, 1000000m),
@@ -223,16 +221,14 @@ public class EstimationEngineTests
         var request = new CalculateEstimateRequest(11.0012, 77.0874, LandUsageType.Residential, RadiusMeters: 1000);
         var response = await engine.EstimateMarketPriceAsync(request);
 
-        var insufficient = Assert.IsType<EstimateInsufficientDataResponse>(response);
-        Assert.Equal("InsufficientData", insufficient.Status);
-        Assert.Equal(2, insufficient.ComparableRecordsFound);
+        var success = Assert.IsType<EstimateSuccessResponse>(response);
+        Assert.Equal(2, success.ComparableRecordCount);
     }
 
     [Fact]
     public async Task ExpiredTransactions_OlderThan36Months_MustBeExcluded()
     {
         // 2 fresh verified deeds (2 months old) + 1 expired verified deed (40 months old)
-        // Total eligible = 2 -> InsufficientData
         var records = new List<LandPriceRecord>
         {
             CreateVerifiedDeed(11.0010, 77.0870, 1000000m, ageMonths: 2),
@@ -246,9 +242,8 @@ public class EstimationEngineTests
         var request = new CalculateEstimateRequest(11.0012, 77.0874, LandUsageType.Residential, RadiusMeters: 1000);
         var response = await engine.EstimateMarketPriceAsync(request);
 
-        var insufficient = Assert.IsType<EstimateInsufficientDataResponse>(response);
-        Assert.Equal("InsufficientData", insufficient.Status);
-        Assert.Equal(2, insufficient.ComparableRecordsFound);
+        var success = Assert.IsType<EstimateSuccessResponse>(response);
+        Assert.Equal(2, success.ComparableRecordCount);
     }
 
     // =========================================================================
@@ -266,8 +261,8 @@ public class EstimationEngineTests
             CreateVerifiedDeed(11.0010, 77.0870, 1000000m),
             CreateVerifiedDeed(11.0015, 77.0875, 1100000m),
             CreateVerifiedDeed(11.0020, 77.0878, 1200000m),
-            CreateRecordWithStatus(11.0025, 77.0880, 1400000m, SourceCategory.AdvertisedAskingPrice, VerificationStatus.Unverified),
-            CreateRecordWithStatus(11.0030, 77.0885, 1600000m, SourceCategory.AdvertisedAskingPrice, VerificationStatus.Unverified),
+            CreateRecordWithStatus(11.0025, 77.0880, 1400000m, SourceCategory.AdvertisedAskingPrice, VerificationStatus.Verified),
+            CreateRecordWithStatus(11.0030, 77.0885, 1600000m, SourceCategory.AdvertisedAskingPrice, VerificationStatus.Verified),
             CreateRecordWithStatus(11.0012, 77.0872, 650000m, SourceCategory.GovernmentGuideline, VerificationStatus.Verified)
         };
 
@@ -457,13 +452,12 @@ public class EstimationEngineTests
     }
 
     [Fact]
-    public async Task WhenTargetAreaProvidedAndInsufficientRecords_ShouldReturn_TotalGuidelineValuation()
+    public async Task GuidelineOnlyDoesNotGenerateMarketValuation()
     {
-        // Only 1 verified deed + 1 statutory guideline at 600,000 INR/cent (1,377.41 INR/sqft)
+        // Only a statutory guideline at 600,000 INR/cent (1,377.41 INR/sqft)
         // User requests 10 Cents -> Total Guideline = 6,000,000 INR
         var records = new List<LandPriceRecord>
         {
-            CreateVerifiedDeed(11.0010, 77.0870, 1000000m),
             CreateRecordWithStatus(11.0012, 77.0872, 600000m, SourceCategory.GovernmentGuideline, VerificationStatus.Verified)
         };
 
@@ -482,14 +476,14 @@ public class EstimationEngineTests
         var response = await engine.EstimateMarketPriceAsync(request);
 
         var insufficient = Assert.IsType<EstimateInsufficientDataResponse>(response);
-        Assert.Equal("InsufficientData", insufficient.Status);
+        Assert.Equal("NoLiveMarketData", insufficient.Status);
         Assert.NotNull(insufficient.TotalGuidelineValuation);
         // 10 Cents = 4356 SqFt * 1377.41 = 5,999,997.96 INR (~6,000,000 INR)
         Assert.True(insufficient.TotalGuidelineValuation >= 5999900m && insufficient.TotalGuidelineValuation <= 6000100m);
     }
 
     [Fact]
-    public async Task WhenEligibleRecordsLessThanThreshold_ShouldReturnInsufficientData_AndNeverPersistAiRecord()
+    public async Task SingleSaleReturnsSourceObservationWithoutMarketTotal()
     {
         var records = new List<LandPriceRecord>
         {
@@ -508,11 +502,13 @@ public class EstimationEngineTests
 
         var response = await engine.EstimateMarketPriceAsync(request);
 
-        var insufficient = Assert.IsType<EstimateInsufficientDataResponse>(response);
-        Assert.Equal("InsufficientData", insufficient.Status);
-        Assert.Equal(1, insufficient.ComparableRecordsFound);
-        Assert.Null(insufficient.FactorBreakdown);
-        Assert.Equal("Completed Transaction Evidence", insufficient.SectionLabel);
+        var success = Assert.IsType<EstimateSuccessResponse>(response);
+        var observation = Assert.Single(success.Observations!);
+        Assert.Equal(950000m, observation.RatePerCent);
+        Assert.Equal("SRO Sulur Registered Sale Deed", observation.SourceReference);
+        Assert.Equal("VerifiedTransaction", observation.EvidenceCategory);
+        Assert.Null(success.TotalValuation);
+        Assert.Null(success.FactorBreakdown);
 
         // Core principle verification: AI output is never persisted as land data
         var allRecords = await repo.GetAllAsync();
@@ -537,7 +533,7 @@ public class EstimationEngineTests
         var response = await engine.EstimateMarketPriceAsync(request);
 
         var insufficient = Assert.IsType<EstimateInsufficientDataResponse>(response);
-        Assert.Equal("InsufficientData", insufficient.Status);
+        Assert.Equal("NoLiveMarketData", insufficient.Status);
         Assert.Equal(0, insufficient.ComparableRecordsFound);
         Assert.Null(insufficient.FactorBreakdown);
 
@@ -581,6 +577,36 @@ public class EstimationEngineTests
         // Verify repository was not modified
         var allRecords = await repo.GetAllAsync();
         Assert.Equal(initialCount, allRecords.Count);
+    }
+
+    [Fact]
+    public async Task ExactPinSelectsLocalSalesAndPremiumAttributesDoNotChangeRates()
+    {
+        var engine = new EstimationEngine(new MockLandPriceRepository([
+            CreateVerifiedDeed(11.0012, 77.0874, 1000000m),
+            CreateVerifiedDeed(11.0012, 77.1074, 400000m)
+        ]));
+        var core = new CalculateEstimateRequest(11.0012, 77.0874);
+        var outer = core with { Longitude = 77.1074 };
+        var coreSale = Assert.IsType<EstimateSuccessResponse>(await engine.EstimateMarketPriceAsync(core));
+        var outerSale = Assert.IsType<EstimateSuccessResponse>(await engine.EstimateMarketPriceAsync(outer));
+        var premium = Assert.IsType<EstimateSuccessResponse>(await engine.EstimateMarketPriceAsync(outer with
+        {
+            RoadFrontage = "60ft Main Road",
+            SurroundingAmenities = "Near Bus Stand"
+        }));
+        Assert.Equal(1000000m, Assert.Single(coreSale.Observations!).RatePerCent);
+        Assert.Equal(400000m, Assert.Single(outerSale.Observations!).RatePerCent);
+        Assert.Equal(outerSale.PriceRangePerCent, premium.PriceRangePerCent);
+    }
+
+    [Fact]
+    public void AreaConversionsPreserveExactCentAcreAndSquareFootEquivalents()
+    {
+        Assert.Equal(435.6m, new LandArea(1, AreaUnit.Cent).ToSqFt());
+        Assert.Equal(43560m, new LandArea(1, AreaUnit.Acre).ToSqFt());
+        Assert.Equal(100m, new LandArea(1, AreaUnit.Acre).ToCents());
+        Assert.Equal(1m, new LandArea(43560, AreaUnit.SqFt).ToAcres());
     }
 
     // =========================================================================

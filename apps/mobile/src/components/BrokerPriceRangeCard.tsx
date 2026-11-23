@@ -1,11 +1,12 @@
 import { AppText as Text } from './AppText';
 import React, { useEffect, useState } from 'react';
 import { View, TouchableOpacity, ActivityIndicator, StyleSheet, useWindowDimensions } from 'react-native';
-import { MarketPriceRange, LiveMarketCompsDto, mobileApi } from '../services/api';
+import { MarketPriceRange, mobileApi } from '../services/api';
+import { authService } from '../services/auth';
 import Feather from '@expo/vector-icons/Feather';
 import { ScreenEntrance } from './ScreenEntrance';
 import { Premium as P } from '../theme/premium';
-import { formatRateForUnit } from '../utils/formatters';
+import { convertCentToAcreRate, formatRateForUnit } from '../utils/formatters';
 
 export function cleanAddress(str?: string | null): string {
   if (!str) return '';
@@ -28,6 +29,7 @@ function PriceHero({
   high,
   location,
   explanation,
+  label,
   displayUnit,
   onSelectUnit,
 }: {
@@ -35,6 +37,7 @@ function PriceHero({
   high: number;
   location: string;
   explanation: string;
+  label: string;
   displayUnit: 'Cent' | 'SqFt' | 'Acre';
   onSelectUnit?: (unit: 'Cent' | 'SqFt' | 'Acre') => void;
 }) {
@@ -57,7 +60,7 @@ function PriceHero({
         </View>
 
         <View style={styles.heroHeaderRow}>
-          <Text style={styles.heroEyebrow}>INDICATIVE MARKET RANGE</Text>
+          <Text style={styles.heroEyebrow}>{label}</Text>
           {onSelectUnit && (
             <View style={styles.unitToggleContainer}>
               {(['Cent', 'SqFt', 'Acre'] as const).map((unit) => {
@@ -90,7 +93,7 @@ function PriceHero({
           minimumFontScale={0.7}
           style={[styles.heroRate, { fontSize: rateFontSize, lineHeight: rateLineHeight }]}
         >
-          {formatRateForUnit(low, displayUnit)} – {formatRateForUnit(high, displayUnit)}
+          {formatRateForUnit(low, displayUnit)}{high !== low ? ` – ${formatRateForUnit(high, displayUnit)}` : ''}
           <Text style={styles.heroUnit}>{' /\u00a0'}{unitLabel}</Text>
         </Text>
 
@@ -111,27 +114,54 @@ export function BrokerPriceRangeCard({
   longitude,
   landUsage,
   roadAccess,
+  locality,
+  district,
   displayUnit,
   onSelectUnit,
   area,
   areaUnit,
-  liveMarketComps,
 }: {
   latitude: number;
   longitude: number;
   landUsage: number;
   roadAccess: string;
+  locality?: string;
+  district?: string;
   displayUnit: 'Cent' | 'SqFt' | 'Acre';
   onSelectUnit?: (unit: 'Cent' | 'SqFt' | 'Acre') => void;
   area?: number;
   areaUnit?: string;
-  liveMarketComps?: LiveMarketCompsDto | null;
 }) {
   const [internalUnit, setInternalUnit] = useState<'Cent' | 'SqFt' | 'Acre'>(displayUnit);
   const [range, setRange] = useState<MarketPriceRange | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [retry, setRetry] = useState(0);
+  const [researching, setResearching] = useState(false);
+  const [researchMessage, setResearchMessage] = useState('');
+
+  async function researchPrices() {
+    const token = authService.getAccessToken();
+    if (!token || !area || researching) return;
+    // This UUID identifies a request for deduplication. It does not authorize it.
+    const requestId = 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, digit => {
+      const sample = Math.floor(Math.random() * 16);
+      return (digit === 'x' ? sample : (sample & 3) | 8).toString(16);
+    });
+    setResearching(true);
+    setResearchMessage('');
+    try {
+      const result = await mobileApi.generatePriceResearch({
+        requestId, latitude, longitude, locality: locality ?? "", district: district ?? "", landUsage, roadAccess: roadAccess || 'Unknown', area, areaUnit,
+      }, token);
+      setRange(result.range);
+      setResearchMessage(result.message);
+    } catch (error) {
+      setResearchMessage(error instanceof Error ? error.message : 'Source research is temporarily unavailable.');
+    } finally {
+      setResearching(false);
+    }
+  }
 
   useEffect(() => {
     setInternalUnit(displayUnit);
@@ -144,11 +174,6 @@ export function BrokerPriceRangeCard({
   };
 
   useEffect(() => {
-    if (liveMarketComps && Number.isFinite(liveMarketComps.minPricePerCentLakhs) && Number.isFinite(liveMarketComps.maxPricePerCentLakhs) && liveMarketComps.minPricePerCentLakhs > 0 && liveMarketComps.maxPricePerCentLakhs >= liveMarketComps.minPricePerCentLakhs) {
-      setLoading(false);
-      setError(false);
-      return;
-    }
     const controller = new AbortController(); let current = true;
     setRange(null); setLoading(true); setError(false);
     mobileApi.getMarketPriceRange(latitude, longitude, landUsage, roadAccess, controller.signal, area, areaUnit)
@@ -156,50 +181,54 @@ export function BrokerPriceRangeCard({
       .catch(() => { if (current) setError(true); })
       .finally(() => { if (current) setLoading(false); });
     return () => { current = false; controller.abort(); };
-  }, [latitude, longitude, landUsage, roadAccess, area, areaUnit, retry, liveMarketComps]);
-
-  if (liveMarketComps && Number.isFinite(liveMarketComps.minPricePerCentLakhs) && Number.isFinite(liveMarketComps.maxPricePerCentLakhs) && liveMarketComps.minPricePerCentLakhs > 0 && liveMarketComps.maxPricePerCentLakhs >= liveMarketComps.minPricePerCentLakhs) {
-    const lowPerCent = liveMarketComps.minPricePerCentLakhs * 100000;
-    const highPerCent = liveMarketComps.maxPricePerCentLakhs * 100000;
-    const lowSqFt = Math.round(lowPerCent / 435.6);
-    const highSqFt = Math.round(highPerCent / 435.6);
-    const lowAcre = Math.round((lowPerCent * 3 / 4) * 100);
-    const highAcre = Math.round((highPerCent * 3 / 4) * 100);
-    const low = activeUnit === 'Cent' ? lowPerCent : activeUnit === 'SqFt' ? lowSqFt : lowAcre;
-    const high = activeUnit === 'Cent' ? highPerCent : activeUnit === 'SqFt' ? highSqFt : highAcre;
-    const locationStr = cleanAddress(liveMarketComps.resolvedLocality);
-
-    return (
-      <PriceHero
-        low={low}
-        high={high}
-        location={locationStr}
-        displayUnit={activeUnit}
-        onSelectUnit={handleSelectUnit}
-        explanation={liveMarketComps.isLiveSearchGrounded === true ? 'Indicative asking prices from property listings. Not a guaranteed sale price.' : 'Indicative locality benchmark. Not a completed-sale valuation.'}
-      />
-    );
-  }
+  }, [latitude, longitude, landUsage, roadAccess, area, areaUnit, retry]);
 
   if (loading) return <View style={styles.card}><ActivityIndicator color="#290444" /><Text style={styles.body}>Checking available pricing…</Text></View>;
   if (error) return <View style={styles.card}><Text style={styles.body}>Pricing is temporarily unavailable.</Text><TouchableOpacity accessibilityRole="button" onPress={() => setRetry(x => x + 1)} style={styles.retryButton}><Text style={styles.retry}>Retry pricing</Text></TouchableOpacity></View>;
-  if (!range) return <View style={styles.empty}><Text style={styles.location}>Price unavailable</Text><Text style={styles.body}>A price range is not available for this property yet.</Text></View>;
+  if (!range) return (
+    <View style={styles.empty}>
+      <Text style={styles.location}>Price unavailable</Text>
+      <Text style={styles.body}>Live market price unavailable for this location. We couldn't verify sufficient current market evidence.</Text>
+      {Boolean(area) && (
+        <TouchableOpacity accessibilityRole="button" disabled={researching} onPress={() => void researchPrices()} style={styles.retryButton}>
+          <Text style={styles.retry}>{researching ? 'Checking authorized sources…' : 'Check current asking prices'}</Text>
+        </TouchableOpacity>
+      )}
+      {Boolean(researchMessage) && <Text style={styles.body}>{researchMessage}</Text>}
+    </View>
+  );
 
-  const lowAcre = Math.round((range.lowPerCent * 3 / 4) * 100);
-  const highAcre = Math.round((range.highPerCent * 3 / 4) * 100);
+  const lowAcre = convertCentToAcreRate(range.lowPerCent);
+  const highAcre = convertCentToAcreRate(range.highPerCent);
   const low = activeUnit === 'Cent' ? range.lowPerCent : activeUnit === 'SqFt' ? range.lowPerSqFt : lowAcre;
   const high = activeUnit === 'Cent' ? range.highPerCent : activeUnit === 'SqFt' ? range.highPerSqFt : highAcre;
   const locationStr = cleanAddress(`${range.locality}, ${range.district}`);
 
   return (
-    <PriceHero
-      low={low}
-      high={high}
-      location={locationStr}
-      displayUnit={activeUnit}
-      onSelectUnit={handleSelectUnit}
-      explanation={range.basis === 'AiSuggested' ? 'Based on advertised asking prices. Broker verification pending.' : 'Broker-reviewed market opinion, approved for display.'}
-    />
+    <>
+      <PriceHero
+        label={range.label}
+        low={low}
+        high={high}
+        location={locationStr}
+        displayUnit={activeUnit}
+        onSelectUnit={handleSelectUnit}
+        explanation={range.basis === 'AiSuggested' && range.sourceCount === 1
+          ? 'One advertised asking-price observation. A market average cannot be established.'
+          : range.basis === 'AiSuggested' && range.sourceCount === 2
+            ? 'Two advertised asking-price observations. This observed range has limited evidence.'
+            : range.notice}
+      />
+      <Text style={styles.body}>Coverage within {range.coverageRadiusMeters} m of the researched location.</Text>
+      {range.observations?.map(observation => (
+        <View key={observation.sourceUrl} style={styles.empty}>
+          <Text style={styles.location}>{formatRateForUnit(observation.ratePerCent)} / cent · Advertised asking price</Text>
+          <Text style={styles.body}>{observation.sourceName} · {observation.observationDate.slice(0, 10)} · {observation.locality}</Text>
+          <Text style={styles.body}>{observation.sourceUrl}</Text>
+          <Text style={styles.body}>{formatRateForUnit(observation.originalPrice)} for {observation.area} {observation.areaUnit}</Text>
+        </View>
+      ))}
+    </>
   );
 }
 

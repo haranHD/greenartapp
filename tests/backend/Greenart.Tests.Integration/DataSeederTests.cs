@@ -42,8 +42,8 @@ public class DataSeederTests
         Assert.All(askingPrices, r => Assert.Equal(VerificationStatus.Unverified, r.VerificationStatus));
         Assert.All(clientResearch, r => Assert.Equal(VerificationStatus.Unverified, r.VerificationStatus));
 
-        // No records are falsely represented as synthetic fixture unless labelled
-        Assert.All(records, r => Assert.False(r.IsSynthetic));
+        // All pilot seed records are isolated from live evidence.
+        Assert.All(records, r => Assert.True(r.IsSynthetic));
     }
 
     [Fact]

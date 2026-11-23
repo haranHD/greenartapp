@@ -2,27 +2,27 @@
 
 ## Price sources
 
-The existing registered-sale estimator remains unchanged: at least three eligible completed sales are required. LandLens statutory guideline values and advertised asking-price benchmarks stay separate. AI research and broker opinions never create registered-sale records.
+Mobile Valuation accepts the location and pin. It checks recent verified sales, then eligible published marketplace asking prices, then authorized Gemini research. It uses one comparable category from nearby evidence. The category describes the comparable land, and the response identifies whether it uses sales or asking prices. It returns one indicative rate in three units, an observed low/high range when prices differ, and the latest listing date. The registered-sale estimator remains available separately. The asking-price calculation does not include completed sales, broker opinions or LandLens guideline values.
 
-The new research path uses **client-authorized public source references**, not Google Search Grounding. An administrator registers 3–8 HTTPS references, a private rights/contract reference, and explicit authorization for retrieval, storage and public evidence display. These declarations must reflect actual permission; public availability alone is insufficient. A particular listing-feed integration requires the client's feed specification and agreement.
+The new research path uses **client-authorized public source references**, not Google Search Grounding. An administrator registers 1–8 HTTPS references, a private rights/contract reference, and explicit authorization for retrieval, storage and public evidence display. These declarations must reflect actual permission; public availability alone is insufficient. A particular listing-feed integration requires the client's feed specification and agreement.
 
 This follows the selected architecture after reviewing [Google's Grounding terms](https://ai.google.dev/gemini-api/terms#grounding-with-google-search). The historical database is not populated using Google Search results. Legacy Google settings remain false; the new service accepts AuthorizedEvidence mode only.
 
 ## Workflow
 
-1. Admin creates a research exercise with coordinates, locality/district, land category, road access, radius and land area/unit. Register authorized source references in Market Price Verification.
-2. Explicitly run Gemini analysis, or let an authenticated verified customer press Generate AI suggestion. Mobile reuses registered references; it cannot supply arbitrary source URLs. Search, refresh and saved-price lookup do not call models.
+1. Admin creates a research exercise with coordinates, locality/district, land category and coverage radius. Land area is optional. Register authorized source references in Market Price Verification.
+2. Explicitly run Gemini analysis, or let an authenticated verified customer press Check Market Price. Mobile reuses registered references; it cannot supply arbitrary source URLs. Search, refresh and saved-price lookup do not call models.
 3. The server retrieves the authorized pages. Gemini extracts asking observations only from those excerpts. Private rights references, broker contacts and credentials are not supplied to the model.
-4. Backend validation checks original price/area quotes, INR currency, asking context, category, observation date, quoted coordinates, radius, duplicates and unit conversions. Missing facts are not guessed. At least three usable distinct observations are required.
+4. Backend validation checks original price/area quotes, INR currency, asking context, category, observation date, quoted coordinates, radius, duplicates and unit conversions. Missing facts are not guessed. At least one usable observation is needed for a price. Observation counts, checks and source references remain in the research record.
 5. Sources are retrieved again. A separate Gemini task reviews the accepted facts and server-computed arithmetic. Changed sources, contradictions and unsupported facts cause manual review or insufficient evidence. Two calls to Gemini are not independent market verification.
-6. A passing result can appear before broker approval as **AI-Assisted Asking-Price Research**. Its range uses the minimum and maximum accepted asking rates; the typical rate is the median. No arbitrary padding is added. The supporting-sources view exposes only publishable source facts.
+6. For Gemini-backed results, Mobile Valuation uses the median of current accepted asking rates. If the accepted prices differ, it also displays their observed minimum and maximum. The report uses the same response as the card. With no usable observations the API returns `NoLiveMarketData` and a null price.
 7. Admin records an independent **Broker Market Opinion**, then approves, rejects, requests correction or marks insufficient evidence. Approved matching broker opinion takes priority and is labelled **Broker-Reviewed Market Opinion**. Private contact details and internal evidence notes remain in admin.
 
 Original research/review results are immutable. Registering replacement evidence after analysis creates a linked revision. Refresh creates a linked exercise, with duplicate-start protection. Broker observations preserve their original range; approval does not rewrite AI history. Relative difference is ABS(AI typical − broker typical) / broker typical × 100, not an accuracy score. Document fields are existing document references, not a newly implemented upload service.
 
 ## Matching, expiry and limits
 
-Location coverage, land category and road access must match. AI research additionally matches the selected normalized land area. Three current completed transactions take precedence over mobile AI generation. Legacy unvalidated model-only suggestions are excluded from the new publication path.
+Mobile Valuation searches within 500 metres of the pin. Gemini-backed research also matches locality, district and the comparable category of the authorized sources. Mobile Valuation may start research regardless of the number of completed sales. The legacy pricing and broker review routes keep their existing match rules.
 
 Defaults: 14-day research cache, source observations at most 90 days old, 3 mobile starts per verified account and 30 globally per UTC day. Expiry uses the earlier of cache expiry and evidence expiry. Public source details are also hidden after expiry; admin history remains. A failed exercise has a one-hour cooldown. Registering new evidence permits a new exercise. Zero configured quota disables new mobile starts.
 
@@ -38,7 +38,6 @@ GEMINI_API_KEY=
 PRICE_RESEARCH_GEMINI_MODEL=
 PRICE_RESEARCH_GEMINI_REVIEW_MODEL=
 MARKET_RESEARCH_SOURCE_MODE=AuthorizedEvidence
-MARKET_RESEARCH_MIN_SOURCES=3
 MARKET_RESEARCH_SOURCE_MAX_AGE_DAYS=90
 MARKET_RESEARCH_CACHE_DAYS=14
 PRICE_RESEARCH_DAILY_USER_LIMIT=3
@@ -47,7 +46,7 @@ GEMINI_GROUNDING_ENABLED=false
 MARKET_RESEARCH_GOOGLE_STORAGE_AUTHORIZED=false
 ```
 
-Use model IDs available to the configured Google account. Configured status checks settings only; it does not verify credential validity or billing. Existing other-provider keys can remain, but this research path does not use OpenAI or Claude. No live provider calls were made during this implementation.
+Use model IDs available to the configured Google account. If the research model is blank, it uses the existing server-side GEMINI_MODEL setting. PRICE_RESEARCH_ENABLED=false explicitly disables Gemini research. Configured status checks settings only; it does not verify credential validity or billing. Existing other-provider keys can remain, but this research path does not use OpenAI or Claude. No live provider calls were made during this implementation.
 
 Source retrieval uses bounded HTTPS requests, validates public DNS/IP targets before connecting and on redirects, rejects credential-bearing URLs and private network destinations, and limits body size/content types. Source text is treated as untrusted evidence. Unsupported or inaccessible pages can legitimately produce no price.
 

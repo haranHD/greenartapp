@@ -24,7 +24,7 @@ public class AiIntelligenceEndpointHttpTests : IClassFixture<WebApplicationFacto
     }
 
     [Fact]
-    public async Task PostAiIntelligence_WhenEvidenceIsInsufficient_ReturnsZeroPrice_AndInsufficientDataStatus()
+    public async Task PostAiIntelligence_WhenEvidenceIsInsufficient_ReturnsUnavailableWithNullRates()
     {
         var clientFactory = _factory.WithWebHostBuilder(builder =>
         {
@@ -56,10 +56,10 @@ public class AiIntelligenceEndpointHttpTests : IClassFixture<WebApplicationFacto
         var result = JsonSerializer.Deserialize<AiLandPriceIntelligenceResponse>(json, JsonOptions);
 
         Assert.NotNull(result);
-        Assert.Equal("InsufficientData", result.Status);
+        Assert.Equal("NoLiveMarketData", result.Status);
         // Core Principle: NO price may be invented when evidence is insufficient
-        Assert.Equal(0m, result.EstimatedCurrentPricePerCent);
-        Assert.Equal(0m, result.EstimatedCurrentPricePerSqFt);
+        Assert.Null(result.EstimatedCurrentPricePerCent);
+        Assert.Null(result.EstimatedCurrentPricePerSqFt);
         Assert.Null(result.TotalValuation);
         Assert.Null(result.FactorBreakdown);
         Assert.Equal("Completed Transaction Evidence", result.SectionLabel);

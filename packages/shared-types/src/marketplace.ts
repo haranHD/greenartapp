@@ -1,4 +1,4 @@
-import { AreaUnit, ConfidenceLevel, LandUsageType, SourceCategory, VerificationStatus } from './enums';
+import { LandUsageType } from './enums';
 import { Coordinates } from './landRecord';
 
 /**
@@ -146,57 +146,27 @@ export interface DocumentSubmission {
   reviewedAt?: string;  // ISO 8601
 }
 
-/**
- * Valuation certificate structure for downloadable/printable PDF reports.
- */
+export interface LiveMarketPrice {
+  perCent: number;
+  perSqFt: number;
+  perAcre: number;
+  lowPerCent: number | null;
+  highPerCent: number | null;
+  basis: 'AdvertisedAskingPrice' | 'VerifiedCompletedSale';
+  comparableLandCategory?: string | null;
+  latestObservationDate: string;
+  researchedAtUtc: string;
+}
+
 export interface ValuationPdfReport {
   reportId: string;
-  generatedAt: string; // ISO 8601
+  generatedAt: string;
   targetLocation: {
     locality: string;
     district: string;
     state: string;
     coordinates: Coordinates;
   };
-  landUsage: LandUsageType;
-  extentCent: number;
-  extentSqFt: number;
-  valuationRange: {
-    minRatePerCent: number;
-    p25RatePerCent: number;
-    medianRatePerCent: number;
-    p75RatePerCent: number;
-    maxRatePerCent: number;
-    totalEstimatedMedianValue: number;
-    unit: AreaUnit;
-  };
-  guidelineReference?: {
-    guidelineRatePerCent: number;
-    guidelineRatePerSqFt: number;
-    locality: string;
-    surveyNumber?: string;
-  };
-  factorBreakdown?: {
-    baseLocalityRatePerCent: number;
-    roadFrontageAdjustmentPerCent: number;
-    amenitiesAdjustmentPerCent: number;
-    roadFrontageType: string;
-    surroundingAmenitiesType: string;
-    roadAdjustmentReason: string;
-    amenityAdjustmentReason: string;
-  };
-  comparablesCount: number;
-  comparables: Array<{
-    id: string;
-    locality: string;
-    ratePerCent: number;
-    distanceMeters: number;
-    observationDate: string;
-    sourceCategory: SourceCategory;
-    verificationStatus: VerificationStatus;
-  }>;
-  confidence: ConfidenceLevel;
-  verificationHash: string;
-  disclaimer: string;
+  landUsage: string;
+  price: LiveMarketPrice;
 }
-

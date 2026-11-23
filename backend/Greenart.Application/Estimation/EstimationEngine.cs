@@ -14,7 +14,8 @@ public interface IEstimationEngine
 
 public class EstimationEngine : IEstimationEngine
 {
-    public const int MinimumRecordThreshold = 3;
+    public const int MinimumRecordThreshold = 1;
+    private const int MinimumSampleAfterFiltering = 3;
     public const int DefaultRadiusMeters = 1000;
     public const int MaxRadiusMeters = 5000;
     public const int MaxRecordAgeMonths = 36;
@@ -37,12 +38,14 @@ public class EstimationEngine : IEstimationEngine
         var radiusMeters = request.RadiusMeters > 0 ? Math.Min(request.RadiusMeters, MaxRadiusMeters) : DefaultRadiusMeters;
 
         // 1. Retrieve candidates within radius and matching land classification
-        var candidates = await _repository.GetNearbyComparableAsync(
+        var nearby = await _repository.GetNearbyComparableAsync(
             targetCoord.Latitude,
             targetCoord.Longitude,
             radiusMeters,
             request.LandUsage,
             cancellationToken);
+        var candidates = nearby.Where(r => !r.IsFixture() && r.LandUsage == request.LandUsage &&
+            targetCoord.DistanceToMeters(r.Coordinates) <= radiusMeters).ToList();
 
         // 2. LAYER 3: Government Guideline Benchmark (Statutory baseline)
         // Rule: Guideline values must NEVER be blended into the market transaction pool
@@ -135,12 +138,19 @@ public class EstimationEngine : IEstimationEngine
             }
         }
 
+        SaleObservationDto ToObservation(LandPriceRecord record) => new(record.Id,
+            record.SourceReference ?? record.SourceDocumentId.ToString()!, record.ObservationDate, record.SourceCategory.ToString(),
+            record.VerificationStatus.ToString(), record.OriginalPrice, record.Area.Value, record.Area.Unit.ToString(),
+            record.NormalizedRatePerCent, record.Locality, record.LandUsage.ToString(),
+            new CoordinatesDto(record.Latitude, record.Longitude), targetCoord.DistanceToMeters(record.Coordinates));
+
         // 3. LAYER 2: Advertised Asking Price Reference (Seller sentiment)
         // Rule: Asking prices must NEVER be blended into the primary market median.
         // They are kept as an independent reference layer without arbitrary negotiation discounts.
         var askingRecords = candidates
             .Where(r => r.SourceCategory == SourceCategory.AdvertisedAskingPrice)
-            .Where(r => r.VerificationStatus != VerificationStatus.Rejected && r.VerificationStatus != VerificationStatus.Archived)
+            .Where(r => r.VerificationStatus == VerificationStatus.Verified && !string.IsNullOrWhiteSpace(r.SourceReference) &&
+                r.ObservationDate.Date <= DateTime.UtcNow.Date && r.ObservationDate.Date >= DateTime.UtcNow.Date.AddDays(-90))
             .Where(r => r.NormalizedRatePerSqFt > 0 && r.NormalizedRatePerCent > 0)
             .ToList();
 
@@ -157,7 +167,8 @@ public class EstimationEngine : IEstimationEngine
                 MinRatePerSqFt: Math.Round(askingSqFtRates.First(), 2),
                 MaxRatePerSqFt: Math.Round(askingSqFtRates.Last(), 2),
                 Notice: "Asking Price Benchmark: Independent asking-price reference from advertised property listings within search radius. Reflects seller expectations before negotiations. Not an agreed or completed sale price.",
-                SectionLabel: "Asking Price Benchmark"
+                SectionLabel: "Asking Price Benchmark",
+                Observations: askingRecords.Select(ToObservation).ToArray()
             );
         }
 
@@ -180,12 +191,14 @@ public class EstimationEngine : IEstimationEngine
             }
 
             return new EstimateInsufficientDataResponse(
-                Status: "InsufficientData",
+                Status: askingPriceReference == null ? "NoLiveMarketData" : "InsufficientData",
                 TargetCoordinates: targetCoordDto,
                 SearchRadiusMeters: radiusMeters,
                 ComparableRecordsFound: eligibleCompletedSales.Count,
                 MinimumRequiredRecords: MinimumRecordThreshold,
-                Message: $"Only {eligibleCompletedSales.Count} verified completed-sale transaction(s) found within {radiusMeters:N0} meters for {request.LandUsage} land classification. A minimum of {MinimumRecordThreshold} verified completed sales is strictly required to compute an evidence-based market valuation.",
+                Message: askingPriceReference == null
+                    ? "Live market price unavailable for this location. We couldn't verify sufficient current market evidence."
+                    : "Current advertised asking evidence is available separately.",
                 Recommendations: new List<string>
                 {
                     $"Expand the search radius up to {MaxRadiusMeters:N0} meters if appropriate for this locality.",
@@ -212,7 +225,11 @@ public class EstimationEngine : IEstimationEngine
         var priceRangePerSqFt = BuildPriceRange(sqftRates, "₹ / Sq.Ft");
 
         // 7. Confidence Rating: Based strictly on verified transaction evidence count
-        var confidence = CalculateConfidence(filteredRecords.Count);
+        var confidence = filteredRecords.Count < 3 ? "Low" :
+            filteredRecords.Count >= 5 && filteredRecords.All(r =>
+                r.ObservationDate >= asOfDate.AddMonths(-12) &&
+                targetCoord.DistanceToMeters(r.Coordinates) <= radiusMeters / 2)
+                ? "Moderate" : "Low";
 
         // 8. Source Category Breakdown
         var sourceBreakdown = eligibleCompletedSales
@@ -222,7 +239,7 @@ public class EstimationEngine : IEstimationEngine
 
         // 9. Total Land Value Calculation (Optional based on user provided TargetArea)
         TotalValuationDto? totalValuation = null;
-        if (request.TargetArea.HasValue && request.TargetArea.Value > 0)
+        if (filteredRecords.Count >= 3 && request.TargetArea.HasValue && request.TargetArea.Value > 0)
         {
             var areaUnit = request.TargetAreaUnit ?? request.PreferredUnit;
             var targetAreaObj = new LandArea(request.TargetArea.Value, areaUnit);
@@ -260,6 +277,11 @@ public class EstimationEngine : IEstimationEngine
             (askingPriceReference != null ? $"Asking Price Benchmark: Advertised asking prices ({askingPriceReference.ListingCount} listing(s) at median ₹{askingPriceReference.MedianRatePerSqFt:N2}/sq.ft) are tracked as an independent seller-sentiment layer without arbitrary negotiation discounts applied. " : "") +
             (totalValuation != null ? $"For the requested area of {totalValuation.AreaValue} {totalValuation.AreaUnit} ({totalValuation.EquivalentSqFt:N0} sq.ft / {totalValuation.EquivalentCents:N2} cents), total indicative market valuation is ₹{totalValuation.TotalEstimatedPrice:N0}." : "");
 
+        if (filteredRecords.Count < 3)
+        {
+            explanation = $"Observed rates from {filteredRecords.Count} verified completed sale(s) within {radiusMeters:N0} metres. The sample provides limited evidence.";
+        }
+
         return new EstimateSuccessResponse(
             Status: "Success",
             TargetCoordinates: targetCoordDto,
@@ -272,14 +294,21 @@ public class EstimationEngine : IEstimationEngine
             LatestRecordDate: eligibleCompletedSales.Max(r => r.ObservationDate),
             SourceBreakdown: sourceBreakdown,
             GovernmentGuidelineReference: guidelineBenchmark,
-            Disclaimer: "This indicative land market estimate is calculated via statistical aggregation (Median & IQR/MAD) of verified registered completed-sale deeds within the search radius. It does not constitute a guaranteed sale price, official legal appraisal, or financial commitment.",
+            Disclaimer: "These rates describe verified completed sales within the search radius. They do not guarantee a sale price or constitute an official appraisal.",
             AskingPriceReference: askingPriceReference,
             TotalValuation: totalValuation,
             CalculationExplanation: explanation,
             FactorBreakdown: null,
             SectionLabel: "Completed Transaction Evidence",
             GuidelineLookupStatus: guidelineBenchmark != null ? "Available" : guidelineLookupStatus,
-            GuidelineLookupMessage: guidelineLookupMessage
+            GuidelineLookupMessage: guidelineLookupMessage,
+            Observations: filteredRecords.Select(ToObservation).ToArray(),
+            EvidenceNotice: filteredRecords.Count switch
+            {
+                1 => "Single verified sale observation. A market average cannot be established.",
+                2 => "Two verified sale observations. This observed range has limited evidence.",
+                _ => null
+            }
         );
     }
 
@@ -319,7 +348,7 @@ public class EstimationEngine : IEstimationEngine
                 .Where(r => r.NormalizedRatePerSqFt >= lowerFence && r.NormalizedRatePerSqFt <= upperFence)
                 .ToList();
 
-            if (filtered.Count >= MinimumRecordThreshold)
+            if (filtered.Count >= MinimumSampleAfterFiltering)
             {
                 var droppedCount = records.Count - filtered.Count;
                 outlierAudit = $"Tukey IQR applied [₹{lowerFence:N2}, ₹{upperFence:N2}]: {droppedCount} outlier(s) filtered, {filtered.Count} retained";
@@ -351,7 +380,7 @@ public class EstimationEngine : IEstimationEngine
                 .Where(r => r.NormalizedRatePerSqFt >= lowerFence && r.NormalizedRatePerSqFt <= upperFence)
                 .ToList();
 
-            if (filtered.Count >= MinimumRecordThreshold)
+            if (filtered.Count >= MinimumSampleAfterFiltering)
             {
                 var droppedCount = records.Count - filtered.Count;
                 outlierAudit = $"MAD 3-sigma applied [₹{lowerFence:N2}, ₹{upperFence:N2}]: {droppedCount} outlier(s) filtered, {filtered.Count} retained";
@@ -365,7 +394,7 @@ public class EstimationEngine : IEstimationEngine
 
     public static string CalculateConfidence(int verifiedCount)
     {
-        if (verifiedCount < MinimumRecordThreshold) return "Insufficient";
+        if (verifiedCount < 3) return "Insufficient";
         if (verifiedCount >= 10) return "High";
         if (verifiedCount >= 5) return "Moderate";
         return "Low";
@@ -373,7 +402,7 @@ public class EstimationEngine : IEstimationEngine
 
     public static string CalculateConfidence(int totalRecords, int verifiedRecords)
     {
-        if (totalRecords < MinimumRecordThreshold) return "Insufficient";
+        if (totalRecords < 3) return "Insufficient";
         if (totalRecords >= 10 && verifiedRecords >= 3) return "High";
         if (totalRecords >= 5 || verifiedRecords >= 2) return "Moderate";
         return "Low";
@@ -387,17 +416,13 @@ public class EstimationEngine : IEstimationEngine
         var q1 = GetPercentile(sorted, 0.25);
         var q3 = GetPercentile(sorted, 0.75);
 
-        var bufferUnit = unit.Contains("Cent", StringComparison.OrdinalIgnoreCase) ? "Cent" : "Sq.Ft";
-        var buffer = GreenotValuationEngine.CalculateMarketRateBuffer(median, bufferUnit);
-
         return new PriceRangeDto(
             MinRate: Math.Round(min, 2),
             Percentile25: Math.Round(q1, 2),
             MedianRate: Math.Round(median, 2),
             Percentile75: Math.Round(q3, 2),
             MaxRate: Math.Round(max, 2),
-            Unit: unit,
-            MarketRateBuffer: buffer
+            Unit: unit
         );
     }
 

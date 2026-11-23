@@ -1626,6 +1626,19 @@ export const App = () => {
                         Retry
                       </button>
                     </div>
+                  ) : estimate?.status === 'Success' && estimate.comparableRecordCount < 3 ? (
+                    <div className="valuation-card">
+                      <h3>Verified completed sale observations</h3>
+                      {estimate.comparableRecordCount === 2 && <p>
+                        Observed range ₹{estimate.priceRangePerCent.minRate.toLocaleString('en-IN')} – ₹{estimate.priceRangePerCent.maxRate.toLocaleString('en-IN')} per cent
+                      </p>}
+                      {estimate.observations?.map(observation => (
+                        <p key={observation.id}>
+                          ₹{observation.ratePerCent.toLocaleString('en-IN')} per cent · {observation.sourceReference} · {observation.observationDate.slice(0, 10)}
+                        </p>
+                      ))}
+                      <p>{estimate.evidenceNotice}</p>
+                    </div>
                   ) : estimate?.status === 'Success' ? (
                     <>
                       {/* Primary Market Valuation Card */}
@@ -1634,7 +1647,7 @@ export const App = () => {
                           <div className="val-title-group">
                             <span className="val-section-title">Estimated Market Value</span>
                             <span className="val-evidence-count">
-                              {estimate.comparableRecordCount} {estimate.comparableRecordCount === 1 ? 'record' : 'records'} within 1 km
+                              {estimate.comparableRecordCount} {estimate.comparableRecordCount === 1 ? 'record' : 'records'} within {estimate.searchRadiusMeters.toLocaleString('en-IN')} m
                             </span>
                           </div>
                           <span className={`confidence-badge confidence-${estimate.confidence.toLowerCase()}`}>

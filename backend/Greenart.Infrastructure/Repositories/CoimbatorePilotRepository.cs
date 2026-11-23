@@ -38,7 +38,7 @@ public class CoimbatorePilotRepository : ILandPriceRepository
             sourceReference: "SRO Sulur Doc 3412/2023",
             observationDate: new DateTime(2023, 11, 14),
             verificationStatus: VerificationStatus.Verified,
-            isSynthetic: false,
+            isSynthetic: true,
             notes: "Registered sale deed; rectangular plot facing 30ft panchayat road."
         ),
         new LandPriceRecord(
@@ -58,7 +58,7 @@ public class CoimbatorePilotRepository : ILandPriceRepository
             sourceReference: "SRO Sulur Doc 1089/2024",
             observationDate: new DateTime(2024, 2, 20),
             verificationStatus: VerificationStatus.Verified,
-            isSynthetic: false,
+            isSynthetic: true,
             notes: "Verified transaction; DTCP approved layout."
         ),
         new LandPriceRecord(
@@ -78,7 +78,7 @@ public class CoimbatorePilotRepository : ILandPriceRepository
             sourceReference: "Local Broker Listing #KP-94",
             observationDate: new DateTime(2024, 4, 10),
             verificationStatus: VerificationStatus.Unverified,
-            isSynthetic: false,
+            isSynthetic: true,
             notes: "Asking rate in local classifieds; negotiation margin expected."
         ),
         new LandPriceRecord(
@@ -98,7 +98,7 @@ public class CoimbatorePilotRepository : ILandPriceRepository
             sourceReference: "Client Research Document: Kannampalayam Layout Breakup",
             observationDate: new DateTime(2023, 9, 15),
             verificationStatus: VerificationStatus.Unverified,
-            isSynthetic: false,
+            isSynthetic: true,
             notes: "Client-supplied historical indicative rate; labelled as research estimate."
         ),
         new LandPriceRecord(
@@ -118,7 +118,7 @@ public class CoimbatorePilotRepository : ILandPriceRepository
             sourceReference: "TNREGINET 2024 Guideline Value",
             observationDate: new DateTime(2024, 1, 1),
             verificationStatus: VerificationStatus.Verified,
-            isSynthetic: false,
+            isSynthetic: true,
             notes: "Statutory guideline valuation benchmark from TN Registration Dept."
         ),
 
@@ -142,7 +142,7 @@ public class CoimbatorePilotRepository : ILandPriceRepository
             sourceReference: "SRO Sulur Doc 844/2024",
             observationDate: new DateTime(2024, 3, 12),
             verificationStatus: VerificationStatus.Verified,
-            isSynthetic: false,
+            isSynthetic: true,
             notes: "Corner plot with twin road frontage."
         ),
         new LandPriceRecord(
@@ -162,7 +162,7 @@ public class CoimbatorePilotRepository : ILandPriceRepository
             sourceReference: "SRO Sulur Doc 1420/2024",
             observationDate: new DateTime(2024, 5, 2),
             verificationStatus: VerificationStatus.Verified,
-            isSynthetic: false,
+            isSynthetic: true,
             notes: "Clear title verified with encumbrance certificate."
         ),
         new LandPriceRecord(
@@ -182,7 +182,7 @@ public class CoimbatorePilotRepository : ILandPriceRepository
             sourceReference: "Portal Listing #SLR-202",
             observationDate: new DateTime(2024, 6, 1),
             verificationStatus: VerificationStatus.Unverified,
-            isSynthetic: false,
+            isSynthetic: true,
             notes: "Advertised residential plot rate."
         ),
         new LandPriceRecord(
@@ -202,7 +202,7 @@ public class CoimbatorePilotRepository : ILandPriceRepository
             sourceReference: "TNREGINET 2024 Guideline Value",
             observationDate: new DateTime(2024, 1, 1),
             verificationStatus: VerificationStatus.Verified,
-            isSynthetic: false,
+            isSynthetic: true,
             notes: "Sulur statutory guideline valuation baseline."
         ),
 
@@ -226,7 +226,7 @@ public class CoimbatorePilotRepository : ILandPriceRepository
             sourceReference: "SRO Gandhipuram Doc 5122/2024",
             observationDate: new DateTime(2024, 4, 18),
             verificationStatus: VerificationStatus.Verified,
-            isSynthetic: false,
+            isSynthetic: true,
             notes: "IT corridor residential development plot."
         ),
         new LandPriceRecord(
@@ -246,7 +246,7 @@ public class CoimbatorePilotRepository : ILandPriceRepository
             sourceReference: "SRO Gandhipuram Doc 6204/2024",
             observationDate: new DateTime(2024, 5, 29),
             verificationStatus: VerificationStatus.Verified,
-            isSynthetic: false,
+            isSynthetic: true,
             notes: "Gated layout near IT SEZ."
         ),
         new LandPriceRecord(
@@ -266,7 +266,7 @@ public class CoimbatorePilotRepository : ILandPriceRepository
             sourceReference: "Online Listing #SVP-882",
             observationDate: new DateTime(2024, 6, 12),
             verificationStatus: VerificationStatus.Unverified,
-            isSynthetic: false,
+            isSynthetic: true,
             notes: "Premium asking rate near tech park."
         ),
         new LandPriceRecord(
@@ -286,7 +286,7 @@ public class CoimbatorePilotRepository : ILandPriceRepository
             sourceReference: "TNREGINET 2024 Guideline Value",
             observationDate: new DateTime(2024, 1, 1),
             verificationStatus: VerificationStatus.Verified,
-            isSynthetic: false,
+            isSynthetic: true,
             notes: "Saravanampatti statutory guideline benchmark."
         )
     };

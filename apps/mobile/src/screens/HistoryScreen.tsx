@@ -8,32 +8,22 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { formatLakhs } from '../utils/formatters';
-import { MobileTab, EstimateStep, ValuationHistoryItem } from '../types';
+import { ValuationHistoryItem } from '../types';
 
 export interface HistoryScreenProps {
   bottomInset: number;
   valuationHistory: ValuationHistoryItem[];
   setValuationHistory: React.Dispatch<React.SetStateAction<ValuationHistoryItem[]>>;
-  setTargetLat: (lat: number) => void;
-  setTargetLng: (lng: number) => void;
-  setActiveLocality: (loc: string) => void;
-  setLandUsage: (usage: number) => void;
-  executeCalculation: (lat: number, lng: number, usage: number) => void;
-  setActiveTab: (tab: MobileTab) => void;
-  setEstimateStep: (step: EstimateStep) => void;
+  onOpenValuation: (item: ValuationHistoryItem) => void;
+  onStartValuation: () => void;
 }
 
 export const HistoryScreen: React.FC<HistoryScreenProps> = ({
   bottomInset,
   valuationHistory,
   setValuationHistory,
-  setTargetLat,
-  setTargetLng,
-  setActiveLocality,
-  setLandUsage,
-  executeCalculation,
-  setActiveTab,
-  setEstimateStep,
+  onOpenValuation,
+  onStartValuation,
 }) => {
   const { width } = useWindowDimensions();
   const isCompact = width < 370;
@@ -71,7 +61,7 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
                   </Text>
                 </View>
                 <View style={styles.historyConfidenceBadge}>
-                  <Text style={styles.historyConfidenceText}>{item.confidence}</Text>
+                  <Text style={styles.historyConfidenceText}>{item.basis === 'VerifiedCompletedSale' ? 'Verified sales' : 'Advertised asking prices'}</Text>
                 </View>
               </View>
 
@@ -87,13 +77,7 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
 
                 <TouchableOpacity
                   style={styles.historyViewBtn}
-                  onPress={() => {
-                    setTargetLat(item.targetLat);
-                    setTargetLng(item.targetLng);
-                    setActiveLocality(item.locality);
-                    setLandUsage(item.landUsage);
-                    executeCalculation(item.targetLat, item.targetLng, item.landUsage);
-                  }}
+                  onPress={() => onOpenValuation(item)}
                 >
                   <Text style={styles.historyViewBtnText}>View Estimate →</Text>
                 </TouchableOpacity>
@@ -127,10 +111,7 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
 
           <TouchableOpacity
             style={[styles.primaryActionBtn, { marginTop: 16 }]}
-            onPress={() => {
-              setActiveTab('estimate');
-              setEstimateStep('selection');
-            }}
+            onPress={onStartValuation}
           >
             <Text style={styles.primaryActionBtnText}>Start a Land Valuation</Text>
           </TouchableOpacity>

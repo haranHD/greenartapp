@@ -1,3 +1,5 @@
+import type { LiveMarketPrice } from '@greenart/shared-types';
+
 export interface BrokerPriceRange {
   researchId: string; locality: string; district: string; landUsage: string; roadAccess: string;
   coverageRadiusMeters: number; lowPerCent: number; highPerCent: number; lowPerSqFt: number;
@@ -8,7 +10,31 @@ export interface BrokerPriceRange {
 export interface MarketPriceRange extends Omit<BrokerPriceRange, 'reviewedAtUtc'> {
   basis: 'AiSuggested' | 'BrokerReviewed';
   reviewedAtUtc: string | null; generatedAtUtc: string | null; providers: string[];
+  observations?: (Omit<SaleObservation, 'id' | 'sourceReference' | 'coordinates' | 'distanceMeters' | 'landUsage'> & {
+    sourceName: string; sourceUrl: string; landCategory: number; latitude?: number; longitude?: number; distanceMeters: number | null;
+  })[];
   sourceCount?: number; evidenceUrl?: string | null; reviewStatus?: string; groundingStatus?: string; typicalPerCent?: number | null;
+}
+
+interface LiveValuationLocation {
+  targetCoordinates: { latitude: number; longitude: number };
+  locality: string;
+  district: string;
+}
+
+export type LiveMarketValuationResponse = LiveValuationLocation & (
+  | { status: 'Success'; price: LiveMarketPrice }
+  | { status: 'NoLiveMarketData'; price: null; message: string; unavailableReason?: string }
+);
+
+export interface LiveValuationInput {
+  latitude: number;
+  longitude: number;
+  locality: string;
+  district: string;
+  landUsage?: number;
+  area?: number;
+  areaUnit?: string;
 }
 
 export interface PublicResearchEvidence {
@@ -19,7 +45,7 @@ export interface PublicResearchEvidence {
     originalArea: number; originalAreaUnit: string; originalAskingPrice: number; ratePerCent: number | null; ratePerSqFt: number | null }[];
 }
 function validateMarketPriceRange(range: MarketPriceRange | null): void {
-  if (range?.basis === 'AiSuggested' && (range.groundingStatus !== 'AuthorizedSourcesRetrieved' || range.reviewStatus !== 'PassedEvidenceReview' || (range.sourceCount ?? 0) < 3))
+  if (range?.basis === 'AiSuggested' && (range.groundingStatus !== 'AuthorizedSourcesRetrieved' || range.reviewStatus !== 'PassedEvidenceReview' || (range.sourceCount ?? 0) < 1))
     throw new ApiUnavailableError('Saved AI output has insufficient grounded evidence. Use the updated research workflow.');
   if (range != null && (!['AiSuggested', 'BrokerReviewed'].includes(range.basis) ||
       !Number.isFinite(range.lowPerCent) || !Number.isFinite(range.highPerCent) || range.lowPerCent <= 0 || range.highPerCent < range.lowPerCent ||
@@ -109,6 +135,7 @@ export interface GuidelineReferenceDto {
 }
 
 export interface AskingPriceReferenceDto {
+  observations?: SaleObservation[];
   listingCount: number;
   medianRatePerSqFt: number;
   medianRatePerCent: number;
@@ -145,8 +172,8 @@ export interface AiLandPriceIntelligenceResponse {
   locality: string;
   district: string;
   landUsage: string;
-  estimatedCurrentPricePerCent: number;
-  estimatedCurrentPricePerSqFt: number;
+  estimatedCurrentPricePerCent: number | null;
+  estimatedCurrentPricePerSqFt: number | null;
   priceRangeSummary: string;
   marketSentiment: string;
   growthDrivers: string[];
@@ -187,7 +214,25 @@ export interface LiveMarketCompsDto {
   isLiveSearchGrounded?: boolean;
 }
 
+export interface SaleObservation {
+  id: string;
+  sourceReference: string;
+  observationDate: string;
+  evidenceCategory: string;
+  verificationStatus: string;
+  originalPrice: number;
+  area: number;
+  areaUnit: string;
+  ratePerCent: number;
+  locality: string;
+  landUsage: string;
+  coordinates: { latitude: number; longitude: number };
+  distanceMeters: number;
+}
+
 export interface EstimateSuccessResponse {
+  observations?: SaleObservation[];
+  evidenceNotice?: string;
   status: 'Success';
   targetCoordinates: { latitude: number; longitude: number };
   searchRadiusMeters: number;
@@ -211,7 +256,7 @@ export interface EstimateSuccessResponse {
 }
 
 export interface EstimateInsufficientDataResponse {
-  status: 'InsufficientData';
+  status: 'InsufficientData' | 'NoLiveMarketData';
   targetCoordinates: { latitude: number; longitude: number };
   searchRadiusMeters: number;
   comparableRecordsFound: number;
@@ -296,175 +341,6 @@ export interface HealthStatusResponse {
     postgisVersion?: string;
   };
 }
-
-export const DEFAULT_FALLBACK_LAND_RECORDS: LandRecordDto[] = [
-  {
-    id: '11111111-1111-1111-1111-111111111101',
-    country: 'India',
-    state: 'Tamil Nadu',
-    district: 'Coimbatore',
-    taluk: 'Sulur',
-    locality: 'Kannampalayam',
-    streetOrLandmark: 'Trichy Road Branch',
-    surveyNumber: 'SF 142/2A',
-    latitude: 11.0015,
-    longitude: 77.0878,
-    landUsage: 'Residential',
-    originalArea: 3.5,
-    originalUnit: 'Cent',
-    originalPrice: 3675000,
-    normalizedRatePerCent: 1050000,
-    normalizedRatePerSqFt: 2410,
-    sourceCategory: 'VerifiedTransaction',
-    sourceReference: 'SRO Sulur Doc 3412/2023',
-    observationDate: '2023-11-14T00:00:00Z',
-    verificationStatus: 'Verified',
-    isSynthetic: false,
-    notes: 'Registered sale deed; rectangular plot facing 30ft panchayat road.',
-  },
-  {
-    id: '11111111-1111-1111-1111-111111111102',
-    country: 'India',
-    state: 'Tamil Nadu',
-    district: 'Coimbatore',
-    taluk: 'Sulur',
-    locality: 'Kannampalayam',
-    streetOrLandmark: 'Green Enclave Layout',
-    surveyNumber: 'SF 144/1',
-    latitude: 11.0021,
-    longitude: 77.0869,
-    landUsage: 'Residential',
-    originalArea: 4.0,
-    originalUnit: 'Cent',
-    originalPrice: 4400000,
-    normalizedRatePerCent: 1100000,
-    normalizedRatePerSqFt: 2525,
-    sourceCategory: 'VerifiedTransaction',
-    sourceReference: 'SRO Sulur Doc 1089/2024',
-    observationDate: '2024-02-20T00:00:00Z',
-    verificationStatus: 'Verified',
-    isSynthetic: false,
-    notes: 'Verified transaction; DTCP approved layout.',
-  },
-  {
-    id: '11111111-1111-1111-1111-111111111103',
-    country: 'India',
-    state: 'Tamil Nadu',
-    district: 'Coimbatore',
-    taluk: 'Sulur',
-    locality: 'Kannampalayam',
-    streetOrLandmark: 'SF 143 Adjacent',
-    surveyNumber: 'SF 143',
-    latitude: 11.0008,
-    longitude: 77.0881,
-    landUsage: 'Residential',
-    originalArea: 5.2,
-    originalUnit: 'Cent',
-    originalPrice: 5096000,
-    normalizedRatePerCent: 980000,
-    normalizedRatePerSqFt: 2250,
-    sourceCategory: 'AdvertisedAskingPrice',
-    sourceReference: 'Local Broker Listing #KP-94',
-    observationDate: '2024-04-10T00:00:00Z',
-    verificationStatus: 'Unverified',
-    isSynthetic: false,
-    notes: 'Asking rate in local classifieds; negotiation margin expected.',
-  },
-  {
-    id: '11111111-1111-1111-1111-111111111104',
-    country: 'India',
-    state: 'Tamil Nadu',
-    district: 'Coimbatore',
-    taluk: 'Sulur',
-    locality: 'Kannampalayam',
-    streetOrLandmark: 'TNREGINET Guideline Street 14',
-    surveyNumber: 'SF 142 to 148',
-    latitude: 11.0012,
-    longitude: 77.0874,
-    landUsage: 'Residential',
-    originalArea: 1.0,
-    originalUnit: 'Cent',
-    originalPrice: 650000,
-    normalizedRatePerCent: 650000,
-    normalizedRatePerSqFt: 1492.20,
-    sourceCategory: 'GovernmentGuideline',
-    sourceReference: 'TNREGINET 2024 Revaluation',
-    observationDate: '2024-07-01T00:00:00Z',
-    verificationStatus: 'Verified',
-    isSynthetic: false,
-    notes: 'Official government guideline valuation benchmark.',
-  },
-  {
-    id: '11111111-1111-1111-1111-111111111105',
-    country: 'India',
-    state: 'Tamil Nadu',
-    district: 'Coimbatore',
-    taluk: 'Sulur',
-    locality: 'Kannampalayam',
-    streetOrLandmark: 'Manoj Nagar Extension',
-    surveyNumber: 'SF 149/3',
-    latitude: 11.0035,
-    longitude: 77.0855,
-    landUsage: 'Residential',
-    originalArea: 3.0,
-    originalUnit: 'Cent',
-    originalPrice: 3240000,
-    normalizedRatePerCent: 1080000,
-    normalizedRatePerSqFt: 2479,
-    sourceCategory: 'InternalSurveyorObservation',
-    sourceReference: 'Field Assessment #TN-CBE-2024-012',
-    observationDate: '2024-05-18T00:00:00Z',
-    verificationStatus: 'Verified',
-    isSynthetic: false,
-    notes: 'Verified field surveyor assessment.',
-  },
-  {
-    id: '11111111-1111-1111-1111-111111111201',
-    country: 'India',
-    state: 'Tamil Nadu',
-    district: 'Coimbatore',
-    taluk: 'Sulur',
-    locality: 'Sulur',
-    streetOrLandmark: 'Sulur Air Force Station Road',
-    surveyNumber: 'SF 210/1',
-    latitude: 11.0280,
-    longitude: 77.1260,
-    landUsage: 'Residential',
-    originalArea: 4.5,
-    originalUnit: 'Cent',
-    originalPrice: 3600000,
-    normalizedRatePerCent: 800000,
-    normalizedRatePerSqFt: 1836.55,
-    sourceCategory: 'VerifiedTransaction',
-    sourceReference: 'SRO Sulur Doc 4501/2023',
-    observationDate: '2023-12-05T00:00:00Z',
-    verificationStatus: 'Verified',
-    isSynthetic: false,
-  },
-  {
-    id: '11111111-1111-1111-1111-111111111301',
-    country: 'India',
-    state: 'Tamil Nadu',
-    district: 'Coimbatore',
-    taluk: 'Coimbatore North',
-    locality: 'Saravanampatti',
-    streetOrLandmark: 'Sathy Road / IT Park Road',
-    surveyNumber: 'SF 318/2',
-    latitude: 11.0820,
-    longitude: 76.9980,
-    landUsage: 'Residential',
-    originalArea: 5.0,
-    originalUnit: 'Cent',
-    originalPrice: 6000000,
-    normalizedRatePerCent: 1200000,
-    normalizedRatePerSqFt: 2754.82,
-    sourceCategory: 'VerifiedTransaction',
-    sourceReference: 'SRO Gandhipuram Doc 8820/2023',
-    observationDate: '2023-10-18T00:00:00Z',
-    verificationStatus: 'Verified',
-    isSynthetic: false,
-  },
-];
 
 const getApiBaseUrl = (): string => {
   const envUrl = (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_API_URL) ? process.env.EXPO_PUBLIC_API_URL : '';
@@ -635,6 +511,37 @@ class MobileApiClient {
     } catch {
       return { status: 'Offline' };
     }
+  }
+
+  async calculateLiveMarketValuation(input: LiveValuationInput, accessToken: string): Promise<LiveMarketValuationResponse> {
+    const requestId = 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, digit => {
+      const sample = Math.floor(Math.random() * 16);
+      return (digit === 'x' ? sample : (sample & 3) | 8).toString(16);
+    });
+    const response = await this.fetchWithTimeout('/pricing/research', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${accessToken}` },
+      body: JSON.stringify({ ...input, requestId, liveValuation: true, roadAccess: '' }),
+    }, 130000);
+    if (!response.ok) {
+      let message = 'Current pricing is temporarily unavailable.';
+      try { const body = await response.json(); message = body.error || message; } catch { }
+      if (response.status === 401) message = 'Your session has expired. Sign in again to check the market price.';
+      throw new ApiUnavailableError(message);
+    }
+    const result = await response.json() as LiveMarketValuationResponse;
+    if (result.status === 'NoLiveMarketData' && result.price === null) return result;
+    const price = result.price;
+    if (result.status !== 'Success' || price == null || !['AdvertisedAskingPrice', 'VerifiedCompletedSale'].includes(price.basis) ||
+        ![price.perCent, price.perSqFt, price.perAcre].every(rate => Number.isFinite(rate) && rate > 0) ||
+        !Number.isFinite(Date.parse(price.latestObservationDate)) || !Number.isFinite(Date.parse(price.researchedAtUtc)) ||
+        (price.lowPerCent !== null || price.highPerCent !== null) &&
+          !(price.lowPerCent != null && price.highPerCent != null && Number.isFinite(price.highPerCent) &&
+            price.lowPerCent > 0 && price.lowPerCent < price.highPerCent &&
+            price.lowPerCent <= price.perCent && price.perCent <= price.highPerCent)) {
+      throw new ApiUnavailableError('The current price could not be verified.');
+    }
+    return result;
   }
 
   async generatePriceResearch(input: { requestId: string; locality: string; district: string; latitude: number; longitude: number; landUsage: number; roadAccess: string; area?: number; areaUnit?: string; taluk?: string }, accessToken: string): Promise<{ range: MarketPriceRange | null; status: string; cached: boolean; message: string }> {

@@ -48,11 +48,12 @@ export const formatLakhs = (val?: number): string => {
 };
 
 /**
- * Converts a retail Cent rate into a bulk Acre rate using the Tamil Nadu real-estate rule:
- * Bulk Acre Rate = (RatePerCent * 3/4 layout factor) * 100 = RatePerCent * 75
+ * Converts a per-cent rate to a per-acre rate. One acre contains 100 cents.
  */
+export const convertCentToSqFtRate = (ratePerCent: number): number => ratePerCent / 435.6;
+
 export const convertCentToAcreRate = (ratePerCent: number): number => {
-  return (ratePerCent * 3 / 4) * 100;
+  return ratePerCent * 100;
 };
 
 /**

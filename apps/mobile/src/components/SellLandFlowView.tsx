@@ -1,3 +1,4 @@
+import { convertCentToAcreRate } from '../utils/formatters';
 import { AppText as Text, AppTextInput as TextInput } from './AppText';
 import { EmptyPropertyIllustration } from './EmptyPropertyIllustration';
 import { PremiumPressable } from './PremiumPressable';
@@ -385,7 +386,7 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
                   <Text style={styles.calcRateValue}>₹{computedRatePerCent.toLocaleString('en-IN')} / Cent</Text>
                   <Text style={styles.calcRateSub}>
                     ≈ ₹{Math.round(computedRatePerCent / 435.6).toLocaleString('en-IN')} / sq.ft • {(() => {
-                      const acreVal = (computedRatePerCent * 3 / 4) * 100;
+                      const acreVal = convertCentToAcreRate(computedRatePerCent);
                       return acreVal >= 10000000 ? `₹${(acreVal / 10000000).toFixed(2)} Cr / Acre` : `₹${(acreVal / 100000).toFixed(2)} L / Acre`;
                     })()}
                   </Text>

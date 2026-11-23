@@ -30,6 +30,25 @@ public class LandPriceRecord
     public SourceDocument? SourceDocument { get; private set; }
     public string? DataQualityFlags { get; private set; }
 
+    private static readonly HashSet<Guid> LegacyPilotIds =
+    [
+        new("11111111-1111-1111-1111-111111111101"),
+        new("11111111-1111-1111-1111-111111111102"),
+        new("11111111-1111-1111-1111-111111111103"),
+        new("11111111-1111-1111-1111-111111111104"),
+        new("11111111-1111-1111-1111-111111111105"),
+        new("22222222-2222-2222-2222-222222222201"),
+        new("22222222-2222-2222-2222-222222222202"),
+        new("22222222-2222-2222-2222-222222222203"),
+        new("22222222-2222-2222-2222-222222222204"),
+        new("33333333-3333-3333-3333-333333333301"),
+        new("33333333-3333-3333-3333-333333333302"),
+        new("33333333-3333-3333-3333-333333333303"),
+        new("33333333-3333-3333-3333-333333333304"),
+    ];
+
+    public bool IsFixture() => IsSynthetic || LegacyPilotIds.Contains(Id);
+
     // Navigation / compatibility properties for flat access
     public double Latitude => Coordinates.Latitude;
     public double Longitude => Coordinates.Longitude;
@@ -114,7 +133,10 @@ public class LandPriceRecord
         if (VerificationStatus != VerificationStatus.Verified)
             return false;
 
-        if (IsSynthetic)
+        if (IsFixture())
+            return false;
+
+        if (string.IsNullOrWhiteSpace(SourceReference) && SourceDocumentId == null)
             return false;
 
         if (OriginalPrice <= 0 || NormalizedRatePerSqFt <= 0 || NormalizedRatePerCent <= 0)
@@ -145,7 +167,7 @@ public class LandPriceRecord
             reason = $"Verification status '{VerificationStatus}' is not verified.";
             return false;
         }
-        if (IsSynthetic)
+        if (IsFixture())
         {
             reason = "Synthetic fixture records are strictly excluded from market estimation.";
             return false;
