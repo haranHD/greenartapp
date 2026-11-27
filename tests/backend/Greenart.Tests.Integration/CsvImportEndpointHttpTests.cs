@@ -78,86 +78,21 @@ public class CsvImportEndpointHttpTests : IClassFixture<WebApplicationFactory<Pr
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
-    [Fact]
-    public async Task ImportCsv_WithValidKey_AndNonCsvFile_ShouldReturn400BadRequest()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ImportCsv_WithValidKey_ReturnsGoneForCommitAndDryRun(bool dryRun)
     {
-        var client = _factory.CreateClient();
+        using var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Admin-Key", AdminKey);
-
         using var content = new MultipartFormDataContent();
-        var fileContent = new ByteArrayContent(Encoding.UTF8.GetBytes("binary executable content"));
-        fileContent.Headers.ContentType = MediaTypeHeaderValue.Parse("application/octet-stream");
-        content.Add(fileContent, "file", "malicious_file.exe");
+        var csv = new StringContent("locality,latitude,longitude\nSulur,11.0265,77.1275", Encoding.UTF8, "text/csv");
+        content.Add(csv, "file", "records.csv");
 
-        var response = await client.PostAsync("/api/v1/land-records/import/csv", content);
+        using var response = await client.PostAsync($"/api/v1/land-records/import/csv?dryRun={dryRun}", content);
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        var json = await response.Content.ReadAsStringAsync();
-        Assert.Contains("Invalid file type", json);
-    }
-
-    [Fact]
-    public async Task ImportCsv_WithValidKey_AndDryRun_ShouldReturnBatchSummaryResponse()
-    {
-        var client = _factory.CreateClient();
-        client.DefaultRequestHeaders.Add("X-Admin-Key", AdminKey);
-
-        var csv = "locality,taluk,streetOrLandmark,surveyNumber,latitude,longitude,landUsage,area,unit,price,sourceCategory,sourceReference,observationDate\r\n" +
-                  "Sulur,Sulur,Airport Bypass,SF 555/1,11.0265,77.1275,Residential,3.0,Cent,3600000,AdvertisedAskingPrice,Listing #S-555,2024-03-01\r\n";
-
-        using var content = new MultipartFormDataContent();
-        var fileContent = new ByteArrayContent(Encoding.UTF8.GetBytes(csv));
-        fileContent.Headers.ContentType = MediaTypeHeaderValue.Parse("text/csv");
-        content.Add(fileContent, "file", "sulur_records.csv");
-
-        var response = await client.PostAsync("/api/v1/land-records/import/csv?dryRun=true&skipDuplicates=true", content);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-
-        var json = await response.Content.ReadAsStringAsync();
-        var summary = JsonSerializer.Deserialize<BatchImportSummaryResponse>(json, new JsonSerializerOptions
-        {
-            PropertyNameCaseInsensitive = true
-        });
-
-        Assert.NotNull(summary);
-        Assert.True(summary.DryRun);
-        Assert.Equal(1, summary.TotalRows);
-        Assert.Equal(1, summary.ValidRows);
-        Assert.Equal(0, summary.ImportedRows); // dryRun = true
-        Assert.Single(summary.Previews);
-        Assert.Equal("Unverified", summary.Previews[0].VerificationStatus);
-    }
-
-    [Fact]
-    public async Task ImportCsv_WithMissingRequiredHeaders_ShouldReturnDiagnostics()
-    {
-        var client = _factory.CreateClient();
-        client.DefaultRequestHeaders.Add("X-Admin-Key", AdminKey);
-
-        var badCsv = "wrong_header1,wrong_header2\r\nvalue1,value2\r\n";
-
-        using var content = new MultipartFormDataContent();
-        var fileContent = new ByteArrayContent(Encoding.UTF8.GetBytes(badCsv));
-        fileContent.Headers.ContentType = MediaTypeHeaderValue.Parse("text/csv");
-        content.Add(fileContent, "file", "invalid_headers.csv");
-
-        var response = await client.PostAsync("/api/v1/land-records/import/csv?dryRun=true", content);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-
-        var json = await response.Content.ReadAsStringAsync();
-        var summary = JsonSerializer.Deserialize<BatchImportSummaryResponse>(json, new JsonSerializerOptions
-        {
-            PropertyNameCaseInsensitive = true
-        });
-
-        Assert.NotNull(summary);
-        Assert.Equal(0, summary.ValidRows);
-        Assert.True(summary.InvalidRows > 0);
-        Assert.NotEmpty(summary.Diagnostics);
-        Assert.Equal("Headers", summary.Diagnostics[0].Field);
-        Assert.Contains("Missing required CSV column", summary.Diagnostics[0].Message);
+        Assert.Equal(HttpStatusCode.Gone, response.StatusCode);
+        Assert.Contains("CSV land-price imports are disabled", await response.Content.ReadAsStringAsync());
     }
 
     [Fact]

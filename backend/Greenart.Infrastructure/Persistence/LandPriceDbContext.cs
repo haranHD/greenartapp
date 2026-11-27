@@ -19,6 +19,8 @@ public class LandPriceDbContext : DbContext
     public DbSet<ImportBatch> ImportBatches => Set<ImportBatch>();
     public DbSet<MarketResearchEvidence> MarketResearchEvidence => Set<MarketResearchEvidence>();
     public DbSet<BrokerMarketObservation> BrokerMarketObservations => Set<BrokerMarketObservation>();
+    public DbSet<AreaMarketLocation> AreaMarketLocations => Set<AreaMarketLocation>();
+    public DbSet<AreaMarketResearch> AreaMarketResearch => Set<AreaMarketResearch>();
     public DbSet<PriceResearch> PriceResearch => Set<PriceResearch>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
     public DbSet<User> Users => Set<User>();
@@ -65,6 +67,10 @@ public class LandPriceDbContext : DbContext
 
     private void SyncSpatialLocations()
     {
+        foreach (var entry in ChangeTracker.Entries<AreaMarketLocation>())
+            if (entry.State == EntityState.Added)
+                entry.Property<Point>("Location").CurrentValue = new Point(entry.Entity.Longitude, entry.Entity.Latitude) { SRID = 4326 };
+
         foreach (var entry in ChangeTracker.Entries<PriceResearch>()) {
             if (entry.State is EntityState.Added or EntityState.Modified)
                 entry.Property<Point>("Location").CurrentValue = new Point(entry.Entity.Longitude, entry.Entity.Latitude) { SRID = 4326 };

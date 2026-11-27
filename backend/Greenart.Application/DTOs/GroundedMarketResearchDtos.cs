@@ -2,7 +2,7 @@ using Greenart.Domain.Enums;
 namespace Greenart.Application.DTOs;
 
 public record LandResearchInput(Guid ResearchId, double Latitude, double Longitude, string Locality, string District,
-    string Taluk, LandUsageType LandUsage, decimal? Area, string AreaUnit, int RadiusMeters, string RoadAccess, string Context, AuthorizedMarketSourceInput[]? AuthorizedSources = null);
+    string Taluk, LandUsageType LandUsage, decimal? Area, string AreaUnit, int RadiusMeters, string RoadAccess, string Context, AuthorizedMarketSourceInput[]? AuthorizedSources = null, bool RequestOnly = false);
 public class MarketEvidenceCandidate
 {
     public string SourceName { get; set; } = "";
@@ -105,5 +105,5 @@ public record DetailedBrokerReviewRequest(Guid Version, string BrokerName, strin
     string? EvidenceType = null, string? Familiarity = null, string? DocumentReference = null, LandUsageType? LandCategory = null);
 
 public record AuthorizedMarketSourceInput(string Name, string Url, string RightsReference,
-    bool RetrievalAndStorageAuthorized, bool PublicDisplayAuthorized, Guid? RegisteredForResearchId = null, string? RegisteredBy = null, DateTime? RegisteredAtUtc = null);
+    bool RetrievalAndStorageAuthorized, bool PublicDisplayAuthorized, Guid? RegisteredForResearchId = null, string? RegisteredBy = null, DateTime? RegisteredAtUtc = null, bool LiveProcessingAuthorized = false);
 public record AuthorizedMarketSourcesRequest(Guid Version, AuthorizedMarketSourceInput[] Sources);

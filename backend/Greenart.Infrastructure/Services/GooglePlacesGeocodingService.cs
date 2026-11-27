@@ -118,9 +118,15 @@ public class GooglePlacesGeocodingService : IGeocodingService
         return details;
     }
 
-    public async Task<ReverseGeocodeResultDto?> ReverseGeocodeCoordinatesAsync(double latitude, double longitude, CancellationToken ct = default)
+    public Task<ReverseGeocodeResultDto?> ReverseGeocodeCoordinatesAsync(double latitude, double longitude, CancellationToken ct = default) =>
+        ReverseGeocode(latitude, longitude, strict: false, ct);
+
+    public Task<ReverseGeocodeResultDto?> ResolveAdministrativeLocationAsync(double latitude, double longitude, CancellationToken ct = default) =>
+        ReverseGeocode(latitude, longitude, strict: true, ct);
+
+    private async Task<ReverseGeocodeResultDto?> ReverseGeocode(double latitude, double longitude, bool strict, CancellationToken ct)
     {
-        var cacheKey = $"reverse_geo_{latitude:F4}_{longitude:F4}";
+        var cacheKey = strict ? $"admin_geo_{latitude:R}_{longitude:R}" : $"reverse_geo_{latitude:F4}_{longitude:F4}";
         if (_cache.TryGetValue(cacheKey, out ReverseGeocodeResultDto? cached) && cached != null)
         {
             return cached;
@@ -132,7 +138,7 @@ public class GooglePlacesGeocodingService : IGeocodingService
 
         if (string.IsNullOrWhiteSpace(_options.ApiKey))
         {
-            return CreateDefaultFallback(latitude, longitude, defaultLocality, defaultDistrict, defaultState);
+            return strict ? null : CreateDefaultFallback(latitude, longitude, defaultLocality, defaultDistrict, defaultState);
         }
 
         try
@@ -143,7 +149,7 @@ public class GooglePlacesGeocodingService : IGeocodingService
             if (!resp.IsSuccessStatusCode)
             {
                 _logger.LogWarning("Google Geocoding reverse lookup returned HTTP {Code}", resp.StatusCode);
-                return CreateDefaultFallback(latitude, longitude, defaultLocality, defaultDistrict, defaultState);
+                return strict ? null : CreateDefaultFallback(latitude, longitude, defaultLocality, defaultDistrict, defaultState);
             }
 
             using var doc = await JsonDocument.ParseAsync(await resp.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
@@ -158,7 +164,7 @@ public class GooglePlacesGeocodingService : IGeocodingService
                 string locality = "";
                 string taluk = "";
                 string district = "";
-                string state = "Tamil Nadu";
+                string state = strict ? "" : defaultState;
                 var landmarks = new List<string>();
 
                 foreach (var resultItem in resultsElem.EnumerateArray())
@@ -180,7 +186,7 @@ public class GooglePlacesGeocodingService : IGeocodingService
                                     else if (string.IsNullOrEmpty(taluk) && typeStr == "administrative_area_level_3")
                                         taluk = longName;
                                     else if (string.IsNullOrEmpty(district) && typeStr == "administrative_area_level_2")
-                                        district = TamilNaduGeoBounds.NormalizeDistrict(longName, "Tamil Nadu");
+                                        district = strict ? longName : TamilNaduGeoBounds.NormalizeDistrict(longName, "Tamil Nadu");
                                     else if (typeStr == "administrative_area_level_1")
                                         state = longName;
                                     else if ((typeStr == "route" || typeStr == "point_of_interest" || typeStr == "transit_station" || typeStr == "establishment" || typeStr == "landmark" || typeStr == "natural_feature")
@@ -194,8 +200,8 @@ public class GooglePlacesGeocodingService : IGeocodingService
                     }
                 }
 
-                if (string.IsNullOrWhiteSpace(locality)) locality = !string.IsNullOrWhiteSpace(neighborhood) ? neighborhood : defaultLocality;
-                if (string.IsNullOrWhiteSpace(district))
+                if (!strict && string.IsNullOrWhiteSpace(locality)) locality = !string.IsNullOrWhiteSpace(neighborhood) ? neighborhood : defaultLocality;
+                if (!strict && string.IsNullOrWhiteSpace(district))
                 {
                     if (TamilNaduGeoBounds.IsValidTamilNaduDistrict(locality))
                         district = TamilNaduGeoBounds.NormalizeDistrict(locality);
@@ -207,7 +213,7 @@ public class GooglePlacesGeocodingService : IGeocodingService
                         district = defaultDistrict;
                 }
 
-                if (landmarks.Count == 0) landmarks.AddRange(new[] { "Main Arterial Road / State Highway", "Town Center Corridor" });
+                if (!strict && landmarks.Count == 0) landmarks.AddRange(new[] { "Main Arterial Road / State Highway", "Town Center Corridor" });
 
                 var specificLocationQuery = BuildCleanAddress(neighborhood, locality, taluk, district, state);
 
@@ -226,12 +232,12 @@ public class GooglePlacesGeocodingService : IGeocodingService
                 return dto;
             }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            _logger.LogWarning(ex, "Failed to reverse-geocode coordinates ({Lat}, {Lng})", latitude, longitude);
+            _logger.LogWarning("Reverse geocoding failed ({ErrorType}).", ex.GetType().Name);
         }
 
-        return CreateDefaultFallback(latitude, longitude, defaultLocality, defaultDistrict, defaultState);
+        return strict ? null : CreateDefaultFallback(latitude, longitude, defaultLocality, defaultDistrict, defaultState);
     }
 
     private static ReverseGeocodeResultDto CreateDefaultFallback(double latitude, double longitude, string locality, string district, string state)

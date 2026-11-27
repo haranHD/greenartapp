@@ -1,14 +1,17 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using Greenart.Application.Common.Interfaces;
 using Greenart.Application.DTOs;
+using Greenart.Application.Services;
 using Greenart.Domain.Entities;
 using Greenart.Domain.Enums;
 using Greenart.Domain.ValueObjects;
 using Greenart.Infrastructure.Repositories;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace Greenart.Tests.Integration;
@@ -62,19 +65,30 @@ public class AiIntelligenceEndpointHttpTests : IClassFixture<WebApplicationFacto
         Assert.Null(result.EstimatedCurrentPricePerSqFt);
         Assert.Null(result.TotalValuation);
         Assert.Null(result.FactorBreakdown);
-        Assert.Equal("Completed Transaction Evidence", result.SectionLabel);
-        Assert.Contains("Insufficient verified sales data", result.PriceRangeSummary);
+        Assert.Equal("Market valuation", result.SectionLabel);
+        Assert.Contains("temporarily unavailable", result.PriceRangeSummary);
     }
 
     [Fact]
-    public async Task PostAiIntelligence_WhenEvidenceIsSufficient_ReturnsVerifiedPriceFromEngine_WithNoFakeSplit()
+    public async Task PricingEndpoints_IgnoreVerifiedRecordsFromHistoricalCsvImport()
     {
-        var testRecords = new List<LandPriceRecord>
+        var testRecords = new List<LandPriceRecord>();
+        var repository = new TestInMemoryLandPriceRepository(testRecords);
+        var importer = new CsvLandPriceImporter(repository, NullLogger<CsvLandPriceImporter>.Instance);
+        var recentDate = DateTime.UtcNow.AddDays(-7).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var csv =
+            "locality,taluk,surveyNumber,latitude,longitude,landUsage,area,unit,price,sourceCategory,sourceReference,observationDate,district\n" +
+            $"Kannampalayam,Sulur,SF 100/1,11.0010,77.0870,Residential,1,Cent,950000,VerifiedTransaction,SRO deed 100/1,{recentDate},Coimbatore\n" +
+            $"Kannampalayam,Sulur,SF 100/2,11.0012,77.0872,Residential,1,Cent,1050000,VerifiedTransaction,SRO deed 100/2,{recentDate},Coimbatore\n" +
+            $"Kannampalayam,Sulur,SF 100/3,11.0014,77.0874,Residential,1,Cent,1150000,VerifiedTransaction,SRO deed 100/3,{recentDate},Coimbatore\n";
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(csv));
+        var batch = await importer.ProcessCsvAsync(stream, dryRun: false);
+        Assert.Equal(3, batch.ImportedRows);
+        Assert.All(testRecords, record =>
         {
-            CreateVerifiedDeed(11.0010, 77.0870, 950000m),
-            CreateVerifiedDeed(11.0012, 77.0872, 1050000m),
-            CreateVerifiedDeed(11.0014, 77.0874, 1150000m)
-        };
+            record.MarkVerified();
+            Assert.True(record.IsEligibleForMarketEstimation(DateTime.UtcNow));
+        });
 
         var clientFactory = _factory.WithWebHostBuilder(builder =>
         {
@@ -105,37 +119,19 @@ public class AiIntelligenceEndpointHttpTests : IClassFixture<WebApplicationFacto
         var result = JsonSerializer.Deserialize<AiLandPriceIntelligenceResponse>(json, JsonOptions);
 
         Assert.NotNull(result);
-        Assert.Equal("Success", result.Status);
-        // Must match median of verified records: 1,050,000
-        Assert.Equal(1050000m, result.EstimatedCurrentPricePerCent);
-        Assert.True(result.EstimatedCurrentPricePerSqFt > 0m);
-        // FactorBreakdown must be null (no 70/20/10 fake split)
-        Assert.Null(result.FactorBreakdown);
-        Assert.Equal("Completed Transaction Evidence", result.SectionLabel);
-    }
+        Assert.Equal("NoLiveMarketData", result.Status);
+        Assert.Null(result.EstimatedCurrentPricePerCent);
+        Assert.Null(result.EstimatedCurrentPricePerSqFt);
+        Assert.Null(result.TotalValuation);
+        Assert.Null(result.Observations);
 
-    private static LandPriceRecord CreateVerifiedDeed(double lat, double lon, decimal ratePerCent)
-    {
-        var area = new LandArea(1.0m, AreaUnit.Cent);
-        return new LandPriceRecord(
-            id: Guid.NewGuid(),
-            country: "India",
-            state: "Tamil Nadu",
-            district: "Coimbatore",
-            taluk: "Sulur",
-            locality: "Kannampalayam",
-            streetOrLandmark: "Main Road",
-            surveyNumber: "SF 100",
-            coordinates: new GeoCoordinate(lat, lon),
-            landUsage: LandUsageType.Residential,
-            area: area,
-            originalPrice: ratePerCent,
-            sourceCategory: SourceCategory.VerifiedTransaction,
-            sourceReference: "SRO Sulur Registered Sale Deed",
-            observationDate: DateTime.UtcNow.AddMonths(-3),
-            verificationStatus: VerificationStatus.Verified,
-            isSynthetic: false
-        );
+        using var estimateResponse = await client.PostAsJsonAsync("/api/v1/estimates/calculate",
+            new CalculateEstimateRequest(request.Latitude, request.Longitude, ForceFresh: true));
+        estimateResponse.EnsureSuccessStatusCode();
+        using var estimate = JsonDocument.Parse(await estimateResponse.Content.ReadAsStringAsync());
+        Assert.Equal("NoLiveMarketData", estimate.RootElement.GetProperty("status").GetString());
+        Assert.Equal(0, estimate.RootElement.GetProperty("comparableRecordsFound").GetInt32());
+        Assert.False(estimate.RootElement.TryGetProperty("priceRangePerCent", out _));
     }
 
     private sealed class TestInMemoryLandPriceRepository : ILandPriceRepository

@@ -1,5 +1,20 @@
 # Project Context — Greenart Properties: Land Market Rate Analyst
 
+## Current product direction
+
+GreenArt will continue development in the original `greenartapp` monorepo. The separate rebuild has been discontinued. The first release covers Tamil Nadu and has three modules: Land Valuation, Properties, and Sell. PAN-India expansion follows a separate review.
+
+- **Land Valuation.** The new area-market API accepts one selected map pin and returns five category-specific availability states. PostgreSQL/PostGIS supplies eligible saved results. Missing categories can queue authorized-source Gemini research, with monthly refresh and historical retention. Persistence and paid research require provider and source permission confirmation and remain disabled by default. Historical registry records and CSV imports stay outside active valuation.
+- **Properties.** Publish administrator-reviewed listings from approved sellers. Display seller asking prices as advertised prices. The selected property pin can be used for nearby listing discovery independently of device GPS.
+- **Sell.** Administrator approval grants seller access. Each listing requires its own review before publication. Legal title verification follows a separate process.
+- **Development ownership.** Codex covers backend, data, security, contracts and functional integration. Gemini covers visual design and presentation. Further backend work follows the reviewed roadmap.
+
+The sections below describe prior plans and terminology. Use the area valuation guide and stabilization report for current behavior and priorities.
+
+[Backend audit and stabilization](BACKEND_AUDIT_AND_STABILIZATION.md)
+
+[Area market valuation](INTELLIGENT_LAND_VALUATION_ENGINE.md)
+
 ## 1. Executive Summary
 - **Client Organization:** Greenart Properties
 - **Product Title:** Greenart Properties — Land Market Rate Analyst

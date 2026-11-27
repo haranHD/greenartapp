@@ -26,6 +26,8 @@ import {
   LocalitySuggestionDto,
   EstimateStep,
 } from '../types';
+import { MarketplaceListing } from '@greenart/shared-types';
+import { PropertyThumbnail } from '../components/PropertyThumbnail';
 
 export interface HomeScreenProps {
   bottomInset: number;
@@ -48,6 +50,8 @@ export interface HomeScreenProps {
   setActiveTab: (tab: MobileTab) => void;
   setEstimateStep: (step: EstimateStep) => void;
   setPreviousTab: (tab: MobileTab) => void;
+  marketplaceListings?: MarketplaceListing[];
+  onSelectListing?: (listing: MarketplaceListing) => void;
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
@@ -71,6 +75,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   setActiveTab,
   setEstimateStep,
   setPreviousTab,
+  marketplaceListings = [],
+  onSelectListing,
 }) => {
   const [searchFocused, setSearchFocused] = useState(false);
   const [searchHistory, setSearchHistory] = useState<SearchHistoryItem[]>(() =>
@@ -95,10 +101,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   const matchingHistory = homeSearchQuery.trim()
     ? searchHistory.filter(
-        (h: SearchHistoryItem) =>
-          h.name.toLowerCase().includes(homeSearchQuery.toLowerCase().trim()) ||
-          (h.district && h.district.toLowerCase().includes(homeSearchQuery.toLowerCase().trim()))
-      )
+      (h: SearchHistoryItem) =>
+        h.name.toLowerCase().includes(homeSearchQuery.toLowerCase().trim()) ||
+        (h.district && h.district.toLowerCase().includes(homeSearchQuery.toLowerCase().trim()))
+    )
     : searchHistory;
   const { width, fontScale } = useWindowDimensions();
   const wide = width >= 768;
@@ -340,63 +346,163 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </View>
 
         </View>
-        <View style={styles.sectionHeading}><Text style={styles.sectionTitle}>Research tools</Text><Text style={styles.sectionCaption}>Choose the information you need</Text></View>
-        {/* Quick Access Shortcuts */}
-        <View style={[styles.quickAccessRow, (isCompact || fontScale > 1.35) && styles.toolsGrid]}>
-          <PremiumPressable
-            reducedMotion={reducedMotion}
-            highlight
-            containerStyle={isCompact ? styles.toolContainerGrid : styles.toolContainer}
-            style={styles.quickAccessCard}
+
+        {/* PRIMARY GREENART MODULES (Section 8 Requirement) */}
+        <View style={styles.sectionHeading}>
+          <Text style={styles.sectionTitle}>GreenArt Services</Text>
+          <Text style={styles.sectionCaption}>Select a primary module to get started</Text>
+        </View>
+
+        <View style={[styles.modulesGrid, isCompact && styles.modulesGridCompact]}>
+          {/* Module 1: Find Land Value */}
+          <TouchableOpacity
+            style={[styles.moduleCard, styles.moduleCardPrimary]}
+            activeOpacity={0.88}
             onPress={() => {
               setActiveTab('estimate');
               setEstimateStep('selection');
             }}
           >
-            <View style={[styles.quickIconCircle, { backgroundColor: 'transparent' }]}>
-              <FeatureIcon kind="valuation" />
+            <View style={styles.moduleHeaderRow}>
+              <View style={[styles.moduleIconBox, { backgroundColor: '#3C096C' }]}>
+                <Feather name="bar-chart-2" size={18} color="#E8D49A" />
+              </View>
+              <View style={styles.moduleBadgePrimary}>
+                <Text style={styles.moduleBadgePrimaryText}>VALUATION</Text>
+              </View>
             </View>
-            <Text numberOfLines={1} style={styles.quickAccessTitle}>Valuation</Text>
-            <Text numberOfLines={1} style={styles.quickAccessSub}>Market Rates</Text>
-          </PremiumPressable>
+            <Text style={styles.moduleTitlePrimary}>Find Land Value</Text>
+            <Text style={styles.moduleDescPrimary}>
+              Indicative market rates, TN guideline values & locality comparables.
+            </Text>
+            <View style={styles.moduleFooterRow}>
+              <Text style={styles.moduleActionTextPrimary}>Check Value →</Text>
+            </View>
+          </TouchableOpacity>
 
-          <PremiumPressable
-            reducedMotion={reducedMotion}
-            highlight
-            containerStyle={isCompact ? styles.toolContainerGrid : styles.toolContainer}
-            style={styles.quickAccessCard}
-            onPress={() => {
-              setPreviousTab('home');
-              setActiveTab('records');
-            }}
+          {/* Module 2: Explore Properties */}
+          <TouchableOpacity
+            style={styles.moduleCard}
+            activeOpacity={0.88}
+            onPress={() => setActiveTab('marketplace')}
           >
-            <View style={[styles.quickIconCircle, { backgroundColor: 'transparent' }]}>
-              <FeatureIcon kind="nearby" />
+            <View style={styles.moduleHeaderRow}>
+              <View style={[styles.moduleIconBox, { backgroundColor: '#FAF5FF' }]}>
+                <Feather name="map" size={18} color={Premium.violet} />
+              </View>
+              <View style={styles.moduleBadge}>
+                <Text style={styles.moduleBadgeText}>MARKETPLACE</Text>
+              </View>
             </View>
-            <Text numberOfLines={1} style={styles.quickAccessTitle}>Nearby</Text>
-            <Text numberOfLines={1} style={styles.quickAccessSub}>Comparables</Text>
-          </PremiumPressable>
+            <Text style={styles.moduleTitle}>Explore Properties</Text>
+            <Text style={styles.moduleDesc}>
+              Browse direct owner and promoter land parcels across Tamil Nadu.
+            </Text>
+            <View style={styles.moduleFooterRow}>
+              <Text style={styles.moduleActionText}>Browse Plots →</Text>
+            </View>
+          </TouchableOpacity>
 
-          <PremiumPressable
-            reducedMotion={reducedMotion}
-            highlight
-            containerStyle={isCompact ? styles.toolContainerGrid : styles.toolContainer}
-            style={styles.quickAccessCard}
-            onPress={() => {
-              setPreviousTab('home');
-              setActiveTab('guideline');
-            }}
+          {/* Module 3: Sell Your Land */}
+          <TouchableOpacity
+            style={styles.moduleCard}
+            activeOpacity={0.88}
+            onPress={() => setActiveTab('sell')}
           >
-            <View style={[styles.quickIconCircle, { backgroundColor: 'transparent' }]}>
-              <FeatureIcon kind="guideline" />
+            <View style={styles.moduleHeaderRow}>
+              <View style={[styles.moduleIconBox, { backgroundColor: '#FEFCE8' }]}>
+                <Feather name="plus-square" size={18} color="#B45309" />
+              </View>
+              <View style={[styles.moduleBadge, { backgroundColor: '#FEF3C7', borderColor: '#FDE68A' }]}>
+                <Text style={[styles.moduleBadgeText, { color: '#B45309' }]}>DIRECT SALE</Text>
+              </View>
             </View>
-            <Text numberOfLines={1} style={styles.quickAccessTitle}>Guideline</Text>
-            <Text numberOfLines={1} style={styles.quickAccessSub}>Statutory</Text>
-          </PremiumPressable>
+            <Text style={styles.moduleTitle}>Sell Your Land</Text>
+            <Text style={styles.moduleDesc}>
+              List your plot with institutional verification for genuine buyers.
+            </Text>
+            <View style={styles.moduleFooterRow}>
+              <Text style={styles.moduleActionText}>List Property →</Text>
+            </View>
+          </TouchableOpacity>
         </View>
+
+        {/* FEATURED PROPERTIES DISCOVERY (Section 8 Requirement) */}
+        {marketplaceListings.length > 0 && (
+          <View style={styles.featuredSection}>
+            <View style={styles.sectionHeaderBetween}>
+              <View>
+                <Text style={styles.sectionTitle}>Featured Properties</Text>
+                <Text style={styles.sectionCaption}>Active direct listings in Tamil Nadu</Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setActiveTab('marketplace')}
+                style={styles.viewAllBtn}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.viewAllText}>View All ({marketplaceListings.length}) →</Text>
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.featuredListingsList}>
+              {marketplaceListings.slice(0, 3).map((listing) => {
+                const formatLakhs = (val: number) => {
+                  if (val >= 10000000) return `₹${(val / 10000000).toFixed(2)} Cr`;
+                  if (val >= 100000) return `₹${(val / 100000).toFixed(2)} L`;
+                  return `₹${val.toLocaleString('en-IN')}`;
+                };
+
+                return (
+                  <TouchableOpacity
+                    key={listing.id}
+                    style={styles.featuredCard}
+                    activeOpacity={0.88}
+                    onPress={() => onSelectListing ? onSelectListing(listing) : setActiveTab('marketplace')}
+                  >
+                    <View style={styles.featuredCardThumb}>
+                      <PropertyThumbnail uri={listing.images[0]} style={styles.featuredCardImage} />
+                      <View style={styles.featuredUsageTag}>
+                        <Text style={styles.featuredUsageTagText}>{listing.landUsage}</Text>
+                      </View>
+                    </View>
+
+                    <View style={styles.featuredCardContent}>
+                      <Text style={styles.featuredCardTitle} numberOfLines={1}>{listing.title}</Text>
+                      <Text style={styles.featuredCardLocality}>
+                        {listing.locality}, {listing.district}
+                      </Text>
+
+                      <View style={styles.featuredCardMetaRow}>
+                        <Text style={styles.featuredCardExtent}>
+                          {listing.extentCent} Cents ({listing.extentSqFt.toLocaleString()} sq.ft)
+                        </Text>
+                        <Text style={styles.featuredCardPrice}>
+                          {formatLakhs(listing.askingPriceTotal)}
+                        </Text>
+                      </View>
+                    </View>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+        )}
+
+        {/* EVIDENCE TRANSPARENCY NOTICE */}
         <View style={styles.evidenceNote}>
-          <View style={styles.infoHeading}><Feather accessible={false} name="info" size={17} color={Premium.purple} /><Text style={styles.evidenceNoteTitle}>About the price information</Text></View>
-          <Text style={styles.evidenceNoteBody}>Broker-reviewed ranges, registered-sale estimates and government guideline rates are clearly labelled. Where evidence is limited, we tell you.</Text>
+          <View style={styles.infoHeading}>
+            <Feather accessible={false} name="shield" size={16} color={Premium.purple} />
+            <Text style={styles.evidenceNoteTitle}>Institutional Valuation Transparency</Text>
+          </View>
+          <Text style={styles.evidenceNoteBody}>
+            GreenArt segregates government guideline values, registered deed transaction benchmarks, and seller advertised asking prices. Asking prices represent owner expectations and are not statutory valuations.
+          </Text>
+        </View>
+
+        {/* FOOTER */}
+        <View style={styles.footerContainer}>
+          <Text style={styles.footerBrand}>GreenArt Real Estate Intelligence</Text>
+          <Text style={styles.footerCopyright}>© 2026 GreenArt Properties · Tamil Nadu, India</Text>
         </View>
       </Animated.View>
     </ScrollView>
@@ -473,17 +579,224 @@ const styles = StyleSheet.create({
   sectionHeading: { gap: 4, marginTop: 4 },
   sectionTitle: { fontSize: 18, fontWeight: '700', color: Premium.text },
   sectionCaption: { fontSize: 13, lineHeight: 20, color: Premium.secondary },
-  quickAccessRow: { flexDirection: 'row', gap: 10 },
-  toolsStacked: { flexDirection: 'column' },
-  toolsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  toolContainer: { flex: 1, minWidth: 0 },
-  toolContainerGrid: { width: '48%', flexGrow: 1, minWidth: 100 },
-  quickAccessCard: { minHeight: 96, flexGrow: 1, justifyContent: 'center', backgroundColor: Premium.surface, borderRadius: 16, paddingVertical: 12, paddingHorizontal: 6, alignItems: 'center', borderWidth: 1, borderColor: Premium.border, shadowColor: Premium.violet, shadowOffset: { width: 0, height: 2 }, shadowOpacity: .035, shadowRadius: 8, elevation: 1 },
-  quickIconCircle: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
-  quickAccessTitle: { fontSize: 13, lineHeight: 19, fontWeight: '700', color: Premium.text, textAlign: 'center', maxWidth: '100%' },
-  quickAccessSub: { fontSize: 11, lineHeight: 17, color: Premium.secondary, textAlign: 'center', maxWidth: '100%' },
+
+  modulesGrid: {
+    gap: 12,
+  },
+  modulesGridCompact: {
+    gap: 10,
+  },
+  moduleCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#E8E2EC',
+    shadowColor: '#240046',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
+    elevation: 2,
+  },
+  moduleCardPrimary: {
+    backgroundColor: '#240046',
+    borderColor: '#D4AF37',
+    borderWidth: 1.5,
+  },
+  moduleHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+  moduleIconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  moduleBadgePrimary: {
+    backgroundColor: '#3C096C',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#D4AF37',
+  },
+  moduleBadgePrimaryText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#E8D49A',
+    letterSpacing: 0.6,
+  },
+  moduleBadge: {
+    backgroundColor: '#FAF5FF',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#E9D5FF',
+  },
+  moduleBadgeText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#5A189A',
+    letterSpacing: 0.6,
+  },
+  moduleTitlePrimary: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    marginBottom: 4,
+  },
+  moduleTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: '#17121F',
+    marginBottom: 4,
+  },
+  moduleDescPrimary: {
+    fontSize: 13,
+    lineHeight: 19,
+    color: '#E8D49A',
+    marginBottom: 12,
+  },
+  moduleDesc: {
+    fontSize: 13,
+    lineHeight: 19,
+    color: '#64748B',
+    marginBottom: 12,
+  },
+  moduleFooterRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+  },
+  moduleActionTextPrimary: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#D4AF37',
+  },
+  moduleActionText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#240046',
+  },
+
+  featuredSection: {
+    gap: 12,
+    marginTop: 6,
+  },
+  sectionHeaderBetween: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-end',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  viewAllBtn: {
+    paddingVertical: 4,
+  },
+  viewAllText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#5A189A',
+  },
+  featuredListingsList: {
+    gap: 12,
+  },
+  featuredCard: {
+    flexDirection: 'row',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: '#E8E2EC',
+    shadowColor: '#240046',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.03,
+    shadowRadius: 4,
+    elevation: 1,
+    gap: 12,
+  },
+  featuredCardThumb: {
+    width: 80,
+    height: 74,
+    borderRadius: 8,
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  featuredCardImage: {
+    width: '100%',
+    height: '100%',
+  },
+  featuredUsageTag: {
+    position: 'absolute',
+    top: 4,
+    left: 4,
+    backgroundColor: 'rgba(36, 0, 70, 0.85)',
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 4,
+  },
+  featuredUsageTagText: {
+    fontSize: 9,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  featuredCardContent: {
+    flex: 1,
+    justifyContent: 'space-between',
+  },
+  featuredCardTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#17121F',
+  },
+  featuredCardLocality: {
+    fontSize: 12,
+    color: '#64748B',
+  },
+  featuredCardMetaRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingTop: 4,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+  },
+  featuredCardExtent: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  featuredCardPrice: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#B45309',
+  },
+
   evidenceNote: { backgroundColor: Premium.lavender, padding: 18, borderWidth: 1, borderColor: Premium.border, borderRadius: 14, borderLeftWidth: 2, borderLeftColor: Premium.gold },
   infoHeading: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 },
   evidenceNoteTitle: { color: Premium.text, fontSize: 14, lineHeight: 21, fontWeight: '700', flexShrink: 1 },
   evidenceNoteBody: { color: Premium.secondary, fontSize: 13, lineHeight: 21 },
+
+  footerContainer: {
+    paddingVertical: 20,
+    alignItems: 'center',
+    borderTopWidth: 1,
+    borderTopColor: '#E8E2EC',
+    gap: 4,
+    marginTop: 8,
+  },
+  footerBrand: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#240046',
+    letterSpacing: 0.3,
+  },
+  footerCopyright: {
+    fontSize: 11,
+    color: '#94A3B8',
+  },
 });

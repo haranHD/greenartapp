@@ -211,6 +211,13 @@ public class PropertyWorkflowHttpTests
         var approximate = await Get(anonymous,
             $"{Properties}/map?{filter}&latitude=11.45&longitude=77.68&radiusMeters=50");
         Assert.Equal(id, Id(Assert.Single(approximate.GetProperty("items").EnumerateArray())));
+        // Exercise the mobile route without an explicit radius, using its server-side configuration.
+        var bhavani = await Get(anonymous, $"{Properties}/map?{filter}&latitude=11.4471&longitude=77.684&pageSize=4");
+        Assert.Equal(id, Id(Assert.Single(bhavani.GetProperty("items").EnumerateArray())));
+        var palani = await Get(anonymous, $"{Properties}/map?{filter}&latitude=10.4500&longitude=77.5161&pageSize=4");
+        Assert.Empty(palani.GetProperty("items").EnumerateArray());
+        var chennai = await Get(anonymous, $"{Properties}/map?{filter}&latitude=13.0827&longitude=80.2707&pageSize=4");
+        Assert.Empty(chennai.GetProperty("items").EnumerateArray());
         var exact = await Get(anonymous,
             $"{Properties}/map?{filter}&latitude=11.44819&longitude=77.68423&radiusMeters=50");
         Assert.Empty(exact.GetProperty("items").EnumerateArray());

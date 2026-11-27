@@ -1,5 +1,6 @@
 import { AppText as Text } from './src/components/AppText';
 import { AppFontLoader } from './src/components/AppFontLoader';
+import { DevelopmentValuationPreview } from './src/screens/DevelopmentValuationPreview';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   View,
@@ -20,7 +21,10 @@ import { locationService } from './src/services/location';
 import {
   mobileApi,
   LandRecordDto,
-  LiveMarketValuationResponse,
+  AREA_CATEGORY_LABELS,
+  AreaCategoryResult,
+  AreaValuationResponse,
+  NearbyAskingListing,
   LocalityReference,
   LocalitySuggestionDto,
   NearbyLandRecordDto,
@@ -148,7 +152,11 @@ function GreenartMobileApp() {
   // Valuation Calculation State
   const [loadingEstimate, setLoadingEstimate] = useState<boolean>(false);
   const [estimateError, setEstimateError] = useState<string | null>(null);
-  const [estimate, setEstimate] = useState<LiveMarketValuationResponse | null>(null);
+  const [estimate, setEstimate] = useState<AreaValuationResponse | null>(null);
+  const [freshCategories, setFreshCategories] = useState<string[]>([]);
+  const [nearbyAskingListings, setNearbyAskingListings] = useState<NearbyAskingListing[]>([]);
+  const [nearbyAskingError, setNearbyAskingError] = useState<string | null>(null);
+  const [loadingNearbyAsks, setLoadingNearbyAsks] = useState(false);
 
   // Real Valuation History (Session Saved Valuations)
   const [valuationHistory, setValuationHistory] = useState<ValuationHistoryItem[]>([]);
@@ -255,6 +263,8 @@ function GreenartMobileApp() {
 
   // Request sequence trackers to discard stale responses and prevent duplicate submissions
   const calculationSeqRef = useRef<number>(0);
+  const valuationRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => valuationRequest.current?.abort(), []);
   const nearbySeqRef = useRef<number>(0);
 
   // Marketplace, Document Vault & Valuation PDF State
@@ -330,18 +340,27 @@ function GreenartMobileApp() {
 
   const currentUsageObj = LAND_USAGES.find((u) => u.id === landUsage) || LAND_USAGES[0];
 
-  const handleGenerateValuationPdf = (result: Extract<LiveMarketValuationResponse, { status: 'Success' }>) => {
+  const handleGenerateValuationPdf = (category: AreaCategoryResult) => {
+    if (!estimate || !category.central || !category.researchedUtc || category.origin === 'Live') return;
+    const dates = (category.sources ?? []).map(source => source.observationDateUtc)
+      .filter((date): date is string => date !== null).sort();
+    if (!dates.length) return;
+    const label = AREA_CATEGORY_LABELS[category.category];
     const report: ValuationPdfReport = {
       reportId: `GA-VAL-${new Date().getFullYear()}-TN-${Date.now()}`,
       generatedAt: new Date().toISOString(),
       targetLocation: {
-        locality: result.locality,
-        district: result.district,
-        state: 'Tamil Nadu',
-        coordinates: result.targetCoordinates,
+        locality: estimate.locality ?? activeLocality,
+        district: estimate.district ?? '',
+        state: estimate.state ?? '',
+        coordinates: estimate.selectedLocation,
       },
-      landUsage: result.price.comparableLandCategory ?? "Unspecified",
-      price: result.price,
+      landUsage: label,
+      price: {
+        ...category.central, lowPerCent: category.low?.perCent ?? null, highPerCent: category.high?.perCent ?? null,
+        basis: 'AdvertisedAskingPrice', comparableLandCategory: label,
+        latestObservationDate: dates[dates.length - 1], researchedAtUtc: category.researchedUtc,
+      },
     };
     setValuationPdfReport(report);
     setPdfModalVisible(true);
@@ -523,6 +542,12 @@ function GreenartMobileApp() {
   const handleSelectCoordinates = (lat: number, lng: number, localityName: string) => {
     setActiveDistrict('');
     calculationSeqRef.current++;
+    valuationRequest.current?.abort();
+    setFreshCategories([]);
+    setNearbyAskingListings([]);
+    setNearbyAskingError(null);
+    setLoadingNearbyAsks(false);
+    setEstimateError(null);
     setLoadingEstimate(false);
     setEstimate(null);
     setEstimateStep('selection');
@@ -592,75 +617,89 @@ function GreenartMobileApp() {
       return;
     }
     handleSelectCoordinates(lat, lng, 'Custom Coordinates');
-    executeCalculation(lat, lng, landUsage, { locality: 'Custom Coordinates' });
+    void executeCalculation(lat, lng);
   };
 
   // Valuation Calculation Action
-  const executeCalculation = async (
-    lat: number = targetLat,
-    lng: number = targetLng,
-    usage: number = landUsage,
-    subject?: { locality: string; district?: string }
-  ) => {
-    if (loadingEstimate && !subject) return;
-    const selectedLocation = subject ?? { locality: activeLocality, district: activeDistrict };
+  const executeCalculation = async (lat: number = targetLat, lng: number = targetLng) => {
+    valuationRequest.current?.abort();
+    const controller = new AbortController();
+    valuationRequest.current = controller;
     const currentSeq = ++calculationSeqRef.current;
+    const isCurrent = () => !controller.signal.aborted && currentSeq === calculationSeqRef.current;
+    const pin = { latitude: lat, longitude: lng };
     setLoadingEstimate(true);
     setEstimateError(null);
     setEstimate(null);
+    setFreshCategories([]);
+    setNearbyAskingListings([]);
+    setNearbyAskingError(null);
+    setLoadingNearbyAsks(true);
     setEstimateStep('result');
     setActiveTab('estimate');
 
+    void mobileApi.getNearbyAskingListings(pin, controller.signal).then(listings => {
+      if (isCurrent()) setNearbyAskingListings(listings);
+    }).catch(() => {
+      if (isCurrent()) setNearbyAskingError('Nearby property listings could not be loaded.');
+    }).finally(() => {
+      if (isCurrent()) setLoadingNearbyAsks(false);
+    });
+
+    const pending = new Set<string>();
+    const fresh = new Set<string>();
+    const deadline = Date.now() + 6 * 60_000;
+    const categoryIds = { Residential: 1, Commercial: 2, AgriculturalWet: 3, AgriculturalDry: 4, Industrial: 5 };
+    let delay = 5000;
     try {
       const token = authService.getAccessToken();
       if (!token) throw new Error('Sign in again to check the market price.');
-      const res = await mobileApi.calculateLiveMarketValuation({
-        latitude: lat, longitude: lng, locality: selectedLocation.locality,
-        district: selectedLocation.district || '',
-      }, token);
-      if (calculationSeqRef.current !== currentSeq) return;
-      setEstimate(res);
-
-      if (res.status === 'Success') {
-        const usageLabel = res.price.comparableLandCategory ?? 'Local comparables';
-        const newHistoryItem: ValuationHistoryItem = {
-          id: `${Date.now()}_${lat.toFixed(3)}_${lng.toFixed(3)}`,
-          locality: res.locality,
-          district: res.district,
-          targetLat: lat,
-          targetLng: lng,
-          landUsage: usage,
-          landUsageLabel: usageLabel,
-          ratePerCent: res.price.perCent,
-          ratePerSqFt: res.price.perSqFt,
-          basis: res.price.basis,
-          calculatedAt: new Date().toLocaleTimeString('en-IN', {
-            hour: '2-digit',
-            minute: '2-digit',
-            day: 'numeric',
-            month: 'short',
-          }),
-        };
-        setValuationHistory((prev) => [
-          newHistoryItem,
-          ...prev.filter(
-            (h) =>
-              !(
-                Math.abs(h.targetLat - lat) < 0.0001 &&
-                Math.abs(h.targetLng - lng) < 0.0001 &&
-                h.landUsage === usage
-              )
-          ),
-        ].slice(0, 20));
-      }
-    } catch (err: any) {
-      if (calculationSeqRef.current !== currentSeq) return;
-      setEstimateError(err.message || 'Unable to calculate estimate from backend.');
-      setEstimate(null);
-    } finally {
-      if (calculationSeqRef.current === currentSeq) {
+      while (isCurrent()) {
+        const result = await mobileApi.getAreaValuation(pin, token, controller.signal);
+        if (!isCurrent()) return;
+        const running = result.categories.filter(row => row.status === 'Queued' || row.status === 'Running');
+        running.forEach(row => pending.add(row.category));
+        const available = result.categories.filter(row => row.status === 'Available' && row.central && row.origin !== 'Live');
+        available.forEach(row => { if (pending.has(row.category)) fresh.add(row.category); });
+        setFreshCategories([...fresh]);
+        setEstimate(result);
         setLoadingEstimate(false);
+        if (available.length) {
+          const entries: ValuationHistoryItem[] = available.map(row => ({
+            id: `${lat}:${lng}:${row.category}:${row.lastUpdatedUtc}`,
+            locality: result.locality ?? 'Selected pin', district: result.district ?? '',
+            targetLat: lat, targetLng: lng, landUsage: categoryIds[row.category],
+            landUsageLabel: AREA_CATEGORY_LABELS[row.category],
+            ratePerCent: row.central!.perCent, ratePerSqFt: row.central!.perSqFt,
+            basis: 'AdvertisedAskingPrice',
+            calculatedAt: new Date(row.lastUpdatedUtc!).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' }),
+          }));
+          setValuationHistory(previous => [...entries, ...previous.filter(old => !entries.some(entry =>
+            old.targetLat === lat && old.targetLng === lng && old.landUsage === entry.landUsage))].slice(0, 20));
+        }
+        if (!running.length) break;
+        if (Date.now() + delay > deadline) {
+          setEstimateError('Research is still pending. Check again later for updated rates.');
+          break;
+        }
+        await new Promise(resolve => setTimeout(resolve, delay));
+        delay = Math.min(delay * 2, 30000);
       }
+    } catch (err: unknown) {
+      if (isCurrent()) setEstimateError(err instanceof Error ? err.message : 'Area valuation could not be loaded.');
+    } finally {
+      if (isCurrent()) setLoadingEstimate(false);
+    }
+  };
+
+  const openNearbyListing = async (id: string) => {
+    const request = valuationRequest.current;
+    try {
+      const listing = await mobileApi.getPublishedListing(id, request?.signal);
+      if (request === valuationRequest.current && !request?.signal.aborted) handleSelectListing(listing);
+    } catch (err: unknown) {
+      if (request === valuationRequest.current && !request?.signal.aborted)
+        alert(err instanceof Error ? err.message : 'This property could not be opened.');
     }
   };
 
@@ -766,6 +805,8 @@ function GreenartMobileApp() {
               setActiveTab={setActiveTab}
               setEstimateStep={setEstimateStep}
               setPreviousTab={setPreviousTab}
+              marketplaceListings={marketplaceListings}
+              onSelectListing={handleSelectListing}
             />
           )}
 
@@ -815,7 +856,6 @@ function GreenartMobileApp() {
               activeDistrict={activeDistrict}
               targetLat={targetLat}
               targetLng={targetLng}
-              landUsage={landUsage}
               showAdvancedCoords={showAdvancedCoords}
               setShowAdvancedCoords={setShowAdvancedCoords}
               latInput={latInput}
@@ -829,6 +869,11 @@ function GreenartMobileApp() {
               estimate={estimate}
               handleGenerateValuationPdf={handleGenerateValuationPdf}
               setActiveTab={setActiveTab}
+              nearbyAskingListings={nearbyAskingListings}
+              nearbyAskingError={nearbyAskingError}
+              loadingNearbyAsks={loadingNearbyAsks}
+              freshCategories={freshCategories}
+              onSelectListing={openNearbyListing}
             />
           )}
 
@@ -845,7 +890,7 @@ function GreenartMobileApp() {
                 handleSelectCoordinates(item.targetLat, item.targetLng, item.locality);
                 setActiveDistrict(item.district);
                 setLandUsage(item.landUsage);
-                void executeCalculation(item.targetLat, item.targetLng, item.landUsage, item);
+                void executeCalculation(item.targetLat, item.targetLng);
               }}
             />
           )}
@@ -975,7 +1020,7 @@ export default function App() {
   return (
     <AppFontLoader><SafeAreaProvider initialMetrics={Platform.OS === 'web' ? WEB_INITIAL_METRICS : undefined}>
       <ErrorBoundary>
-        <GreenartMobileApp />
+        {__DEV__ && process.env.EXPO_PUBLIC_VALUATION_FIXTURES === '1' ? <DevelopmentValuationPreview /> : <GreenartMobileApp />}
       </ErrorBoundary>
     </SafeAreaProvider></AppFontLoader>
   );

@@ -217,7 +217,7 @@ public class LocalityEndpointsHttpTests : IClassFixture<WebApplicationFactory<Pr
     }
 
     [Fact]
-    public async Task CalculateEstimate_FromInteractiveMapPin_WithinPilotCorridor_Returns200WithStrictEligibility()
+    public async Task CalculateEstimate_FromInteractiveMapPin_WithinPilotCorridor_Returns200WithoutPricing()
     {
         var client = _factory.CreateClient();
 
@@ -245,7 +245,7 @@ public class LocalityEndpointsHttpTests : IClassFixture<WebApplicationFactory<Pr
     }
 
     [Fact]
-    public async Task CalculateEstimate_FromInteractiveMapPin_OutsideDataCluster_Returns200InsufficientData()
+    public async Task CalculateEstimate_FromInteractiveMapPin_OutsideDataCluster_Returns200WithoutPricing()
     {
         var client = _factory.CreateClient();
 
@@ -266,8 +266,8 @@ public class LocalityEndpointsHttpTests : IClassFixture<WebApplicationFactory<Pr
         var root = doc.RootElement;
 
         Assert.Equal("NoLiveMarketData", root.GetProperty("status").GetString());
-        Assert.Equal(1, root.GetProperty("minimumRequiredRecords").GetInt32());
-        Assert.NotEmpty(root.GetProperty("recommendations").EnumerateArray());
+        Assert.Equal(0, root.GetProperty("minimumRequiredRecords").GetInt32());
+        Assert.Contains("temporarily unavailable", root.GetProperty("message").GetString());
     }
 
     [Fact]

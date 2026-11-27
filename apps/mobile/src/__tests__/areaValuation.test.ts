@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { AREA_CATEGORIES, mobileApi } from '../services/api';
+
+const palani = { latitude: 10.45, longitude: 77.5161 };
+const bhavani = { latitude: 11.4471, longitude: 77.684 };
+
+const categories = AREA_CATEGORIES.map((category, index) => ({
+  category, status: index === 0 ? 'Available' : index === 1 ? 'Queued' : 'Unavailable',
+  central: index === 0 ? { perCent: 200000, perSqFt: 459.14, perAcre: 20000000 } : null,
+  lastUpdatedUtc: new Date().toISOString(),
+  expiresUtc: new Date(Date.now() + 86_400_000).toISOString(),
+  sourceCategory: index === 0 ? 'AdvertisedAskingPrice' : null,
+}));
+
+test('area valuation sends only the confirmed coordinates and parses partial availability', async () => {
+  const original = global.fetch;
+  try {
+    global.fetch = async (input, init) => {
+      assert.ok(String(input).endsWith('/estimates/area-market'));
+      assert.equal(init?.method, 'POST');
+      assert.deepEqual(JSON.parse(String(init?.body)), palani);
+      assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer test-token');
+      return Response.json({ selectedLocation: palani, categories });
+    };
+    const result = await mobileApi.getAreaValuation(palani, 'test-token');
+    assert.equal(result.categories[0].central?.perCent, 200000);
+    assert.equal(result.categories[1].status, 'Queued');
+    assert.equal(result.categories[2].central, null);
+
+    global.fetch = async () => Response.json({ selectedLocation: palani, categories: [
+      { ...categories[0], origin: 'Live', expiresUtc: null }, ...categories.slice(1),
+    ] });
+    assert.equal((await mobileApi.getAreaValuation(palani, 'test-token')).categories[0].origin, 'Live');
+
+    global.fetch = async () => Response.json({ selectedLocation: bhavani, categories });
+    await assert.rejects(mobileApi.getAreaValuation(palani, 'test-token'), /could not be verified/);
+    global.fetch = async () => Response.json({ selectedLocation: palani, categories: [
+      { ...categories[0], expiresUtc: new Date(Date.now() - 1000).toISOString() }, ...categories.slice(1),
+    ] });
+    await assert.rejects(mobileApi.getAreaValuation(palani, 'test-token'), /could not be verified/);
+  } finally {
+    global.fetch = original;
+  }
+});
+
+test('nearby listings use only the spatial endpoint and return an empty result without a fallback', async () => {
+  const original = global.fetch;
+  try {
+    const requested: string[] = [];
+    global.fetch = async input => {
+      const url = new URL(String(input));
+      assert.ok(url.pathname.endsWith('/properties/map'));
+      requested.push(url.searchParams.get('latitude')!);
+      const longitude = url.searchParams.get('longitude');
+      assert.equal(longitude, url.searchParams.get('latitude') === '10.45' ? '77.5161' : '77.684');
+      return Response.json({ items: longitude === '77.684' ? [{ id: 'bhavani-listing' }] : [] });
+    };
+    assert.deepEqual(await mobileApi.getNearbyAskingListings(palani), []);
+    assert.equal((await mobileApi.getNearbyAskingListings(bhavani))[0].id, 'bhavani-listing');
+    assert.deepEqual(requested, ['10.45', '11.4471']);
+    global.fetch = async () => Response.json([], { status: 503 });
+    await assert.rejects(mobileApi.getNearbyAskingListings(palani), /could not be loaded/);
+  } finally {
+    global.fetch = original;
+  }
+});
+
+test('the development preview uses the local fixture host and the normal client rejects synthetic prices', async () => {
+  const original = global.fetch;
+  const fixture = {
+    selectedLocation: bhavani, isSynthetic: true,
+    categories: categories.map(row => ({ ...row, origin: 'Fixture', expiresUtc: null })),
+  };
+  try {
+    Object.assign(globalThis, { __DEV__: true });
+    global.fetch = async (input, init) => {
+      assert.equal(String(input), 'http://127.0.0.1:5057/api/v1/estimates/area-market');
+      assert.equal(new Headers(init?.headers).has('Authorization'), false);
+      assert.equal(init?.redirect, 'error');
+      return Response.json(fixture);
+    };
+    assert.equal((await mobileApi.getDevelopmentAreaValuation(bhavani)).isSynthetic, true);
+    global.fetch = async () => Response.json(fixture);
+    await assert.rejects(mobileApi.getAreaValuation(bhavani, 'test-token'), /could not be verified/);
+    global.fetch = async () => Response.json({ ...fixture, isSynthetic: false });
+    await assert.rejects(mobileApi.getDevelopmentAreaValuation(bhavani), /could not be verified/);
+    Object.assign(globalThis, { __DEV__: false });
+    global.fetch = async () => { throw new Error('Fixture request reached network in production'); };
+    await assert.rejects(mobileApi.getDevelopmentAreaValuation(bhavani), /development build/);
+  } finally {
+    Reflect.deleteProperty(globalThis, '__DEV__');
+    global.fetch = original;
+  }
+});

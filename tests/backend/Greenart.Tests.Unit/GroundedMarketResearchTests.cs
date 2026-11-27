@@ -77,6 +77,27 @@ public class GroundedMarketResearchTests
         Assert.Equal("AuthorizedSourcesRetrieved", outcome.Research.GroundingStatus); Assert.DoesNotContain("private-contract-reference", handler.Prompts);
         Assert.Equal(3, outcome.Research.SourceCount); Assert.Equal(300, outcome.Research.TotalTokens);
     }
+    [Fact] public async Task RequestOnlyModeRequiresExplicitLiveGrantsAndRejectsUnexpectedSearchGrounding() {
+        var input = Input();
+        var liveOnly = input.AuthorizedSources!.Select(s => s with {
+            RetrievalAndStorageAuthorized = false, LiveProcessingAuthorized = true }).ToArray();
+        var handler = new GeminiHandler { Issue = "NoGrounding" };
+        var adapter = Service(handler, new Retriever());
+        Assert.Null((await adapter.AnalyzeAsync(input with { AuthorizedSources = liveOnly }, default)).Research.LowPerCent);
+        Assert.Equal(0, handler.Calls);
+        Assert.Null((await adapter.AnalyzeAsync(input with { RequestOnly = true }, default)).Research.LowPerCent);
+        Assert.Equal(0, handler.Calls);
+        var outcome = await adapter.AnalyzeAsync(input with { RequestOnly = true, AuthorizedSources = liveOnly }, default);
+        Assert.Equal("PassedEvidenceReview", outcome.Review.Status);
+        Assert.Equal(2, handler.Calls);
+        Assert.False(handler.FirstWasGrounded);
+        Assert.False(handler.SecondWasGrounded);
+        var grounded = await Service(new GeminiHandler(), new Retriever())
+            .AnalyzeAsync(input with { RequestOnly = true, AuthorizedSources = liveOnly }, default);
+        Assert.Equal("InvalidProviderResponse", grounded.Research.Status);
+        Assert.Null(grounded.Research.LowPerCent);
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(2)]

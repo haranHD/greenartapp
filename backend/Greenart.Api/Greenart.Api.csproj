@@ -19,6 +19,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Greenart.Tests.Integration" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Greenart.Infrastructure\Greenart.Infrastructure.csproj" />
     <ProjectReference Include="..\Greenart.Application\Greenart.Application.csproj" />
   </ItemGroup>

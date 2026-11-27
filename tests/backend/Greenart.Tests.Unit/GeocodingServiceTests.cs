@@ -29,7 +29,7 @@ public class GeocodingServiceTests
         }
     }
 
-    private sealed class TestConfiguration : IConfiguration
+    internal sealed class TestConfiguration : IConfiguration
     {
         private readonly Dictionary<string, string?> _data;
         public TestConfiguration(Dictionary<string, string?> data) => _data = data;
@@ -52,7 +52,13 @@ public class GeocodingServiceTests
         public string Key => _path.Split(':').Last();
         public string Path => _path;
         public string? Value { get => _data.TryGetValue(_path, out var v) ? v : null; set => _data[_path] = value; }
-        public IEnumerable<IConfigurationSection> GetChildren() => Enumerable.Empty<IConfigurationSection>();
+        public IEnumerable<IConfigurationSection> GetChildren()
+        {
+            var prefix = _path + ":";
+            return _data.Keys.Where(key => key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                .Select(key => key[prefix.Length..].Split(':', 2)[0])
+                .Distinct(StringComparer.OrdinalIgnoreCase).Select(GetSection);
+        }
         public IChangeToken GetReloadToken() => new DummyChangeToken();
         public IConfigurationSection GetSection(string key) => new TestConfigurationSection($"{_path}:{key}", _data);
     }

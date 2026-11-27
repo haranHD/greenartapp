@@ -96,7 +96,7 @@ internal static partial class PropertyEndpoints
         publicView ? PropertyValidation.PublicCoordinate(l.Latitude) : l.Latitude,
         publicView ? PropertyValidation.PublicCoordinate(l.Longitude) : l.Longitude,
         l.LandUsage, l.ExtentCent, l.ExtentSqFt, l.AskingPriceTotal, l.AskingRatePerCent, l.AskingRatePerSqFt,
-        l.GuidelineRatePerCent, l.GuidelineRatePerSqFt, l.EstimatedMarketMedianPerCent,
+        l.GuidelineRatePerCent, l.GuidelineRatePerSqFt, publicView ? null : l.EstimatedMarketMedianPerCent,
         LegacyStatus(l), publicView ? null : l.RejectionReason, l.CreatedAtUtc, l.UpdatedAtUtc, l.Version,
         SellerEmail: publicView ? null : l.Seller?.Email);
 

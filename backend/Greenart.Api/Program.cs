@@ -6,13 +6,11 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
-using Microsoft.Extensions.Caching.Memory;
 using Greenart.Api.Authentication;
 using Greenart.Api.Configuration;
 using Greenart.Application.Common.Interfaces;
 using Greenart.Application.Common.Exceptions;
 using Greenart.Application.DTOs;
-using Greenart.Application.Estimation;
 using Greenart.Application.Services;
 using Greenart.Domain.Entities;
 using Greenart.Domain.Enums;
@@ -31,6 +29,14 @@ using Microsoft.OpenApi.Models;
 using Npgsql;
 
 var builder = WebApplication.CreateBuilder(args);
+
+#if DEBUG
+if (AreaValuationDevelopmentFixtures.Enabled(builder.Environment, builder.Configuration))
+{
+    await AreaValuationDevelopmentFixtures.Build(builder).RunAsync();
+    return;
+}
+#endif
 
 // Cloud PaaS port binding (e.g. Render, Railway, Cloud Run injects PORT env variable)
 var renderPort = Environment.GetEnvironmentVariable("PORT");
@@ -195,11 +201,16 @@ builder.Services.AddDbContext<LandPriceDbContext>(options =>
 builder.Services.AddScoped<ILandPriceRepository, EfLandPriceRepository>();
 builder.Services.AddHttpClient<IMarketEvidenceRetriever, SafeMarketEvidenceRetriever>(client => client.Timeout = TimeSpan.FromSeconds(8))
     .ConfigurePrimaryHttpMessageHandler(SafeMarketEvidenceRetriever.CreateHandler);
-builder.Services.AddHttpClient<ILandMarketResearchService, LandMarketResearchService>(client => client.Timeout = TimeSpan.FromSeconds(110));
+builder.Services.AddHttpClient<LandMarketResearchService>(client => client.Timeout = TimeSpan.FromSeconds(110))
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false })
+    .RemoveAllLoggers();
+builder.Services.AddTransient<ILandMarketResearchService>(sp => sp.GetRequiredService<LandMarketResearchService>());
+builder.Services.AddHttpClient<TavilySearchService>()
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false })
+    .RemoveAllLoggers();
+builder.Services.AddScoped<TavilyMarketPilot>();
+builder.Services.AddSingleton<TavilyLiveSourcePolicy>();
 builder.Services.AddHttpClient<IPriceResearchModels, PriceResearchModels>(client => client.Timeout = TimeSpan.FromSeconds(40));
-builder.Services.AddScoped<IEstimationEngine, EstimationEngine>();
-builder.Services.AddScoped<IEstimationService, EstimationService>();
-builder.Services.AddScoped<ICsvLandPriceImporter, CsvLandPriceImporter>();
 builder.Services.AddScoped<ILandPriceDataProvider, InternalSurveyorDataProvider>();
 builder.Services.AddScoped<ILandPriceDataProvider, TnReginetGuidelineProvider>();
 builder.Services.AddScoped<ILandPriceDataProvider, CommercialPropTechDataProvider>();
@@ -225,13 +236,14 @@ builder.Services.AddAuthorization(options =>
 
 // Register Geocoding and Locality Search Proxy
 builder.Services.AddMemoryCache();
-builder.Services.AddHttpClient<IGeocodingService, GooglePlacesGeocodingService>();
+builder.Services.AddHttpClient<IGeocodingService, GooglePlacesGeocodingService>().RemoveAllLoggers();
+builder.Services.AddSingleton<AreaValuationOptions>();
+builder.Services.AddScoped<AreaValuationService>();
+builder.Services.AddHostedService<AreaValuationWorker>();
 
 // Register LandLens API Client
 builder.Services.AddHttpClient<ILandLensClient, LandLensClient>();
 
-// Register Google Gemini AI Land Intelligence Service
-builder.Services.AddHttpClient<IGeminiLandIntelligenceService, GeminiLandIntelligenceService>();
 
 // Register Location Survey Request Service (for broker ground rate queue)
 builder.Services.AddSingleton<ISurveyRequestService, SurveyRequestService>();
@@ -1050,327 +1062,61 @@ app.MapGet("/api/v1/health", async (
 .WithDescription("Checks application availability, PostgreSQL connectivity, and PostGIS spatial extension status.")
 .WithOpenApi();
 
-// ---------------------------------------------------------
-// 2. Spatial Land Price Estimation Endpoint
-// ---------------------------------------------------------
-app.MapPost("/api/v1/estimates/calculate", async (
-    [FromBody] CalculateEstimateRequest request,
-    [FromServices] IEstimationService estimationService,
-    [FromServices] IGeocodingService geocodingService,
-    [FromServices] IGeminiLandIntelligenceService geminiService,
-    [FromServices] IMemoryCache memoryCache,
-    CancellationToken ct) =>
+// Price computation stays offline until a reliable live methodology is approved.
+app.MapPost("/api/v1/estimates/calculate", (CalculateEstimateRequest request) =>
 {
-    if (request.Latitude < -90.0 || request.Latitude > 90.0)
-    {
-        return Results.BadRequest(new { Error = "Latitude must be between -90.0 and 90.0." });
-    }
+    if (EstimatePointError(request.Latitude, request.Longitude) is { } error)
+        return error;
 
-    if (request.Longitude < -180.0 || request.Longitude > 180.0)
-    {
-        return Results.BadRequest(new { Error = "Longitude must be between -180.0 and 180.0." });
-    }
-
-    if (TamilNaduGeoBounds.AreCoordinatesTransposed(request.Latitude, request.Longitude))
-    {
-        return Results.BadRequest(new { Error = "Coordinates appear to be transposed (Latitude in India is [6-38], Longitude is [68-98])." });
-    }
-
-    if (!TamilNaduGeoBounds.IsWithinIndia(request.Latitude, request.Longitude))
-    {
-        return Results.BadRequest(new { Error = $"Coordinates ({request.Latitude:F4}, {request.Longitude:F4}) fall outside Indian geographic territory." });
-    }
-
-    var cacheKey = $"estimate:{request.Latitude:R}:{request.Longitude:R}:{request.LandUsage}:{request.RadiusMeters}:{request.PreferredUnit}:{request.TargetArea}:{request.TargetAreaUnit}:{request.Locality}:{request.District}:{request.RoadFrontage}:{request.SurroundingAmenities}";
-    if (!request.ForceFresh && memoryCache.TryGetValue(cacheKey, out object? cachedResult) && cachedResult != null)
-    {
-        return Results.Ok(cachedResult);
-    }
-
-    var result = await estimationService.CalculateEstimateAsync(request, ct);
-
-    if (result is EstimateInsufficientDataResponse insufficient)
-    {
-        var reverseGeo = await geocodingService.ReverseGeocodeCoordinatesAsync(request.Latitude, request.Longitude, ct);
-        var localityName = !string.IsNullOrWhiteSpace(reverseGeo?.Locality)
-            ? reverseGeo.Locality
-            : (!string.IsNullOrWhiteSpace(request.Locality) ? request.Locality : (insufficient.GovernmentGuidelineReference?.Locality ?? "Selected Pin Location"));
-        var districtName = !string.IsNullOrWhiteSpace(reverseGeo?.District)
-            ? reverseGeo.District
-            : (!string.IsNullOrWhiteSpace(request.District) ? request.District : "Tamil Nadu");
-
-        var cleanEstimate = await geminiService.EstimatePriceAsync(
-            request.Latitude,
-            request.Longitude,
-            localityName,
-            districtName,
-            request.LandUsage,
-            ct);
-
-        if (cleanEstimate != null && cleanEstimate.EstimatedRatePerCent > 0)
-        {
-            var priceRangePerCent = new PriceRangeDto(
-                MinRate: cleanEstimate.MinRatePerCent,
-                Percentile25: Math.Round((cleanEstimate.MinRatePerCent + cleanEstimate.EstimatedRatePerCent) / 2m, 2),
-                MedianRate: cleanEstimate.EstimatedRatePerCent,
-                Percentile75: Math.Round((cleanEstimate.EstimatedRatePerCent + cleanEstimate.MaxRatePerCent) / 2m, 2),
-                MaxRate: cleanEstimate.MaxRatePerCent,
-                Unit: "₹ / Cent"
-            );
-
-            var priceRangePerSqFt = new PriceRangeDto(
-                MinRate: cleanEstimate.MinRatePerSqFt,
-                Percentile25: Math.Round((cleanEstimate.MinRatePerSqFt + cleanEstimate.RatePerSqFt) / 2m, 2),
-                MedianRate: cleanEstimate.RatePerSqFt,
-                Percentile75: Math.Round((cleanEstimate.RatePerSqFt + cleanEstimate.MaxRatePerSqFt) / 2m, 2),
-                MaxRate: cleanEstimate.MaxRatePerSqFt,
-                Unit: "₹ / Sq.Ft"
-            );
-
-            TotalValuationDto? totalValuation = null;
-            if (request.TargetArea.HasValue && request.TargetArea.Value > 0)
-            {
-                var unit = request.TargetAreaUnit ?? AreaUnit.Cent;
-                var landArea = new LandArea(request.TargetArea.Value, unit);
-                var equivSqFt = landArea.ToSqFt();
-                var equivCents = landArea.ToCents();
-
-                var totalEst = Math.Round(cleanEstimate.RatePerSqFt * equivSqFt, 2);
-                var totalMin = Math.Round(cleanEstimate.MinRatePerSqFt * equivSqFt, 2);
-                var totalMax = Math.Round(cleanEstimate.MaxRatePerSqFt * equivSqFt, 2);
-
-                totalValuation = new TotalValuationDto(
-                    TotalEstimatedPrice: totalEst,
-                    TotalPriceMin: totalMin,
-                    TotalPriceMax: totalMax,
-                    AreaValue: request.TargetArea.Value,
-                    AreaUnit: unit.ToString(),
-                    EquivalentSqFt: Math.Round(equivSqFt, 2),
-                    EquivalentCents: Math.Round(equivCents, 2),
-                    TotalGuidelinePrice: insufficient.GovernmentGuidelineReference != null
-                        ? Math.Round(insufficient.GovernmentGuidelineReference.GuidelineRatePerSqFt * equivSqFt, 2)
-                        : null
-                );
-            }
-
-            var successResponse = new EstimateSuccessResponse(
-                Status: "Success",
-                TargetCoordinates: new CoordinatesDto(request.Latitude, request.Longitude),
-                SearchRadiusMeters: request.RadiusMeters,
-                ComparableRecordCount: 1,
-                Confidence: "Moderate",
-                PriceRangePerCent: priceRangePerCent,
-                PriceRangePerSqFt: priceRangePerSqFt,
-                EarliestRecordDate: DateTime.UtcNow.AddMonths(-3),
-                LatestRecordDate: DateTime.UtcNow,
-                SourceBreakdown: new List<SourceCategoryBreakdownDto>
-                {
-                    new SourceCategoryBreakdownDto("AiMarketIntelligence", 1)
-                },
-                GovernmentGuidelineReference: insufficient.GovernmentGuidelineReference,
-                Disclaimer: "This indicative land market estimate is synthesized based on prevailing micro-location property rates and geographic tier classification. It does not constitute a guaranteed sale price or official legal appraisal.",
-                AskingPriceReference: insufficient.AskingPriceReference,
-                TotalValuation: totalValuation,
-                CalculationExplanation: cleanEstimate.MarketSummary,
-                FactorBreakdown: null,
-                SectionLabel: "AI Indicative Market Valuation",
-                GuidelineLookupStatus: insufficient.GuidelineLookupStatus,
-                GuidelineLookupMessage: insufficient.GuidelineLookupMessage
-            );
-
-            memoryCache.Set(cacheKey, successResponse, TimeSpan.FromMinutes(5));
-            return Results.Ok(successResponse);
-        }
-    }
-
-    memoryCache.Set(cacheKey, result, TimeSpan.FromMinutes(5));
-    return Results.Ok(result);
+    return Results.Ok(new EstimateInsufficientDataResponse(
+        "NoLiveMarketData", new(request.Latitude, request.Longitude), request.RadiusMeters,
+        0, 0, PricingAvailability.Message, [], SectionLabel: "Market valuation"));
 })
 .WithName("CalculateEstimate")
-.WithSummary("Calculate Indicative Land Market Rate")
-.WithDescription("Queries comparable land records within a 1,000-meter radius of the selected coordinates and returns median/percentile ranges or an InsufficientData notice.")
+.WithSummary("Get market valuation availability")
 .WithOpenApi()
 .RequireRateLimiting("EstimatesRateLimit");
 
-// ---------------------------------------------------------
-// 2b. Gemini AI Land Price Intelligence & Market Analysis Endpoint
-// ---------------------------------------------------------
-app.MapPost("/api/v1/estimates/ai-intelligence", async (
-    [FromBody] AiLandPriceIntelligenceRequest request,
-    [FromServices] IEstimationEngine estimationEngine,
-    [FromServices] IGeminiLandIntelligenceService geminiService,
-    [FromServices] IMemoryCache memoryCache,
-    CancellationToken ct) =>
+app.MapPost("/api/v1/estimates/ai-intelligence", (AiLandPriceIntelligenceRequest request) =>
 {
-    if (request.Latitude < -90.0 || request.Latitude > 90.0)
+    if (EstimatePointError(request.Latitude, request.Longitude) is { } error)
+        return error;
+
+    return Results.Ok(new AiLandPriceIntelligenceResponse(
+        "NoLiveMarketData", new(request.Latitude, request.Longitude), request.Locality ?? "",
+        request.District ?? "", request.LandUsage.ToString(), null, null,
+        PricingAvailability.Message, "Unavailable", [], [], [], null, null,
+        "Disabled", DateTime.UtcNow, SectionLabel: "Market valuation"));
+})
+.WithName("GetAiLandIntelligence")
+.WithSummary("Get AI land price availability")
+.WithOpenApi()
+.RequireRateLimiting("EstimatesRateLimit");
+
+static IResult? EstimatePointError(double latitude, double longitude)
+{
+    if (!double.IsFinite(latitude) || latitude < -90.0 || latitude > 90.0)
     {
         return Results.BadRequest(new { Error = "Latitude must be between -90.0 and 90.0." });
     }
 
-    if (request.Longitude < -180.0 || request.Longitude > 180.0)
+    if (!double.IsFinite(longitude) || longitude < -180.0 || longitude > 180.0)
     {
         return Results.BadRequest(new { Error = "Longitude must be between -180.0 and 180.0." });
     }
 
-    if (TamilNaduGeoBounds.AreCoordinatesTransposed(request.Latitude, request.Longitude))
+    if (TamilNaduGeoBounds.AreCoordinatesTransposed(latitude, longitude))
     {
         return Results.BadRequest(new { Error = "Coordinates appear to be transposed (Latitude in India is [6-38], Longitude is [68-98])." });
     }
 
-    if (!TamilNaduGeoBounds.IsWithinIndia(request.Latitude, request.Longitude))
+    if (!TamilNaduGeoBounds.IsWithinIndia(latitude, longitude))
     {
-        return Results.BadRequest(new { Error = $"Coordinates ({request.Latitude:F4}, {request.Longitude:F4}) fall outside Indian geographic territory." });
+        return Results.BadRequest(new { Error = $"Coordinates ({latitude:F4}, {longitude:F4}) fall outside Indian geographic territory." });
     }
 
-    var cacheKey = $"ai-intel:{request.Latitude:R}:{request.Longitude:R}:{request.LandUsage}:{request.TargetArea}:{request.TargetAreaUnit}:{request.Locality}:{request.District}:{request.RoadFrontage}:{request.SurroundingAmenities}";
-    if (memoryCache.TryGetValue(cacheKey, out AiLandPriceIntelligenceResponse? cachedIntel) && cachedIntel != null)
-    {
-        return Results.Ok(cachedIntel);
-    }
-
-    // 1. Run local estimation engine (which checks DB and resolves LandLens statutory guideline)
-    var estimateRequest = new CalculateEstimateRequest(
-        Latitude: request.Latitude,
-        Longitude: request.Longitude,
-        LandUsage: request.LandUsage,
-        RadiusMeters: 1000.0,
-        TargetArea: request.TargetArea,
-        TargetAreaUnit: request.TargetAreaUnit,
-        Locality: request.Locality,
-        District: request.District,
-        RoadFrontage: request.RoadFrontage,
-        SurroundingAmenities: request.SurroundingAmenities
-    );
-
-    var estResult = await estimationEngine.EstimateMarketPriceAsync(estimateRequest, ct);
-
-    if (estResult is EstimateInsufficientDataResponse insufficient)
-    {
-        var insufficientResponse = new AiLandPriceIntelligenceResponse(
-            Status: "NoLiveMarketData",
-            TargetCoordinates: new CoordinatesDto(request.Latitude, request.Longitude),
-            Locality: insufficient.GovernmentGuidelineReference?.Locality ?? request.Locality ?? "Resolved Area",
-            District: request.District ?? "",
-            LandUsage: request.LandUsage.ToString(),
-            EstimatedCurrentPricePerCent: null,
-            EstimatedCurrentPricePerSqFt: null,
-            PriceRangeSummary: "Completed Transaction Evidence: Insufficient verified sales data to establish market price. Statutory guideline and asking benchmarks shown for reference only.",
-            MarketSentiment: "Insufficient Data",
-            GrowthDrivers: new List<string>(),
-            NegotiationTips: new List<string>
-            {
-                "Require seller to provide registered parent documents and Patta for verification.",
-                "Consult TNREGINET registered guideline rate as statutory stamp-duty floor."
-            },
-            DueDiligenceChecklist: new List<string>
-            {
-                "Verify Patta / Chitta in Tamil Nadu e-Services (Anytime / Anywhere Patta Portal)",
-                "Check 30-year Encumbrance Certificate (EC) on TNREGINET for non-mortgage clearance",
-                "Verify DTCP or CMDA layout planning approval and RERA registration for residential plots",
-                "Survey Boundary Check (FMB - Field Measurement Book) with Sub-Registrar / Village Administrative Officer (VAO)"
-            },
-            GovernmentGuidelineReference: insufficient.GovernmentGuidelineReference,
-            TotalValuation: null,
-            Model: "EngineInsufficientEvidence",
-            GeneratedAtUtc: DateTime.UtcNow,
-            FactorBreakdown: null,
-            SectionLabel: "Completed Transaction Evidence"
-        );
-        memoryCache.Set(cacheKey, insufficientResponse, TimeSpan.FromMinutes(5));
-        return Results.Ok(insufficientResponse);
-    }
-
-    if (estResult is not EstimateSuccessResponse success)
-    {
-        return Results.BadRequest(new { Error = "Unable to compute land market estimate." });
-    }
-
-    if (success.ComparableRecordCount < 3)
-    {
-        return Results.Ok(new AiLandPriceIntelligenceResponse(
-            Status: "ObservedSales",
-            TargetCoordinates: success.TargetCoordinates,
-            Locality: request.Locality ?? "",
-            District: request.District ?? "",
-            LandUsage: request.LandUsage.ToString(),
-            EstimatedCurrentPricePerCent: null,
-            EstimatedCurrentPricePerSqFt: null,
-            PriceRangeSummary: success.EvidenceNotice!,
-            MarketSentiment: "Limited evidence",
-            GrowthDrivers: [],
-            NegotiationTips: [],
-            DueDiligenceChecklist: [],
-            GovernmentGuidelineReference: success.GovernmentGuidelineReference,
-            TotalValuation: null,
-            Model: "EvidenceEngine",
-            GeneratedAtUtc: DateTime.UtcNow,
-            Observations: success.Observations));
-    }
-
-    // Call Gemini AI for qualitative market explanations (growth drivers, negotiation tips, due diligence)
-    // Core principle: Price numbers must be COPIED strictly from verified engine result (success)
-    var aiAnalysis = await geminiService.AnalyzeLandPriceAsync(
-        request,
-        success.GovernmentGuidelineReference,
-        success.PriceRangePerCent,
-        success.PriceRangePerSqFt,
-        success.AskingPriceReference,
-        ct);
-
-    if (aiAnalysis != null)
-    {
-        var verifiedAiResponse = aiAnalysis with
-        {
-            Status = "Success",
-            EstimatedCurrentPricePerCent = success.PriceRangePerCent.MedianRate,
-            EstimatedCurrentPricePerSqFt = success.PriceRangePerSqFt.MedianRate,
-            TotalValuation = success.TotalValuation,
-            FactorBreakdown = null,
-            SectionLabel = "Completed Transaction Evidence"
-        };
-        memoryCache.Set(cacheKey, verifiedAiResponse, TimeSpan.FromMinutes(5));
-        return Results.Ok(verifiedAiResponse);
-    }
-
-    // Fallback if AI service is offline or unconfigured: return verified engine price with standard legal checklist
-    var fallbackResponse = new AiLandPriceIntelligenceResponse(
-        Status: "Success",
-        TargetCoordinates: new CoordinatesDto(request.Latitude, request.Longitude),
-        Locality: success.GovernmentGuidelineReference?.Locality ?? request.Locality ?? "Resolved Area",
-        District: request.District ?? "",
-        LandUsage: request.LandUsage.ToString(),
-        EstimatedCurrentPricePerCent: success.PriceRangePerCent.MedianRate,
-        EstimatedCurrentPricePerSqFt: success.PriceRangePerSqFt.MedianRate,
-        PriceRangeSummary: $"Completed Transaction Evidence: Verified market rate median ₹{success.PriceRangePerCent.MedianRate:N0}/Cent (₹{success.PriceRangePerSqFt.MedianRate:N0}/Sq.Ft) derived from {success.ComparableRecordCount} deed(s).",
-        MarketSentiment: "Verified Market Evidence",
-        GrowthDrivers: new List<string>(),
-        NegotiationTips: new List<string>
-        {
-            "Compare asking price against registered completed-deed benchmark.",
-            "Verify clear 30-year title with encumbrance certificate."
-        },
-        DueDiligenceChecklist: new List<string>
-        {
-            "Verify Patta / Chitta in Tamil Nadu e-Services (Anytime / Anywhere Patta Portal)",
-            "Check 30-year Encumbrance Certificate (EC) on TNREGINET for non-mortgage clearance",
-            "Verify DTCP or CMDA layout planning approval and RERA registration for residential plots",
-            "Survey Boundary Check (FMB - Field Measurement Book) with Sub-Registrar / Village Administrative Officer (VAO)"
-        },
-        GovernmentGuidelineReference: success.GovernmentGuidelineReference,
-        TotalValuation: success.TotalValuation,
-        Model: "EngineVerified",
-        GeneratedAtUtc: DateTime.UtcNow,
-        FactorBreakdown: null,
-        SectionLabel: "Completed Transaction Evidence"
-    );
-    memoryCache.Set(cacheKey, fallbackResponse, TimeSpan.FromMinutes(5));
-    return Results.Ok(fallbackResponse);
-})
-.WithName("GetAiLandIntelligence")
-.WithSummary("AI Land Price Intelligence & Market Analysis")
-.WithDescription("Synthesizes live LandLens TNREGINET statutory guideline benchmarks and database deeds with Google Gemini AI to analyze current land prices, growth drivers, and market sentiment.")
-.WithOpenApi()
-.RequireRateLimiting("EstimatesRateLimit");
+    return null;
+}
 
 // ---------------------------------------------------------
 // 3. Land Records Registry Query Endpoint
@@ -1903,69 +1649,19 @@ app.MapGet("/api/v1/localities/geocode", async (
 // ---------------------------------------------------------
 // 7. Bulk CSV Land Records Import Endpoint (Admin Protected)
 // ---------------------------------------------------------
-app.MapPost("/api/v1/land-records/import/csv", async (
-    IFormFile? file,
-    [FromQuery] bool? dryRun,
-    [FromQuery] bool? skipDuplicates,
+app.MapPost("/api/v1/land-records/import/csv", (
     [FromHeader(Name = "X-Admin-Key")] string? adminKey,
-    [FromServices] ICsvLandPriceImporter importer,
-    [FromServices] IConfiguration config,
-    [FromServices] ILogger<Program> logger,
-    ClaimsPrincipal user,
-    CancellationToken ct) =>
+    IConfiguration config,
+    ClaimsPrincipal user) =>
 {
-    var isDryRun = dryRun ?? false;
-    var shouldSkipDuplicates = skipDuplicates ?? true;
-
-    // Administrator authorization verification
     if (!IsAuthorizedAdmin(adminKey, config, user))
-    {
-        return Results.Json(
-            new { Error = "Unauthorized: A valid administrative API key must be supplied via 'X-Admin-Key' header or an authorized Administrator session." },
-            statusCode: StatusCodes.Status401Unauthorized);
-    }
+        return Results.Unauthorized();
 
-    if (file == null || file.Length == 0)
-    {
-        return Results.BadRequest(new { Error = "No CSV file was uploaded or the uploaded file is empty." });
-    }
-
-    // Enforce 5MB limit
-    const long maxFileSize = 5 * 1024 * 1024;
-    if (file.Length > maxFileSize)
-    {
-        return Results.BadRequest(new { Error = $"File exceeds the maximum allowed size limit of 5 MB ({file.Length / (1024 * 1024):F1} MB uploaded)." });
-    }
-
-    var extension = Path.GetExtension(file.FileName).ToLowerInvariant();
-    if (extension != ".csv" && !string.Equals(file.ContentType, "text/csv", StringComparison.OrdinalIgnoreCase))
-    {
-        return Results.BadRequest(new { Error = "Invalid file type. Only CSV files (.csv) are accepted for batch dataset ingestion." });
-    }
-
-    try
-    {
-        using var stream = file.OpenReadStream();
-        var result = await importer.ProcessCsvAsync(
-            csvStream: stream,
-            dryRun: isDryRun,
-            skipDuplicates: shouldSkipDuplicates,
-            fileName: file.FileName,
-            fileSizeBytes: file.Length,
-            triggeredBy: "Administrator",
-            cancellationToken: ct);
-        return Results.Ok(result);
-    }
-    catch (Exception ex)
-    {
-        logger.LogError(ex, "Unexpected error during batch CSV ingestion");
-        return Results.Json(new { Error = "CSV import failed. Please try again later." }, statusCode: StatusCodes.Status500InternalServerError);
-    }
+    return Results.Json(new { status = "Disabled", error = "CSV land-price imports are disabled." },
+        statusCode: StatusCodes.Status410Gone);
 })
-.DisableAntiforgery()
 .WithName("ImportLandRecordsCsv")
-.WithSummary("Bulk Ingest Land Records from CSV")
-.WithDescription("Accepts multipart CSV upload, executes PostGIS coordinate validation, normalizes land units, flags duplicate records, and imports records as Unverified status. Supports ?dryRun=true.")
+.WithSummary("CSV land-price imports are disabled")
 .WithOpenApi();
 
 // ---------------------------------------------------------
@@ -2234,6 +1930,7 @@ landlensGroup.MapPost("/guideline-history", async (
 .WithOpenApi();
 
 app.MapPriceResearch(IsAuthorizedAdmin);
+app.MapAreaValuation();
 
 // ---------------------------------------------------------
 // Location Surveys for Broker Ground Rate Verification

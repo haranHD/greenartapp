@@ -61,13 +61,14 @@ internal static partial class PropertyEndpoints
         await Discover(query, null, db, ct);
 
     private static async Task<IResult> SearchMap([AsParameters] PropertySearch query,
-        double latitude, double longitude, double radiusMeters, LandPriceDbContext db, CancellationToken ct)
+        double latitude, double longitude, double? radiusMeters, IConfiguration config, LandPriceDbContext db, CancellationToken ct)
     {
-        if (!PropertyValidation.ValidPoint(latitude, longitude) || !double.IsFinite(radiusMeters) ||
-            radiusMeters is < 1 or > 100_000)
+        var radius = radiusMeters ?? config.GetValue("AreaValuation:NearbyPropertyRadiusMeters", 1000d);
+        if (!PropertyValidation.ValidPoint(latitude, longitude) || !double.IsFinite(radius) ||
+            radius is < 1 or > 100_000)
             return Bad("Provide a valid map centre and a radius of 1 to 100000 metres.");
 
-        return await Discover(query, new MapSearch(new Point(longitude, latitude) { SRID = 4326 }, radiusMeters), db, ct);
+        return await Discover(query, new MapSearch(new Point(longitude, latitude) { SRID = 4326 }, radius), db, ct);
     }
 
     private static async Task<IResult> Discover(PropertySearch input, MapSearch? map, LandPriceDbContext db, CancellationToken ct)

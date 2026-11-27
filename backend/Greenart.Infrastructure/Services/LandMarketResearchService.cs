@@ -8,7 +8,7 @@ using Microsoft.Extensions.Configuration;
 namespace Greenart.Infrastructure.Services;
 
 /// <summary>Grounded evidence extraction followed by a separate AI review. Never independent market verification.</summary>
-public class LandMarketResearchService(HttpClient http, IConfiguration config, IMarketEvidenceRetriever sources) : ILandMarketResearchService
+public partial class LandMarketResearchService(HttpClient http, IConfiguration config, IMarketEvidenceRetriever sources) : ILandMarketResearchService
 {
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
     private string Key => FirstNonEmpty(config["PriceResearch:Gemini:ApiKey"], config["GEMINI_API_KEY"]);
@@ -27,6 +27,7 @@ public class LandMarketResearchService(HttpClient http, IConfiguration config, I
         public string[] Limitations { get; set; } = [];
     }
     public async Task<GroundedResearchOutcome> AnalyzeAsync(LandResearchInput input, CancellationToken ct) {
+        var minimum = input.RequestOnly ? 2 : Minimum;
         var assessment = new GroundedMarketAssessment { ResearchId = input.ResearchId, ModelName = Model,
             Location = input.Locality, District = input.District, Taluk = input.Taluk, Latitude = input.Latitude, Longitude = input.Longitude,
             LandCategory = (int)input.LandUsage, RequestedArea = input.Area, RequestedAreaUnit = input.AreaUnit, RadiusMeters = input.RadiusMeters };
@@ -42,16 +43,16 @@ public class LandMarketResearchService(HttpClient http, IConfiguration config, I
         if (!IsConfigured) { assessment.Status = "GroundingUnavailable"; assessment.Limitations.Add("Authorized-source Gemini research is not configured. Google Search database collection is disabled."); return Result(); }
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct); budget.CancelAfter(TimeSpan.FromSeconds(100));
         try {
-            var authorized = (input.AuthorizedSources ?? []).Where(s => s != null && s.RetrievalAndStorageAuthorized && s.PublicDisplayAuthorized &&
+            var authorized = (input.AuthorizedSources ?? []).Where(s => s != null && (input.RequestOnly ? s.LiveProcessingAuthorized : s.RetrievalAndStorageAuthorized) && s.PublicDisplayAuthorized &&
                 !string.IsNullOrWhiteSpace(s.RightsReference) && s.RightsReference.Trim().Length >= 20 && SafeMarketEvidenceRetriever.IsPublicUrl(s.Url))
                 .DistinctBy(s => MarketEvidenceValidator.CanonicalUrl(s.Url)).Take(8).ToArray();
-            if (authorized.Length < Minimum) {
+            if (authorized.Length < minimum) {
                 assessment.Status = "InsufficientEvidence"; assessment.GroundingStatus = "AuthorizedSourcesMissing";
-                assessment.Limitations.Add($"An admin must supply at least {Minimum} distinct source references with permission for retrieval, storage and display. No Gemini call was made."); return Result();
+                assessment.Limitations.Add($"An admin must supply at least {minimum} distinct source references with permission for the requested processing and display. No Gemini call was made."); return Result();
             }
             var preloaded = new Dictionary<string, RetrievedMarketSource>(StringComparer.Ordinal);
             foreach (var source in authorized) preloaded[source.Url] = await sources.RetrieveAsync(source.Url, budget.Token);
-            if (preloaded.Count(s => s.Value.Status == "Retrieved") < Minimum) {
+            if (preloaded.Count(s => s.Value.Status == "Retrieved") < minimum) {
                 assessment.Status = "InsufficientEvidence"; assessment.GroundingStatus = "AuthorizedSourceRetrievalFailed";
                 assessment.Limitations.Add("Too few authorized references could be retrieved. No Gemini call was made."); return Result();
             }
@@ -70,6 +71,8 @@ public class LandMarketResearchService(HttpClient http, IConfiguration config, I
             assessment.InputTokens = firstIn; assessment.OutputTokens = firstOut; assessment.TotalTokens = firstTotal;
             if (first.RootElement.TryGetProperty("modelVersion", out var version)) assessment.ModelVersion = Clip(version.GetString() ?? "", 200);
             var candidate = Candidate(first.RootElement);
+            if (input.RequestOnly && candidate.TryGetProperty("groundingMetadata", out _))
+                throw new JsonException("Unexpected search grounding.");
             var extraction = JsonSerializer.Deserialize<Extraction>(Answer(candidate), Json) ?? new();
             assessment.Assumptions = (extraction.Assumptions ?? []).Take(10).Select(s => Clip(s, 500)).ToList();
             assessment.Limitations = (extraction.Limitations ?? []).Take(10).Select(s => Clip(s, 500)).ToList();
@@ -83,9 +86,9 @@ public class LandMarketResearchService(HttpClient http, IConfiguration config, I
             MarketEvidenceValidator.Deduplicate(assessment.Evidence);
             var eligible = assessment.Evidence.Where(e => e.Status == "EligibleAskingObservation").ToArray();
             assessment.SourceCount = eligible.Length;
-            if (eligible.Length < Minimum) {
+            if (eligible.Length < minimum) {
                 assessment.Status = "InsufficientEvidence"; review.RejectedEvidenceIds = assessment.Evidence.Where(e => e.Status != "EligibleAskingObservation").Select(e => e.Id).ToArray();
-                assessment.Limitations.Add($"At least {Minimum} distinct, retrieved, dated and geographically matched asking observations are required. No second model call was made."); return Result();
+                assessment.Limitations.Add($"At least {minimum} distinct, retrieved, dated and geographically matched asking observations are required. No second model call was made."); return Result();
             }
             // Retrieve each source again before the separate review; never trust the first model's quoted content alone.
             foreach (var e in eligible) {
@@ -97,7 +100,7 @@ public class LandMarketResearchService(HttpClient http, IConfiguration config, I
             }
             eligible = assessment.Evidence.Where(e => e.Status == "EligibleAskingObservation").ToArray();
             assessment.SourceCount = eligible.Length;
-            if (eligible.Length < Minimum) { assessment.Status = "NeedsManualReview"; review.Status = "NeedsManualReview"; review.RecommendedCorrections = ["Re-retrieve supporting sources before any numerical publication."]; return Result(); }
+            if (eligible.Length < minimum) { assessment.Status = "NeedsManualReview"; review.Status = "NeedsManualReview"; review.RecommendedCorrections = ["Re-retrieve supporting sources before any numerical publication."]; return Result(); }
             var rates = eligible.Select(e => e.RatePerCent!.Value).Order().ToArray();
             var typical = rates.Length % 2 == 1 ? rates[rates.Length / 2] : (rates[rates.Length / 2 - 1] + rates[rates.Length / 2]) / 2m;
             assessment.CandidateLowPerCent = rates.First(); assessment.CandidateTypicalPerCent = typical; assessment.CandidateHighPerCent = rates.Last();
@@ -108,12 +111,15 @@ public class LandMarketResearchService(HttpClient http, IConfiguration config, I
                 "Any unresolved issue requires NeedsManualReview. DATA_JSON:" + JsonSerializer.Serialize(new { input = PublicInput(input), evidence = eligible, backendLow = rates.First(), backendTypical = typical, backendHigh = rates.Last() });
             review.AttemptedCalls = 1;
             using var second = await Generate(Reviewer, reviewPrompt, budget.Token);
-            var proposedReview = JsonSerializer.Deserialize<MarketEvidenceReview>(Answer(Candidate(second.RootElement)), Json) ?? new();
+            var reviewCandidate = Candidate(second.RootElement);
+            if (input.RequestOnly && reviewCandidate.TryGetProperty("groundingMetadata", out _))
+                throw new JsonException("Unexpected search grounding.");
+            var proposedReview = JsonSerializer.Deserialize<MarketEvidenceReview>(Answer(reviewCandidate), Json) ?? new();
             proposedReview.ReviewId = review.ReviewId; proposedReview.ResearchId = input.ResearchId; proposedReview.ReviewerModel = Reviewer;
             proposedReview.PromptVersion = "land-evidence-review-v1"; proposedReview.ReviewedAtUtc = DateTime.UtcNow; proposedReview.AttemptedCalls = 1;
             ReadUsage(second.RootElement, out var reviewIn, out var reviewOut, out var reviewTotal);
             proposedReview.InputTokens = reviewIn; proposedReview.OutputTokens = reviewOut; proposedReview.TotalTokens = reviewTotal;
-            review = EnforceReview(proposedReview, eligible, Minimum);
+            review = EnforceReview(proposedReview, eligible, minimum);
             assessment.Status = review.Status;
             if (review.Status == "PassedEvidenceReview") {
                 var accepted = eligible.Where(e => review.AcceptedEvidenceIds.Contains(e.Id)).Select(e => e.RatePerCent!.Value).Order().ToArray();
@@ -144,14 +150,14 @@ public class LandMarketResearchService(HttpClient http, IConfiguration config, I
         if (!new[] { "PassedEvidenceReview", "NeedsManualReview", "InsufficientEvidence", "Rejected" }.Contains(review.Status)) review.Status = "NeedsManualReview";
         return review;
     }
-    private async Task<JsonDocument> Generate(string model, string prompt, CancellationToken ct) {
+    private async Task<JsonDocument> Generate(string model, string prompt, CancellationToken ct, bool structuredPilot = false) {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct); deadline.CancelAfter(TimeSpan.FromSeconds(35));
         using var request = new HttpRequestMessage(HttpMethod.Post, "https://generativelanguage.googleapis.com/v1beta/models/" + Uri.EscapeDataString(model) + ":generateContent");
         request.Headers.Add("x-goog-api-key", Key);
-        var payload = new Dictionary<string, object> { ["contents"] = new[] { new { parts = new[] { new { text = prompt } } } }, ["generationConfig"] = new { maxOutputTokens = 6500 } };
+        var payload = new Dictionary<string, object> { ["contents"] = new[] { new { parts = new[] { new { text = prompt } } } }, ["generationConfig"] = structuredPilot ? new { maxOutputTokens = 2400, responseMimeType = "application/json" } : new { maxOutputTokens = 6500 } };
         request.Content = JsonContent.Create(payload);
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
-        if (!response.IsSuccessStatusCode) throw new ProviderResearchException($"Gemini returned HTTP {(int)response.StatusCode}. Check model access, credentials and API billing. No retry was made.");
+        if (!response.IsSuccessStatusCode) throw new ProviderResearchException($"Gemini returned HTTP {(int)response.StatusCode}. Check model access, credentials and API billing. No retry was made.", (int)response.StatusCode);
         await using var stream = await response.Content.ReadAsStreamAsync(deadline.Token);
         using var buffer = new MemoryStream(); var chunk = new byte[8192]; int read;
         while ((read = await stream.ReadAsync(chunk, deadline.Token)) > 0) {
@@ -180,5 +186,8 @@ public class LandMarketResearchService(HttpClient http, IConfiguration config, I
         return Clip(text, 18000);
     }
     private static string Clip(string value, int max) => (value ?? "")[..Math.Min((value ?? "").Length, max)];
-    private class ProviderResearchException(string message) : Exception(message);
+    private class ProviderResearchException(string message, int statusCode) : Exception(message)
+    {
+        public int StatusCode { get; } = statusCode;
+    }
 }

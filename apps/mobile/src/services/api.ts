@@ -37,6 +37,46 @@ export interface LiveValuationInput {
   areaUnit?: string;
 }
 
+export interface ConfirmedPin { latitude: number; longitude: number }
+
+export const AREA_CATEGORIES = ['Residential', 'Commercial', 'AgriculturalDry', 'AgriculturalWet', 'Industrial'] as const;
+export type AreaCategory = typeof AREA_CATEGORIES[number];
+export const AREA_CATEGORY_LABELS: Record<AreaCategory, string> = {
+  Residential: 'Residential land', Commercial: 'Commercial land', AgriculturalDry: 'Agricultural dry land',
+  AgriculturalWet: 'Agricultural wet land', Industrial: 'Industrial land',
+};
+export interface AreaRate { perCent: number; perSqFt: number; perAcre: number }
+export interface AreaCategoryResult {
+  category: AreaCategory;
+  status: 'Available' | 'Queued' | 'Running' | 'Unavailable';
+  central: AreaRate | null;
+  low: AreaRate | null;
+  high: AreaRate | null;
+  sourceCategory: 'AdvertisedAskingPrice' | null;
+  researchedUtc: string | null;
+  lastUpdatedUtc: string | null;
+  expiresUtc: string | null;
+  origin: 'Cache' | 'Live' | 'Fixture' | null;
+  limitation: string | null;
+  coverage?: { policy?: string } | null;
+  reliability?: string | null;
+  sources: { source: string; url: string; observationDateUtc: string | null; licenseUrl?: string | null }[] | null;
+}
+export interface AreaValuationResponse {
+  selectedLocation: ConfirmedPin;
+  locality: string | null;
+  taluk: string | null;
+  district: string | null;
+  state: string | null;
+  categories: AreaCategoryResult[];
+  isSynthetic?: boolean;
+}
+export interface NearbyAskingListing {
+  id: string; title: string; locality: string; district: string; taluk: string | null;
+  landUsage: string | null; extentCent: number; extentSqFt: number;
+  askingPriceTotal: number; askingRatePerCent: number;
+}
+
 export interface PublicResearchEvidence {
   researchId: string; locality: string; district: string; researchStatus: string; reviewStatus: string; groundingStatus: string;
   sourceCategory: string; searchAttributionHtml: string; limitations: string[];
@@ -511,6 +551,70 @@ class MobileApiClient {
     } catch {
       return { status: 'Offline' };
     }
+  }
+
+  async getAreaValuation(pin: ConfirmedPin, token: string, signal?: AbortSignal): Promise<AreaValuationResponse> {
+    const response = await this.fetchWithTimeout('/estimates/area-market', {
+      method: 'POST', signal,
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ latitude: pin.latitude, longitude: pin.longitude }),
+    }, 125000);
+    return this.readAreaValuation(response, pin, false);
+  }
+
+  async getDevelopmentAreaValuation(pin: ConfirmedPin, signal?: AbortSignal): Promise<AreaValuationResponse> {
+    if (!__DEV__) throw new ApiUnavailableError('Valuation fixtures require a development build.');
+    const host = Platform.OS === 'android' ? '10.0.2.2' : '127.0.0.1';
+    const response = await this.doFetch(`http://${host}:5057/api/v1/estimates/area-market`, {
+      method: 'POST', signal, redirect: 'error', cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ latitude: pin.latitude, longitude: pin.longitude }),
+    }, 10000);
+    return this.readAreaValuation(response, pin, true);
+  }
+
+  private async readAreaValuation(response: Response, pin: ConfirmedPin, synthetic: boolean): Promise<AreaValuationResponse> {
+    if (!response.ok) {
+      const body = await response.json().catch(() => null);
+      throw new ApiUnavailableError(response.status === 401 ? 'Sign in again to check market prices.' :
+        body?.error || 'Area valuation is temporarily unavailable.');
+    }
+    const result = await response.json() as AreaValuationResponse;
+    const validRate = (rate: AreaRate | null) => rate != null &&
+      [rate.perCent, rate.perSqFt, rate.perAcre].every(value => Number.isFinite(value) && value > 0);
+    const validAreaRange = (row: AreaCategoryResult) => row.coverage?.policy !== 'AreaLevelAskingRates' ||
+      (!!row.low && !!row.central && !!row.high && row.low.perCent < row.high.perCent &&
+        (['perCent', 'perSqFt', 'perAcre'] as const).every(unit => row.low![unit] <= row.central![unit] && row.central![unit] <= row.high![unit]) &&
+        ['Low', 'Moderate', 'High'].includes(row.reliability ?? ''));
+    if ((result?.isSynthetic === true) !== synthetic ||
+        result?.selectedLocation?.latitude !== pin.latitude || result?.selectedLocation?.longitude !== pin.longitude ||
+        !Array.isArray(result.categories) || result.categories.length !== AREA_CATEGORIES.length ||
+        !AREA_CATEGORIES.every(category => result.categories.some(row => row?.category === category)) ||
+        result.categories.some(row => (row.origin === 'Fixture') !== synthetic || (row.status === 'Available'
+          ? !validRate(row.central) || (row.low != null && !validRate(row.low)) || (row.high != null && !validRate(row.high)) || !validAreaRange(row) ||
+            row.sourceCategory !== 'AdvertisedAskingPrice' || !Number.isFinite(Date.parse(row.lastUpdatedUtc ?? '')) ||
+            (row.origin === 'Live' || row.origin === 'Fixture' ? row.expiresUtc !== null :
+              !Number.isFinite(Date.parse(row.expiresUtc ?? '')) || Date.parse(row.expiresUtc!) <= Date.now())
+          : !['Queued', 'Running', 'Unavailable'].includes(row.status) || row.central !== null || row.low != null || row.high != null)))
+      throw new ApiUnavailableError('The area valuation response could not be verified.');
+    return result;
+  }
+
+  async getNearbyAskingListings(pin: ConfirmedPin, signal?: AbortSignal): Promise<NearbyAskingListing[]> {
+    const query = new URLSearchParams({ latitude: String(pin.latitude), longitude: String(pin.longitude), pageSize: '4' });
+    const response = await this.fetchWithTimeout(`/properties/map?${query}`, {
+      signal, headers: { Accept: 'application/json' },
+    }, 15000);
+    if (!response.ok) throw new ApiUnavailableError('Nearby property listings could not be loaded.');
+    const page = await response.json();
+    if (!Array.isArray(page?.items)) throw new ApiUnavailableError('Nearby property listings could not be loaded.');
+    return page.items;
+  }
+
+  async getPublishedListing(id: string, signal?: AbortSignal): Promise<MarketplaceListing> {
+    const response = await this.fetchWithTimeout(`/marketplace/listings/${encodeURIComponent(id)}`, { signal }, 12000);
+    if (!response.ok) throw new ApiUnavailableError('This property is no longer available.');
+    return toMarketplaceListing(await response.json());
   }
 
   async calculateLiveMarketValuation(input: LiveValuationInput, accessToken: string): Promise<LiveMarketValuationResponse> {

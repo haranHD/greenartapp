@@ -7,7 +7,7 @@ using Greenart.Application.DTOs;
 using Greenart.Application.MarketResearch;
 namespace Greenart.Infrastructure.Services;
 
-public class SafeMarketEvidenceRetriever(HttpClient http) : IMarketEvidenceRetriever
+public class SafeMarketEvidenceRetriever(HttpClient http, bool followRedirects = true) : IMarketEvidenceRetriever
 {
     public static bool IsPublicAddress(IPAddress ip) {
         if (ip.IsIPv4MappedToIPv6) return IsPublicAddress(ip.MapToIPv4());
@@ -52,6 +52,7 @@ public class SafeMarketEvidenceRetriever(HttpClient http) : IMarketEvidenceRetri
                 request.Headers.UserAgent.ParseAdd("PropertyResearch/1.0");
                 using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
                 if ((int)response.StatusCode is >= 300 and < 400 && response.Headers.Location != null) {
+                    if (!followRedirects) return new("RedirectNotAuthorized", url, "", now);
                     url = new Uri(new Uri(url), response.Headers.Location).AbsoluteUri; continue;
                 }
                 if (!response.IsSuccessStatusCode) return new("RetrievalFailed", url, "", now);

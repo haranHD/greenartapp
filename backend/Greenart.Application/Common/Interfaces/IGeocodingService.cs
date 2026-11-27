@@ -26,5 +26,7 @@ public interface IGeocodingService
     /// Reverse-geocodes coordinates into a detailed locality string with neighborhood, district, and landmarks.
     /// </summary>
     Task<ReverseGeocodeResultDto?> ReverseGeocodeCoordinatesAsync(double latitude, double longitude, CancellationToken ct = default);
+    Task<ReverseGeocodeResultDto?> ResolveAdministrativeLocationAsync(double latitude, double longitude, CancellationToken ct = default) =>
+        ReverseGeocodeCoordinatesAsync(latitude, longitude, ct);
 }
 

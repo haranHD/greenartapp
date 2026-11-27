@@ -130,102 +130,33 @@ public static partial class PriceResearchEndpoints
             Audit(db, item, input.Action, user, previous); await db.SaveChangesAsync(ct); return Results.Ok(AdminDto(item));
         });
 
-        app.MapGet("/api/v1/pricing/broker-range", async (double latitude, double longitude, LandUsageType landUsage,
-            string? roadAccess, LandPriceDbContext db, CancellationToken ct) =>
+        app.MapGet("/api/v1/pricing/broker-range", (double latitude, double longitude, LandUsageType landUsage) =>
+            UnavailableRange(latitude, longitude, landUsage))
+            .WithTags("Price research").RequireRateLimiting("EstimatesRateLimit");
+
+        app.MapGet("/api/v1/pricing/market-range", (double latitude, double longitude, LandUsageType landUsage,
+            decimal? area, string? areaUnit) =>
         {
-            if (!double.IsFinite(latitude) || !double.IsFinite(longitude) || latitude < 6 || latitude > 38 || longitude < 68 || longitude > 98 || !Enum.IsDefined(landUsage))
-                return Results.BadRequest(new { error = "Valid India coordinates and land type are required." });
-            var now = DateTime.UtcNow;
-            // Pre-filter geographically before distance checks. Never reuse an unrelated village range.
-            var rows = await db.PriceResearch.AsNoTracking().Where(x => x.Status == "Approved" &&
-                x.ValidUntilUtc > now && x.LandUsage == landUsage &&
-                x.Latitude >= latitude - .02 && x.Latitude <= latitude + .02 &&
-                x.Longitude >= longitude - .02 && x.Longitude <= longitude + .02)
-                .OrderByDescending(x => x.ApprovedAtUtc).ToListAsync(ct);
-            var target = new GeoCoordinate(latitude, longitude);
-            var match = rows.Where(x => string.Equals(x.RoadAccess, (string.IsNullOrWhiteSpace(roadAccess) ? "Unknown" : roadAccess.Trim()), StringComparison.OrdinalIgnoreCase))
-                .Select(x => new { Item = x, Distance = target.DistanceToMeters(new GeoCoordinate(x.Latitude, x.Longitude)) })
-                .Where(x => x.Distance <= x.Item.CoverageRadiusMeters).OrderBy(x => x.Distance).FirstOrDefault()?.Item;
-            return Results.Ok(new { range = match == null ? null : PublicDto(match) });
-        }).WithTags("Price research").RequireRateLimiting("EstimatesRateLimit");
-        app.MapGet("/api/v1/pricing/market-range", async (double latitude, double longitude, LandUsageType landUsage,
-            string? roadAccess, decimal? area, string? areaUnit, LandPriceDbContext db,
-            IConfiguration config, CancellationToken ct) =>
-        {
-            if (!double.IsFinite(latitude) || !double.IsFinite(longitude) || latitude < 6 || latitude > 38 ||
-                longitude < 68 || longitude > 98 || !Enum.IsDefined(landUsage))
-                return Results.BadRequest(new { error = "Valid India coordinates and land type are required." });
-            decimal? normalizedArea = null;
-            try { if (area.HasValue) normalizedArea = MarketEvidenceValidator.AreaSqFt(area.Value, areaUnit ?? ""); }
+            try
+            {
+                if (area.HasValue) MarketEvidenceValidator.AreaSqFt(area.Value, areaUnit ?? "");
+            }
             catch (ArgumentException e) { return Results.BadRequest(new { error = e.Message }); }
 
-            var saved = await FindMarketRange(latitude, longitude, landUsage, roadAccess, db, ct, normalizedArea, ResearchCacheDays(config), ResearchSourceMaxAge(config));
-            if (saved != null) return Results.Ok(new { range = saved });
-
-            return Results.Ok(new { range = (MarketPriceRangeDto?)null });
+            return UnavailableRange(latitude, longitude, landUsage);
         }).WithTags("Price research").RequireRateLimiting("EstimatesRateLimit");
     }
-    // Read saved research only. This public lookup never starts provider calls or changes approval state.
-    private static async Task<MarketPriceRangeDto?> FindMarketRange(double latitude, double longitude,
-        LandUsageType landUsage, string? roadAccess, LandPriceDbContext db, CancellationToken ct, decimal? areaSqFt = null, int cacheDays = 14, int maxSourceAgeDays = 90,
-        MobilePriceResearchRequest? live = null)
-    {
-        var now = DateTime.UtcNow;
-        var target = new GeoCoordinate(latitude, longitude);
-        var rows = await db.PriceResearch.AsNoTracking().Where(x => x.LandUsage == landUsage &&
-            x.Latitude >= latitude - .02 && x.Latitude <= latitude + .02 &&
-            x.Longitude >= longitude - .02 && x.Longitude <= longitude + .02).ToListAsync(ct);
-        var matching = rows.Where(x => live == null
-                ? string.Equals(x.RoadAccess, (string.IsNullOrWhiteSpace(roadAccess) ? "Unknown" : roadAccess.Trim()), StringComparison.OrdinalIgnoreCase)
-                : string.Equals(x.Locality, live.Locality, StringComparison.OrdinalIgnoreCase) &&
-                  string.Equals(x.District, live.District, StringComparison.OrdinalIgnoreCase))
-            .Select(x => new { Item = x, Distance = target.DistanceToMeters(new GeoCoordinate(x.Latitude, x.Longitude)) })
-            .Where(x => x.Distance <= (live == null ? x.Item.CoverageRadiusMeters : Math.Min(x.Item.CoverageRadiusMeters, MobileResearchRadiusMeters))).ToList();
-        var approved = matching.Where(x => x.Item.Status == "Approved" && x.Item.ValidUntilUtc > now)
-            .OrderBy(x => x.Distance).ThenByDescending(x => x.Item.ApprovedAtUtc).FirstOrDefault()?.Item;
-        if (live == null && approved != null)
-            return new(approved.Id, approved.Locality, approved.District, approved.LandUsage.ToString(),
-                approved.RoadAccess, approved.CoverageRadiusMeters, approved.LowPerCent!.Value, approved.HighPerCent!.Value,
-                Math.Round(approved.LowPerCent.Value / 435.6m, 2), Math.Round(approved.HighPerCent.Value / 435.6m, 2),
-                "BrokerReviewed", approved.ObservationCount, approved.BrokerReviewedAtUtc, null, approved.ValidUntilUtc!.Value,
-                [], "Broker-Reviewed Market Opinion", "Administrator-entered independent broker opinion, approved for publication. It may be inaccurate and is not completed-sale evidence.",
-                0, null, "HumanReviewed", "NotApplicable");
 
-        // The newest exercise at the nearest location supersedes older suggestions, including rejection/withdrawal.
-        var candidate = matching.Where(x => (live != null || areaSqFt.HasValue) && x.Item.AreaSqFt == areaSqFt).OrderBy(x => x.Distance).ThenByDescending(x => x.Item.CreatedAtUtc).FirstOrDefault()?.Item;
-        if (candidate == null || (candidate.Status != "Draft" && candidate.Status != "BrokerReviewed" && !(live != null && candidate.Status == "Approved"))) return null;
-        if (candidate.PipelineVersion != "GroundedGeminiV1" || candidate.AreaSqFt != areaSqFt) return null;
-        var assessment = ReadResearch(candidate); var review = ReadReview(candidate);
-        if (assessment?.Status != "PassedEvidenceReview" || review?.Status != "PassedEvidenceReview" ||
-            assessment.GroundingStatus != "AuthorizedSourcesRetrieved" || assessment.SourceCount < 1 || !assessment.LowPerCent.HasValue || !assessment.HighPerCent.HasValue || assessment.LowPerCent <= 0 ||
-            assessment.HighPerCent < assessment.LowPerCent || assessment.ResearchTimestampUtc > now || assessment.ResearchTimestampUtc <= now.AddDays(-cacheDays)) return null;
-        var acceptedEvidence = assessment.Evidence
-            .Where(e => e.Status == "EligibleAskingObservation" && review.AcceptedEvidenceIds.Contains(e.Id) && e.Observation.ObservationDate.HasValue &&
-                e.RatePerCent is > 0 && e.Observation.Latitude.HasValue && e.Observation.Longitude.HasValue)
-            .Select(e => new { Evidence = e, Distance = target.DistanceToMeters(
-                new GeoCoordinate(e.Observation.Latitude!.Value, e.Observation.Longitude!.Value)) })
-            .Where(e => e.Distance <= (live == null ? candidate.CoverageRadiusMeters : Math.Min(candidate.CoverageRadiusMeters, MobileResearchRadiusMeters)))
-            .Select(e => new AskingObservationDto(e.Evidence.Observation.SourceName, e.Evidence.ResolvedUrl,
-                e.Evidence.Observation.AskingPrice, e.Evidence.Observation.Area, e.Evidence.Observation.AreaUnit,
-                e.Evidence.RatePerCent!.Value, e.Evidence.Observation.LocationDescription, e.Evidence.Observation.LandCategory,
-                e.Evidence.Observation.ObservationDate!.Value, e.Evidence.Observation.Latitude,
-                e.Evidence.Observation.Longitude, e.Distance, "AdvertisedAskingPrice", "SourceContentVerified"))
-            .ToArray();
-        if (acceptedEvidence.Length < 1 || acceptedEvidence.Any(e => e.ObservationDate.Date > now.Date || e.ObservationDate.Date < now.Date.AddDays(-maxSourceAgeDays))) return null;
-        var evidenceExpiry = DateTime.SpecifyKind(acceptedEvidence.Min(e => e.ObservationDate).Date, DateTimeKind.Utc).AddDays(maxSourceAgeDays + 1);
-        var cacheExpiry = assessment.ResearchTimestampUtc.AddDays(cacheDays);
-        var validUntil = cacheExpiry < evidenceExpiry ? cacheExpiry : evidenceExpiry;
-        var rates = acceptedEvidence.Select(e => e.RatePerCent).Order().ToList();
-        return new(candidate.Id, candidate.Locality, candidate.District, candidate.LandUsage.ToString(), candidate.RoadAccess,
-            candidate.CoverageRadiusMeters, rates.First(), rates.Last(),
-            Math.Round(rates.First() / LandArea.SqFtPerCent, 2), Math.Round(rates.Last() / LandArea.SqFtPerCent, 2),
-            "AiSuggested", acceptedEvidence.Length, null, assessment.ResearchTimestampUtc, validUntil, ["Gemini"],
-            "AI-Assisted Asking-Price Research", "Provisional asking-price research with AI evidence review. AI agreement is not independent market verification. Not a completed-sale valuation.",
-            acceptedEvidence.Length, $"/api/v1/pricing/research/{candidate.Id}/evidence", review.Status, assessment.GroundingStatus,
-            rates.Count >= 3 ? Greenart.Application.Estimation.EstimationEngine.GetPercentile(rates, 0.5) : null, acceptedEvidence);
+    private static IResult UnavailableRange(double latitude, double longitude, LandUsageType landUsage)
+    {
+        if (!double.IsFinite(latitude) || !double.IsFinite(longitude) ||
+            !TamilNaduGeoBounds.IsWithinIndia(latitude, longitude) || !Enum.IsDefined(landUsage))
+            return Results.BadRequest(new { error = "Valid India coordinates and land type are required." });
+
+        return Results.Ok(new { range = (MarketPriceRangeDto?)null, status = "NoLiveMarketData",
+            message = PricingAvailability.Message });
     }
-    private static int ResearchSourceMaxAge(IConfiguration config) => int.TryParse(config["MARKET_RESEARCH_SOURCE_MAX_AGE_DAYS"], out var days) ? Math.Clamp(days, 1, 365) : 90;
-    private static int ResearchCacheDays(IConfiguration config) => int.TryParse(config["MARKET_RESEARCH_CACHE_DAYS"], out var days) ? Math.Clamp(days, 1, 30) : 14;
+
     private static void CheckVersion(PriceResearch item, Guid version)
     {
         if (version != item.Version) throw new InvalidOperationException("This research changed. Reload before continuing.");
@@ -234,10 +165,6 @@ public static partial class PriceResearchEndpoints
     private static void Audit(LandPriceDbContext db, PriceResearch item, string action, ClaimsPrincipal user, string? previousStatus = null) =>
         db.AuditEvents.Add(new AuditEvent(Guid.NewGuid(), "PriceResearch", item.Id, action, Actor(user),
             JsonSerializer.Serialize(new { previousStatus, newStatus = item.Status, item.Version, item.LowPerCent, item.HighPerCent, item.ReviewNotes })));
-    private static BrokerPriceRangeDto PublicDto(PriceResearch item) => new(item.Id, item.Locality, item.District,
-        item.LandUsage.ToString(), item.RoadAccess, item.CoverageRadiusMeters, item.LowPerCent!.Value, item.HighPerCent!.Value,
-        Math.Round(item.LowPerCent.Value / 435.6m, 2), Math.Round(item.HighPerCent.Value / 435.6m, 2),
-        item.ObservationCount, item.BrokerReviewedAtUtc!.Value, item.ValidUntilUtc!.Value);
     private static object AdminDto(PriceResearch item) => new
     {
         item.Id,

@@ -954,15 +954,6 @@ export const App = () => {
             <span className="nav-badge">{records.length}</span>
           </button>
 
-          <button
-            className={`nav-item ${activeTab === 'import' ? 'active' : ''}`}
-            aria-current={activeTab === 'import' ? 'page' : undefined}
-            onClick={() => setActiveTab('import')}
-          >
-            <span className="nav-icon"><Icons.Upload /></span>
-            <span>CSV Import</span>
-          </button>
-
           <div className="nav-divider"></div>
 
           <button
@@ -1993,10 +1984,27 @@ export const App = () => {
           )}
 
           {/* =====================================================================
-              VIEW 4: BATCH CSV INGESTION
+              VIEW 4: BATCH CSV INGESTION (RETIRED)
               ===================================================================== */}
           {activeTab === 'import' && (
             <div>
+              <div className="flash-banner" style={{ background: '#FAF5FF', borderColor: '#E9D5FF', color: '#3C096C', marginBottom: '1.5rem', padding: '1.25rem', borderRadius: '12px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.5rem' }}>
+                  <span style={{ fontSize: '1.25rem' }}>ℹ️</span>
+                  <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: '#240046' }}>
+                    CSV Land Record Ingestion Retired
+                  </h3>
+                </div>
+                <p style={{ margin: '0 0 1rem 0', fontSize: '0.88rem', lineHeight: 1.5, color: '#475569' }}>
+                  Batch CSV land-price imports have been permanently disabled (HTTP 410 Gone) as part of backend stabilization.
+                  All land price valuations and comparables are now sourced from grounded AI market research, verified broker surveys, and direct seller listings with title verification.
+                </p>
+                <div style={{ display: 'flex', gap: '0.75rem' }}>
+                  <button className="btn btn-primary" type="button" onClick={() => setActiveTab('price-research')}>Go to Price Research</button>
+                  <button className="btn btn-secondary" type="button" onClick={() => setActiveTab('marketplace')}>Review Listings</button>
+                </div>
+              </div>
+
               {importSuccessMessage && (
                 <div className="flash-banner flash-success">
                   <span>{importSuccessMessage}</span>

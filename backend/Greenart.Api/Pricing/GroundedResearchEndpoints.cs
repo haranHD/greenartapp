@@ -9,6 +9,7 @@ namespace Greenart.Api.Pricing;
 
 public static partial class PriceResearchEndpoints
 {
+    private static readonly SemaphoreSlim ResearchRefreshGate = new(1, 1);
     private static readonly JsonSerializerOptions ResearchJson = new() { PropertyNameCaseInsensitive = true };
     private static GroundedMarketAssessment? ReadResearch(PriceResearch item) {
         if (item.PipelineVersion != "GroundedGeminiV1" || item.ResearchResultJson == "{}") return null;
@@ -63,13 +64,13 @@ public static partial class PriceResearchEndpoints
             var original = await db.PriceResearch.SingleOrDefaultAsync(x => x.Id == id, ct);
             if (original == null) return Results.NotFound(); CheckVersion(original, request.Version);
             if (request.Sources == null || request.Sources.Length < 1 || request.Sources.Length > 8)
-                return Results.BadRequest(new { error = "Supply 1–8 distinct source references with retrieval/storage/display permission." });
+                return Results.BadRequest(new { error = "Supply 1–8 distinct source references with processing and display permission." });
             foreach (var source in request.Sources) {
                 if (source == null || string.IsNullOrWhiteSpace(source.Name) || source.Name.Length > 300 ||
                     !Greenart.Infrastructure.Services.SafeMarketEvidenceRetriever.IsPublicUrl(source.Url) ||
                     string.IsNullOrWhiteSpace(source.RightsReference) || source.RightsReference.Trim().Length < 20 || source.RightsReference.Length > 1000 ||
-                    !source.RetrievalAndStorageAuthorized || !source.PublicDisplayAuthorized)
-                    return Results.BadRequest(new { error = "Every source needs a public HTTPS URL, name and documented permission for retrieval, storage and public evidence display. Do not enter private URLs or credentials." });
+                    (!source.RetrievalAndStorageAuthorized && !source.LiveProcessingAuthorized) || !source.PublicDisplayAuthorized)
+                    return Results.BadRequest(new { error = "Every source needs a public HTTPS URL, name and documented permission for retrieval, processing and public evidence display, with storage or request-only processing explicitly authorized. Do not enter private URLs or credentials." });
             }
             if (request.Sources.Select(s => Greenart.Application.MarketResearch.MarketEvidenceValidator.CanonicalUrl(s.Url)).Distinct().Count() != request.Sources.Length)
                 return Results.BadRequest(new { error = "Source references must be distinct." });
@@ -93,7 +94,7 @@ public static partial class PriceResearchEndpoints
             if (original.Status == "Researching") return Results.Conflict(new { error = "Research is already running. Refresh the queue or use recovery after an interruption." });
             if (original.PipelineVersion != "GroundedGeminiV1" || !service.IsConfigured) return Results.Conflict(new { error = "A grounded research request and configured Gemini are required." });
             PriceResearch item;
-            await MobileResearchGate.WaitAsync(ct);
+            await ResearchRefreshGate.WaitAsync(ct);
             try {
                 await using var transaction = db.Database.IsNpgsql() ? await db.Database.BeginTransactionAsync(ct) : null;
                 if (transaction != null) await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(74268153)", ct);
@@ -105,36 +106,16 @@ public static partial class PriceResearchEndpoints
                 item.SetAuthorizedSources(original.AuthorizedSourcesJson);
                 item.StartResearch(); db.PriceResearch.Add(item); Audit(db, item, "RefreshResearchStarted", user, "Draft"); await db.SaveChangesAsync(ct);
                 if (transaction != null) await transaction.CommitAsync(ct);
-            } finally { MobileResearchGate.Release(); }
+            } finally { ResearchRefreshGate.Release(); }
             try { await RunGroundedResearch(item, service, db, ct); }
             catch (OperationCanceledException) {
                 item.FinishResearch(JsonSerializer.Serialize(new[] { new ModelPriceProposal("Gemini", "", "Interrupted", null, null, "Research interrupted. Provider usage may have occurred.", [], DateTime.UtcNow) }));
             }
             Audit(db, item, "RefreshResearchCompleted", user, "Researching"); await db.SaveChangesAsync(CancellationToken.None); return Results.Ok(AdminDto(item));
         });
-        app.MapGet("/api/v1/pricing/research/{id:guid}/evidence", async (Guid id, LandPriceDbContext db, IConfiguration config, CancellationToken ct) => {
-            var item = await db.PriceResearch.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct);
-            if (item == null) return Results.NotFound();
-            var assessment = ReadResearch(item); var review = ReadReview(item);
-            var now = DateTime.UtcNow;
-            var accepted = assessment?.Evidence.Where(e => e.Status == "EligibleAskingObservation" && review != null && review.AcceptedEvidenceIds.Contains(e.Id)).ToArray() ?? [];
-            var visible = (item.Status is "Draft" or "BrokerReviewed" or "Approved") && assessment?.Status == "PassedEvidenceReview" && review?.Status == "PassedEvidenceReview"
-                && assessment.GroundingStatus == "AuthorizedSourcesRetrieved" && assessment.ResearchTimestampUtc <= now
-                && assessment.ResearchTimestampUtc > now.AddDays(-ResearchCacheDays(config)) && accepted.Length >= 1
-                && accepted.All(e => e.Observation.ObservationDate.HasValue && e.Observation.ObservationDate.Value.Date <= now.Date
-                    && e.Observation.ObservationDate.Value.Date >= now.Date.AddDays(-ResearchSourceMaxAge(config)));
-            return Results.Ok(new { researchId = id, locality = item.Locality, district = item.District,
-                researchStatus = assessment?.Status ?? "InsufficientEvidence", reviewStatus = review?.Status ?? "NotReviewed",
-                groundingStatus = assessment?.GroundingStatus ?? "Unavailable", sourceCategory = "AdvertisedAskingPrice",
-                searchAttributionHtml = visible ? assessment!.SearchAttributionHtml : "",
-                evidence = visible ? assessment!.Evidence.Where(e => e.Status == "EligibleAskingObservation" && review!.AcceptedEvidenceIds.Contains(e.Id)).Select(e => new {
-                    e.Id, e.Observation.SourceName, sourceUrl = e.ResolvedUrl, e.Observation.ObservationDate, e.RetrievedAtUtc,
-                    e.Observation.LocationDescription, landCategory = e.Observation.LandCategory, e.DistanceMeters,
-                    originalArea = e.Observation.Area, originalAreaUnit = e.Observation.AreaUnit, originalAskingPrice = e.Observation.AskingPrice,
-                    e.AreaSqFt, e.RatePerCent, e.RatePerSqFt, e.Observation.SourceCategory, verificationStatus = "SourceCheckedAskingObservation"
-                }).ToArray() : [],
-                limitations = visible ? assessment!.Limitations : new List<string> { "No currently publishable, evidence-reviewed asking observations. Broker notes and contact information remain private." }
-            });
-        }).RequireRateLimiting("EstimatesRateLimit").WithTags("Price research");
+        app.MapGet("/api/v1/pricing/research/{id:guid}/evidence", () =>
+            Results.Json(new { status = "Disabled", error = PricingAvailability.Message },
+                statusCode: StatusCodes.Status410Gone))
+            .RequireRateLimiting("EstimatesRateLimit").WithTags("Price research");
     }
 }

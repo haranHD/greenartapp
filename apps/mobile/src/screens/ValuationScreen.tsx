@@ -12,6 +12,7 @@ import {
   ScrollView,
   TouchableOpacity,
   ActivityIndicator,
+  Linking,
   useWindowDimensions,
 } from 'react-native';
 import {
@@ -21,10 +22,10 @@ import {
   MobileTab,
   EstimateStep,
 } from '../types';
-
-import type { LiveMarketValuationResponse } from '../services/api';
+import { AREA_CATEGORY_LABELS, AreaCategoryResult, AreaValuationResponse, NearbyAskingListing } from '../services/api';
 
 export interface ValuationScreenProps {
+  developmentFixture?: boolean;
   bottomInset: number;
   estimateStep: EstimateStep;
   setEstimateStep: (step: EstimateStep) => void;
@@ -32,7 +33,6 @@ export interface ValuationScreenProps {
   activeDistrict?: string;
   targetLat: number;
   targetLng: number;
-  landUsage: number;
   showAdvancedCoords: boolean;
   setShowAdvancedCoords: (s: boolean) => void;
   latInput: string;
@@ -40,15 +40,21 @@ export interface ValuationScreenProps {
   lngInput: string;
   setLngInput: (s: string) => void;
   handleManualCoordSubmit: () => void;
-  executeCalculation: (lat: number, lng: number, usage: number) => void;
+  executeCalculation: (lat: number, lng: number) => void;
   loadingEstimate: boolean;
   estimateError: string | null;
-  estimate: LiveMarketValuationResponse | null;
-  handleGenerateValuationPdf: (estimate: Extract<LiveMarketValuationResponse, { status: 'Success' }>) => void;
+  estimate: AreaValuationResponse | null;
+  handleGenerateValuationPdf: (category: AreaCategoryResult) => void;
   setActiveTab: (tab: MobileTab) => void;
+  nearbyAskingListings: NearbyAskingListing[];
+  nearbyAskingError: string | null;
+  loadingNearbyAsks: boolean;
+  freshCategories: string[];
+  onSelectListing: (id: string) => void;
 }
 
 export const ValuationScreen: React.FC<ValuationScreenProps> = ({
+  developmentFixture = false,
   bottomInset,
   estimateStep,
   setEstimateStep,
@@ -56,7 +62,6 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
   activeDistrict,
   targetLat,
   targetLng,
-  landUsage,
   showAdvancedCoords,
   setShowAdvancedCoords,
   latInput,
@@ -70,14 +75,26 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
   estimate,
   handleGenerateValuationPdf,
   setActiveTab,
+  nearbyAskingListings,
+  nearbyAskingError,
+  loadingNearbyAsks,
+  freshCategories,
+  onSelectListing,
 }) => {
   const scrollRef = useRef<any>(null);
   const { reduced } = useReducedMotion();
   const { width, fontScale } = useWindowDimensions();
   const isCompact = width < 370;
   const stackLocationHeader = width / fontScale < 640 || activeLocality.length > 32;
-  const calculate = () => executeCalculation(targetLat, targetLng, landUsage);
-  const price = estimate?.price;
+  const calculate = () => executeCalculation(targetLat, targetLng);
+  const synthetic = developmentFixture || estimate?.isSynthetic === true;
+
+  const formatCurrency = (val: number) => {
+    if (val >= 10000000) return `₹${(val / 10000000).toFixed(2)} Cr`;
+    if (val >= 100000) return `₹${(val / 100000).toFixed(2)} L`;
+    return `₹${val.toLocaleString('en-IN')}`;
+  };
+
   return (
     <ScrollView ref={scrollRef}
       style={{ flex: 1, backgroundColor: P.background }}
@@ -87,10 +104,10 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
       nestedScrollEnabled={true}
     >
       <ScreenEntrance>
-        <View style={styles.stepTabsRow}>
+        {!synthetic && <View style={styles.stepTabsRow}>
           <PremiumChoice variant="segment" label="1. Location" selected={estimateStep === 'selection'} onPress={() => setEstimateStep('selection')} />
           <PremiumChoice variant="segment" label="2. Valuation Result" selected={estimateStep === 'result'} onPress={() => { if (loadingEstimate) setEstimateStep('result'); else calculate(); }} />
-        </View>
+        </View>}
 
         {/* STEP 1: SELECTION */}
         {estimateStep === 'selection' && (
@@ -176,60 +193,160 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
             {loadingEstimate ? (
               <View style={styles.loadingCard}>
                 <ActivityIndicator size="large" color={P.violet} />
-                <Text style={styles.loadingCardTitle}>Checking current market prices</Text>
-                <Text style={styles.cardSubtitle}>Looking for recent prices near your pin.</Text>
+                <Text style={styles.loadingCardTitle}>{synthetic ? 'Running synthetic valuation' : 'Checking current market prices'}</Text>
+                <Text style={styles.cardSubtitle}>{synthetic ? 'Loading local development fixtures.' : 'Looking for recent prices near your pin.'}</Text>
               </View>
-            ) : estimate?.status === 'Success' && price ? (
-              <>
-                <View style={styles.valuationHeroCard}>
-                  <Text style={styles.valTag}>INDICATIVE MARKET PRICE</Text>
-                  <Text style={styles.valLocalityTitle}>{estimate.locality} · {estimate.district}</Text>
-                  <Text style={styles.liveRate}>{formatRateForUnit(price.perCent)} / Cent</Text>
-                  <View style={styles.rangesGrid}>
-                    <View style={styles.rangeBox}>
-                      <Text style={styles.rangeBoxLabel}>Per square foot</Text>
-                      <Text style={styles.rangeBoxVal}>{formatRateForUnit(price.perSqFt, 'SqFt')}</Text>
-                    </View>
-                    <View style={styles.rangeBox}>
-                      <Text style={styles.rangeBoxLabel}>Per acre</Text>
-                      <Text style={styles.rangeBoxVal}>{formatRateForUnit(price.perAcre, 'Acre')}</Text>
-                    </View>
-                  </View>
-                  {price.lowPerCent != null && price.highPerCent != null && (
-                    <View style={styles.estimatedRangeBanner}>
-                      <Text style={styles.estimatedRangeLabel}>Observed range per cent</Text>
-                      <Text style={styles.estimatedRangeVal}>
-                        {formatRateForUnit(price.lowPerCent)} – {formatRateForUnit(price.highPerCent)}
-                      </Text>
-                    </View>
-                  )}
-                  {price.comparableLandCategory && <Text style={styles.cardSubtitle}>Nearby comparables · {price.comparableLandCategory.replace(/([a-z])([A-Z])/g, '$1 $2')}</Text>}
-                  <Text style={styles.cardSubtitle}>
-                    {price.basis === 'VerifiedCompletedSale' ? 'Verified completed sales' : 'Advertised asking prices'} · Latest observation {new Date(price.latestObservationDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })}
+            ) : (
+              <View style={[styles.insufficientDataCard, isCompact && { padding: 14 }]}>
+                <Text style={styles.unavailableTitle}>{synthetic ? 'Synthetic valuation test' : 'Area market rates'}</Text>
+                {synthetic && <Text style={styles.cardSubtitle}>Development fixture prices only</Text>}
+                <View style={styles.locationMetaPill}>
+                  <Feather accessible={false} name="map-pin" size={13} color={P.purple} />
+                  <Text style={styles.locationMetaText}>
+                    {[estimate?.locality || activeLocality, estimate?.taluk, estimate?.district || activeDistrict, estimate?.state]
+                      .filter(Boolean).join(' · ')}
+                    {' · '}{targetLat.toFixed(4)}° N, {targetLng.toFixed(4)}° E
                   </Text>
                 </View>
-                <TouchableOpacity style={styles.exportPdfBtn} onPress={() => handleGenerateValuationPdf(estimate)}>
-                  <Text style={styles.exportPdfBtnText}>View Valuation Report</Text>
-                </TouchableOpacity>
-              </>
-            ) : (
-              <View style={styles.insufficientDataCard}>
-                <Text style={styles.cardTitle}>Market price unavailable</Text>
-                {estimate?.status === 'NoLiveMarketData' && (
-                  <Text style={styles.cardSubtitle}>
-                    {[estimate.locality || activeLocality, estimate.district].filter(Boolean).join(' · ')}
-                    {' · '}{estimate.targetCoordinates.latitude.toFixed(5)}, {estimate.targetCoordinates.longitude.toFixed(5)}
-                  </Text>
+                {estimateError && <Text accessibilityRole="alert" style={styles.unavailableDescription}>{estimateError}</Text>}
+                {estimate?.categories.map(row => {
+                  const price = row.central;
+                  const areaLevel = row.coverage?.policy === 'AreaLevelAskingRates';
+                  const areaRange = areaLevel && row.low && row.high ? { low: row.low, high: row.high } : null;
+                  return (
+                    <View key={row.category} style={styles.valuationHeroCard}>
+                      <Text style={styles.valLocalityTitle}>{AREA_CATEGORY_LABELS[row.category]}</Text>
+                      {row.status === 'Available' && price ? (
+                        <>
+                          <Text style={styles.valTag}>{synthetic ? 'SYNTHETIC ASKING-PRICE FIXTURE' : areaLevel ? 'INDICATIVE AI MARKET ESTIMATE · ASKING PRICES' :
+                            `${row.origin === 'Live' || freshCategories.includes(row.category) ? 'NEW RESEARCH' : 'SAVED RESEARCH'} · ADVERTISED ASKING EVIDENCE`}</Text>
+                          <Text style={styles.liveRate}>{areaRange ? `${formatRateForUnit(areaRange.low.perCent)} – ${formatRateForUnit(areaRange.high.perCent)}` : formatRateForUnit(price.perCent)} / cent</Text>
+                          <View style={styles.rangesGrid}>
+                            <View style={styles.rangeBox}>
+                              <Text style={styles.rangeBoxLabel}>Per square foot</Text>
+                              <Text style={styles.rangeBoxVal}>{areaRange ? `${formatRateForUnit(areaRange.low.perSqFt, 'SqFt')} – ${formatRateForUnit(areaRange.high.perSqFt, 'SqFt')}` : formatRateForUnit(price.perSqFt, 'SqFt')}</Text>
+                            </View>
+                            <View style={styles.rangeBox}>
+                              <Text style={styles.rangeBoxLabel}>Per acre</Text>
+                              <Text style={styles.rangeBoxVal}>{areaRange ? `${formatRateForUnit(areaRange.low.perAcre, 'Acre')} – ${formatRateForUnit(areaRange.high.perAcre, 'Acre')}` : formatRateForUnit(price.perAcre, 'Acre')}</Text>
+                            </View>
+                          </View>
+                          {!areaLevel && row.low && row.high && (
+                            <View style={styles.estimatedRangeBanner}>
+                              <Text style={styles.estimatedRangeLabel}>Observed range per cent</Text>
+                              <Text style={styles.estimatedRangeVal}>{formatRateForUnit(row.low.perCent)} – {formatRateForUnit(row.high.perCent)}</Text>
+                            </View>
+                          )}
+                          {areaLevel && !!row.limitation && <Text style={styles.cardSubtitle}>{row.limitation}</Text>}
+                          {areaLevel && !!row.reliability && <Text style={styles.cardSubtitle}>Confidence: {row.reliability}</Text>}
+                          <Text style={styles.cardSubtitle}>Updated {new Date(row.lastUpdatedUtc!).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</Text>
+                          {synthetic ? <Text style={styles.cardSubtitle}>Source: Synthetic listing</Text> : !!row.sources?.length && <Text style={styles.cardSubtitle}>Sources: {row.sources.map((source, index) => (
+                            <React.Fragment key={source.url}>
+                              <Text accessibilityRole="link"
+                                onPress={() => { if (source.url?.startsWith('https://')) void Linking.openURL(source.url).catch(() => {}); }}>
+                                {index > 0 ? ', ' : ''}{source.source}
+                              </Text>
+                              {source.licenseUrl?.startsWith('https://') && <Text accessibilityRole="link"
+                                onPress={() => { void Linking.openURL(source.licenseUrl!).catch(() => {}); }}> (Licence)</Text>}
+                            </React.Fragment>
+                          ))}</Text>}
+                          {!synthetic && row.origin !== 'Live' && !!row.researchedUtc && !!row.sources?.length && (
+                            <TouchableOpacity style={styles.exportPdfBtn} onPress={() => handleGenerateValuationPdf(row)}>
+                              <Text style={styles.exportPdfBtnText}>View Category Report</Text>
+                            </TouchableOpacity>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          <Text style={styles.cardSubtitle}>
+                            {row.status === 'Queued' ? 'Research queued' : row.status === 'Running' ? 'Research in progress' : 'Price unavailable'}
+                          </Text>
+                          {!!row.limitation && <Text style={styles.cardSubtitle}>{row.limitation}</Text>}
+                        </>
+                      )}
+                    </View>
+                  );
+                })}
+                {(estimateError || !estimate || estimate.categories.some(row => row.status !== 'Available')) && (
+                  <TouchableOpacity style={styles.primaryActionBtn} onPress={calculate} activeOpacity={0.8}>
+                    <Text style={styles.primaryActionBtnText}>Check Again</Text>
+                  </TouchableOpacity>
                 )}
-                <Text style={styles.cardSubtitle}>{estimateError || estimate?.message ||
-                  "Live market price unavailable for this location. We couldn't verify sufficient current market evidence."}</Text>
-                <TouchableOpacity style={styles.primaryActionBtn} onPress={calculate}>
-                  <Text style={styles.primaryActionBtnText}>Try Again</Text>
-                </TouchableOpacity>
               </View>
             )}
-            {!loadingEstimate && (
-              <TouchableOpacity style={styles.secondaryActionBtn} onPress={() => setEstimateStep('selection')}>
+
+            {/* NEARBY PROPERTY ASKING PRICES (Section 11 Requirement) */}
+            {!synthetic && <View style={[styles.nearbySectionCard, isCompact && { padding: 14 }]}>
+              <View style={styles.nearbySectionHeader}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 }}>
+                  <Feather accessible={false} name="tag" size={16} color={P.purple} />
+                  <Text style={styles.nearbySectionTitle}>Nearby Property Asking Prices</Text>
+                </View>
+                <View style={styles.advertisedBadge}>
+                  <Text style={styles.advertisedBadgeText}>Advertised Asking</Text>
+                </View>
+              </View>
+
+              <Text style={styles.nearbyNoticeText}>
+                Advertised asking prices from active listings near this location. These represent owner/broker expectations and are distinct from verified statutory registrations.
+              </Text>
+
+              {loadingNearbyAsks ? (
+                <ActivityIndicator accessibilityLabel="Loading nearby property listings" color={P.violet} />
+              ) : nearbyAskingError ? (
+                <Text accessibilityRole="alert" style={styles.nearbyEmptyText}>{nearbyAskingError}</Text>
+              ) : nearbyAskingListings.length > 0 ? (
+                <View style={styles.nearbyListingsGrid}>
+                  {nearbyAskingListings.map((listing) => (
+                    <TouchableOpacity
+                      key={listing.id}
+                      style={styles.nearbyListingCard}
+                      activeOpacity={0.8}
+                      onPress={() => onSelectListing(listing.id)}
+                    >
+                      <View style={styles.nearbyListingTopRow}>
+                        <Text style={styles.nearbyListingTitle} numberOfLines={1}>{listing.title}</Text>
+                        <View style={styles.nearbyUsageBadge}>
+                          <Text style={styles.nearbyUsageBadgeText}>{listing.landUsage}</Text>
+                        </View>
+                      </View>
+
+                      <Text style={styles.nearbyListingLocality}>
+                        {listing.locality}, {listing.district} {listing.taluk ? `(${listing.taluk})` : ''}
+                      </Text>
+
+                      <View style={styles.nearbyMetricsRow}>
+                        <View>
+                          <Text style={styles.nearbyMetricLabel}>LAND EXTENT</Text>
+                          <Text style={styles.nearbyMetricValue}>{listing.extentCent} Cents ({listing.extentSqFt.toLocaleString()} sq.ft)</Text>
+                        </View>
+                        <View style={{ alignItems: 'flex-end' }}>
+                          <Text style={styles.nearbyMetricLabel}>SELLER ASKING PRICE</Text>
+                          <Text style={styles.nearbyPriceHighlight}>
+                            {formatCurrency(listing.askingPriceTotal)}
+                            {listing.askingRatePerCent > 0 ? ` (${formatCurrency(listing.askingRatePerCent)}/ct)` : ''}
+                          </Text>
+                        </View>
+                      </View>
+
+                      <View style={styles.nearbyCardFooter}>
+                        <Text style={styles.viewDetailsText}>View property details →</Text>
+                      </View>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              ) : (
+                <View style={styles.nearbyEmptyBox}>
+                  <Feather name="info" size={18} color="#94A3B8" style={{ marginBottom: 6 }} />
+                  <Text style={styles.nearbyEmptyText}>
+                    No published listings were found within the search radius of this pin.
+                  </Text>
+                </View>
+              )}
+            </View>}
+
+            {!synthetic && !loadingEstimate && (
+              <TouchableOpacity style={styles.secondaryActionBtn} onPress={() => setEstimateStep('selection')} activeOpacity={0.8}>
                 <Text style={styles.secondaryActionBtnText}>Change Location</Text>
               </TouchableOpacity>
             )}
@@ -510,7 +627,162 @@ const styles = withScreenStyles({
     fontWeight: '700',
     color: '#0F172A',
   },
-  insufficientDataCard: { backgroundColor: '#FFFFFF', borderRadius: 8, padding: 18, borderWidth: 1, borderColor: '#E5E2E9', borderLeftWidth: 2, borderLeftColor: '#D4AF37' },
+  insufficientDataCard: { backgroundColor: '#FFFFFF', borderRadius: 12, padding: 20, borderWidth: 1, borderColor: '#E5E2E9', borderLeftWidth: 3, borderLeftColor: '#D4AF37', shadowColor: '#240046', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.05, shadowRadius: 6, elevation: 2 },
+  unavailableBadgeRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 6 },
+  unavailableTitle: { fontSize: 18, lineHeight: 24, fontWeight: '800', color: '#17121F', marginBottom: 8 },
+  locationMetaPill: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#FAF5FF', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, borderWidth: 1, borderColor: '#E9D5FF', alignSelf: 'flex-start', marginBottom: 12 },
+  locationMetaText: { fontSize: 12, fontWeight: '600', color: '#3C096C' },
+  unavailableDescription: { fontSize: 13, lineHeight: 20, color: '#475569', marginBottom: 16 },
+  unavailableActionsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+
+  nearbySectionCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    padding: 18,
+    borderWidth: 1,
+    borderColor: '#E8E2EC',
+    shadowColor: '#240046',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    elevation: 2,
+    marginTop: 6,
+  },
+  nearbySectionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 6,
+  },
+  nearbySectionTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#240046',
+    letterSpacing: -0.2,
+  },
+  advertisedBadge: {
+    backgroundColor: '#FEF3C7',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+  },
+  advertisedBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#B45309',
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  nearbyNoticeText: {
+    fontSize: 12,
+    lineHeight: 18,
+    color: '#64748B',
+    marginBottom: 14,
+  },
+  nearbyListingsGrid: {
+    gap: 12,
+  },
+  nearbyListingCard: {
+    backgroundColor: '#FAF8F5',
+    borderRadius: 10,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: '#E8E2EC',
+  },
+  nearbyListingTopRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 4,
+  },
+  nearbyListingTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#17121F',
+    flex: 1,
+  },
+  nearbyUsageBadge: {
+    backgroundColor: '#EDE9FE',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  nearbyUsageBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#5B21B6',
+  },
+  nearbyListingLocality: {
+    fontSize: 12,
+    color: '#64748B',
+    marginBottom: 10,
+  },
+  nearbyMetricsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-end',
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
+  },
+  nearbyMetricLabel: {
+    fontSize: 9,
+    fontWeight: '800',
+    color: '#64748B',
+    letterSpacing: 0.5,
+    marginBottom: 2,
+  },
+  nearbyMetricValue: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#17121F',
+  },
+  nearbyPriceHighlight: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#B45309',
+  },
+  nearbyCardFooter: {
+    marginTop: 8,
+    alignItems: 'flex-end',
+  },
+  viewDetailsText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#5A189A',
+  },
+  nearbyEmptyBox: {
+    padding: 20,
+    alignItems: 'center',
+    backgroundColor: '#F8FAFC',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    gap: 8,
+  },
+  nearbyEmptyText: {
+    fontSize: 12,
+    lineHeight: 18,
+    color: '#64748B',
+    textAlign: 'center',
+  },
+  browseAllBtn: {
+    backgroundColor: '#240046',
+    borderRadius: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    marginTop: 6,
+  },
+  browseAllBtnText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#FFFFFF',
+  },
 }, {
   card: ScreenUI.card, cardHeaderRow: { flexWrap: 'wrap', gap: 14 }, cardTitle: { color: P.text, fontSize: 20, lineHeight: 28 }, cardSubtitle: { ...ScreenUI.subtitle, marginTop: 5 }, cardSectionLabel: { ...ScreenUI.section, marginBottom: 4 }, cardDivider: { backgroundColor: P.border, marginVertical: 22 },
   stepTabsRow: ScreenUI.segments,

@@ -48,7 +48,8 @@ public static class MarketEvidenceValidator
         return n == area && OriginalUnit(quotedUnit) != "unsupported" && OriginalUnit(quotedUnit) == OriginalUnit(unit);
     }
     public static MarketEvidenceAssessment Validate(MarketEvidenceCandidate candidate, RetrievedMarketSource source,
-        LandResearchInput input, ISet<string> groundedReferences, int index, DateTime now, int maxAgeDays = 90) {
+        LandResearchInput input, ISet<string> groundedReferences, int index, DateTime now, int maxAgeDays = 90,
+        bool allowPartialLocationAndDate = false) {
         var result = new MarketEvidenceAssessment { Id = "e" + index, Observation = candidate, ResolvedUrl = source.Url,
             RetrievalStatus = source.Status, RetrievedAtUtc = source.RetrievedAtUtc };
         void Fail(string reason) => result.Checks.Add(reason);
@@ -67,10 +68,16 @@ public static class MarketEvidenceValidator
         var categoryWords = (int)input.LandUsage switch { 1 => new[] { "residential", "குடியிருப்பு" }, 2 => new[] { "commercial", "வணிக" },
             3 or 4 => new[] { "agricultural", "agriculture", "விவசாய" }, 5 => new[] { "industrial", "தொழிற்" }, _ => new[] { "mixed-use", "mixed use" } };
         if (!Quote(candidate.CategoryQuote) || !categoryWords.Any(w => candidate.CategoryQuote.Contains(w, StringComparison.OrdinalIgnoreCase))) Fail("Source does not support the land classification.");
-        if (candidate.ObservationDate == null || candidate.ObservationDate.Value.Date > now.Date || candidate.ObservationDate.Value.Date < now.Date.AddDays(-maxAgeDays) ||
-            !Quote(candidate.DateQuote) || !DateTime.TryParse(candidate.DateQuote, CultureInfo.GetCultureInfo("en-GB"), DateTimeStyles.AllowWhiteSpaces, out var quotedDate) || quotedDate.Date != candidate.ObservationDate.Value.Date)
+        if (candidate.ObservationDate is DateTime date ? date.Date > now.Date || date.Date < now.Date.AddDays(-maxAgeDays) ||
+            !Quote(candidate.DateQuote) || !DateTime.TryParse(candidate.DateQuote, CultureInfo.GetCultureInfo("en-GB"), DateTimeStyles.AllowWhiteSpaces, out var quotedDate) || quotedDate.Date != date.Date
+            : !allowPartialLocationAndDate || !string.IsNullOrWhiteSpace(candidate.DateQuote) || candidate.Latitude == null || candidate.Longitude == null)
             Fail("Missing, unsupported, future or stale observation date.");
-        if (!candidate.Latitude.HasValue || !candidate.Longitude.HasValue || !double.IsFinite(candidate.Latitude.Value) || !double.IsFinite(candidate.Longitude.Value) ||
+        if (allowPartialLocationAndDate && candidate.Latitude == null && candidate.Longitude == null && string.IsNullOrWhiteSpace(candidate.CoordinateQuote))
+        {
+            if (!HasAdministrativeLocation(candidate.LocationQuote, input))
+                Fail("Locality-only evidence does not identify the selected locality and district.");
+        }
+        else if (!candidate.Latitude.HasValue || !candidate.Longitude.HasValue || !double.IsFinite(candidate.Latitude.Value) || !double.IsFinite(candidate.Longitude.Value) ||
             candidate.Latitude < 6 || candidate.Latitude > 38 || candidate.Longitude < 68 || candidate.Longitude > 98) Fail("Missing or invalid source coordinates.");
         else {
             result.DistanceMeters = new GeoCoordinate(input.Latitude, input.Longitude).DistanceToMeters(new GeoCoordinate(candidate.Latitude.Value, candidate.Longitude.Value));
@@ -88,6 +95,16 @@ public static class MarketEvidenceValidator
         } catch (ArgumentException) { Fail("Invalid area."); }
         if (result.Checks.Count == 0) result.Status = "EligibleAskingObservation";
         return result;
+    }
+
+    private static bool HasAdministrativeLocation(string quote, LandResearchInput input)
+    {
+        if (string.IsNullOrWhiteSpace(input.Locality) || string.IsNullOrWhiteSpace(input.District)) return false;
+        const string separator = @"(?:\s*[,|]\s*|\s+)";
+        var taluk = string.IsNullOrWhiteSpace(input.Taluk) ? "" :
+            "(?:" + Regex.Escape(Text(input.Taluk)) + @"(?:\s+taluk)?" + separator + ")?";
+        return Regex.IsMatch(Text(quote), @"^(?:location\s*:\s*)?" + Regex.Escape(Text(input.Locality)) + separator + taluk +
+            Regex.Escape(Text(input.District)) + @"(?:\s+district)?(?=$|\s*[,|])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     }
     public static void Deduplicate(IList<MarketEvidenceAssessment> evidence) {
         var seen = new List<MarketEvidenceAssessment>();
