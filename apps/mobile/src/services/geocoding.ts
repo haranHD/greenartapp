@@ -6,6 +6,8 @@ export interface ResolvedLocation {
   name: string;
   formattedAddress?: string;
   district?: string;
+  locality?: string;
+  state?: string;
   source: 'coords' | 'backend-proxy';
 }
 
@@ -26,7 +28,7 @@ class GeocodingClient {
     const result = await mobileApi.geocodeAddress(text);
     if (!result) return null;
     return { latitude: result.latitude, longitude: result.longitude, name: result.name,
-      formattedAddress: result.formattedAddress, district: result.district, source: 'backend-proxy' };
+      formattedAddress: result.formattedAddress, district: result.district, locality: result.locality, state: result.state, source: 'backend-proxy' };
   }
 }
 export const geocodingService = new GeocodingClient();

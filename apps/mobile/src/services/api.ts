@@ -37,7 +37,8 @@ export interface LiveValuationInput {
   areaUnit?: string;
 }
 
-export interface ConfirmedPin { latitude: number; longitude: number }
+export interface ValuationLocation { locality: string; district: string; state: string }
+export interface ConfirmedPin { latitude: number; longitude: number; location?: ValuationLocation }
 
 export const AREA_CATEGORIES = ['Residential', 'Commercial', 'AgriculturalDry', 'AgriculturalWet', 'Industrial'] as const;
 export type AreaCategory = typeof AREA_CATEGORIES[number];
@@ -53,12 +54,13 @@ export interface AreaCategoryResult {
   low: AreaRate | null;
   high: AreaRate | null;
   sourceCategory: 'AdvertisedAskingPrice' | null;
+  provider?: string | null;
   researchedUtc: string | null;
   lastUpdatedUtc: string | null;
   expiresUtc: string | null;
   origin: 'Cache' | 'Live' | 'Fixture' | null;
   limitation: string | null;
-  coverage?: { policy?: string } | null;
+  coverage?: { policy?: string; researchDate?: string; twoKeyVerified?: boolean } | null;
   reliability?: string | null;
   sources: { source: string; url: string; observationDateUtc: string | null; licenseUrl?: string | null }[] | null;
 }
@@ -70,6 +72,13 @@ export interface AreaValuationResponse {
   state: string | null;
   categories: AreaCategoryResult[];
   isSynthetic?: boolean;
+  landLens?: {
+    guidelinePerSqFt: number | null;
+    guidelinePerCent: number | null;
+    classification: string | null;
+    status: string;
+    marketStatus: string;
+  } | null;
 }
 export interface NearbyAskingListing {
   id: string; title: string; locality: string; district: string; taluk: string | null;
@@ -80,16 +89,18 @@ export interface NearbyAskingListing {
 export interface PublicResearchEvidence {
   researchId: string; locality: string; district: string; researchStatus: string; reviewStatus: string; groundingStatus: string;
   sourceCategory: string; searchAttributionHtml: string; limitations: string[];
-  evidence: { id: string; sourceName: string; sourceUrl: string; sourceCategory: string; verificationStatus: string;
+  evidence: {
+    id: string; sourceName: string; sourceUrl: string; sourceCategory: string; verificationStatus: string;
     observationDate: string | null; retrievedAtUtc: string; locationDescription: string; distanceMeters: number | null;
-    originalArea: number; originalAreaUnit: string; originalAskingPrice: number; ratePerCent: number | null; ratePerSqFt: number | null }[];
+    originalArea: number; originalAreaUnit: string; originalAskingPrice: number; ratePerCent: number | null; ratePerSqFt: number | null
+  }[];
 }
 function validateMarketPriceRange(range: MarketPriceRange | null): void {
   if (range?.basis === 'AiSuggested' && (range.groundingStatus !== 'AuthorizedSourcesRetrieved' || range.reviewStatus !== 'PassedEvidenceReview' || (range.sourceCount ?? 0) < 1))
     throw new ApiUnavailableError('Saved AI output has insufficient grounded evidence. Use the updated research workflow.');
   if (range != null && (!['AiSuggested', 'BrokerReviewed'].includes(range.basis) ||
-      !Number.isFinite(range.lowPerCent) || !Number.isFinite(range.highPerCent) || range.lowPerCent <= 0 || range.highPerCent < range.lowPerCent ||
-      !Number.isFinite(range.lowPerSqFt) || !Number.isFinite(range.highPerSqFt) || range.lowPerSqFt <= 0 || range.highPerSqFt < range.lowPerSqFt)) {
+    !Number.isFinite(range.lowPerCent) || !Number.isFinite(range.highPerCent) || range.lowPerCent <= 0 || range.highPerCent < range.lowPerCent ||
+    !Number.isFinite(range.lowPerSqFt) || !Number.isFinite(range.highPerSqFt) || range.lowPerSqFt <= 0 || range.highPerSqFt < range.lowPerSqFt)) {
     throw new ApiUnavailableError('The saved price range could not be validated.');
   }
 }
@@ -102,13 +113,13 @@ import type { MarketplaceListing } from '@greenart/shared-types';
 
 type LegacyListingResponse = Omit<MarketplaceListing,
   'coordinates' | 'createdAt' | 'updatedAt' | 'images' | 'documentsAvailable'> & {
-  latitude: number;
-  longitude: number;
-  createdAtUtc: string;
-  updatedAtUtc: string;
-  images?: MarketplaceListing['images'] | null;
-  documentsAvailable?: MarketplaceListing['documentsAvailable'] | null;
-};
+    latitude: number;
+    longitude: number;
+    createdAtUtc: string;
+    updatedAtUtc: string;
+    images?: MarketplaceListing['images'] | null;
+    documentsAvailable?: MarketplaceListing['documentsAvailable'] | null;
+  };
 
 type CreateMarketplaceListingRequest = Pick<MarketplaceListing,
   'title' | 'description' | 'locality' | 'district' | 'state' | 'taluk' | 'streetAddress' |
@@ -557,7 +568,7 @@ class MobileApiClient {
     const response = await this.fetchWithTimeout('/estimates/area-market', {
       method: 'POST', signal,
       headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ latitude: pin.latitude, longitude: pin.longitude }),
+      body: JSON.stringify({ latitude: pin.latitude, longitude: pin.longitude, location: pin.location }),
     }, 125000);
     return this.readAreaValuation(response, pin, false);
   }
@@ -587,15 +598,15 @@ class MobileApiClient {
         (['perCent', 'perSqFt', 'perAcre'] as const).every(unit => row.low![unit] <= row.central![unit] && row.central![unit] <= row.high![unit]) &&
         ['Low', 'Moderate', 'High'].includes(row.reliability ?? ''));
     if ((result?.isSynthetic === true) !== synthetic ||
-        result?.selectedLocation?.latitude !== pin.latitude || result?.selectedLocation?.longitude !== pin.longitude ||
-        !Array.isArray(result.categories) || result.categories.length !== AREA_CATEGORIES.length ||
-        !AREA_CATEGORIES.every(category => result.categories.some(row => row?.category === category)) ||
-        result.categories.some(row => (row.origin === 'Fixture') !== synthetic || (row.status === 'Available'
-          ? !validRate(row.central) || (row.low != null && !validRate(row.low)) || (row.high != null && !validRate(row.high)) || !validAreaRange(row) ||
-            row.sourceCategory !== 'AdvertisedAskingPrice' || !Number.isFinite(Date.parse(row.lastUpdatedUtc ?? '')) ||
-            (row.origin === 'Live' || row.origin === 'Fixture' ? row.expiresUtc !== null :
-              !Number.isFinite(Date.parse(row.expiresUtc ?? '')) || Date.parse(row.expiresUtc!) <= Date.now())
-          : !['Queued', 'Running', 'Unavailable'].includes(row.status) || row.central !== null || row.low != null || row.high != null)))
+      result?.selectedLocation?.latitude !== pin.latitude || result?.selectedLocation?.longitude !== pin.longitude ||
+      !Array.isArray(result.categories) || result.categories.length !== AREA_CATEGORIES.length ||
+      !AREA_CATEGORIES.every(category => result.categories.some(row => row?.category === category)) ||
+      result.categories.some(row => (row.origin === 'Fixture') !== synthetic || (row.status === 'Available'
+        ? !validRate(row.central) || (row.low != null && !validRate(row.low)) || (row.high != null && !validRate(row.high)) || !validAreaRange(row) ||
+        row.sourceCategory !== 'AdvertisedAskingPrice' || !Number.isFinite(Date.parse(row.lastUpdatedUtc ?? '')) ||
+        (row.origin === 'Live' || row.origin === 'Fixture' ? row.expiresUtc !== null :
+          !Number.isFinite(Date.parse(row.expiresUtc ?? '')) || Date.parse(row.expiresUtc!) <= Date.now())
+        : !['Queued', 'Running', 'Unavailable'].includes(row.status) || row.central !== null || row.low != null || row.high != null)))
       throw new ApiUnavailableError('The area valuation response could not be verified.');
     return result;
   }
@@ -637,12 +648,12 @@ class MobileApiClient {
     if (result.status === 'NoLiveMarketData' && result.price === null) return result;
     const price = result.price;
     if (result.status !== 'Success' || price == null || !['AdvertisedAskingPrice', 'VerifiedCompletedSale'].includes(price.basis) ||
-        ![price.perCent, price.perSqFt, price.perAcre].every(rate => Number.isFinite(rate) && rate > 0) ||
-        !Number.isFinite(Date.parse(price.latestObservationDate)) || !Number.isFinite(Date.parse(price.researchedAtUtc)) ||
-        (price.lowPerCent !== null || price.highPerCent !== null) &&
-          !(price.lowPerCent != null && price.highPerCent != null && Number.isFinite(price.highPerCent) &&
-            price.lowPerCent > 0 && price.lowPerCent < price.highPerCent &&
-            price.lowPerCent <= price.perCent && price.perCent <= price.highPerCent)) {
+      ![price.perCent, price.perSqFt, price.perAcre].every(rate => Number.isFinite(rate) && rate > 0) ||
+      !Number.isFinite(Date.parse(price.latestObservationDate)) || !Number.isFinite(Date.parse(price.researchedAtUtc)) ||
+      (price.lowPerCent !== null || price.highPerCent !== null) &&
+      !(price.lowPerCent != null && price.highPerCent != null && Number.isFinite(price.highPerCent) &&
+        price.lowPerCent > 0 && price.lowPerCent < price.highPerCent &&
+        price.lowPerCent <= price.perCent && price.perCent <= price.highPerCent)) {
       throw new ApiUnavailableError('The current price could not be verified.');
     }
     return result;
@@ -906,7 +917,7 @@ class MobileApiClient {
     let details: LocalityDetailsDto;
     try { details = await response.json(); } catch { throw new LocalityApiError('Could not read the selected location. Please try again.'); }
     if (!Number.isFinite(details?.latitude) || !Number.isFinite(details?.longitude) ||
-        Math.abs(details.latitude) > 90 || Math.abs(details.longitude) > 180)
+      Math.abs(details.latitude) > 90 || Math.abs(details.longitude) > 180)
       throw new LocalityApiError('The selected place did not return valid coordinates. Please choose another result.');
     return details;
   }

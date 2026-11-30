@@ -2,10 +2,7 @@
 FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
 WORKDIR /src
 
-# Copy project files and restore dependencies
-COPY ["backend/Greenart.Domain/Greenart.Domain.csproj", "backend/Greenart.Domain/"]
-COPY ["backend/Greenart.Application/Greenart.Application.csproj", "backend/Greenart.Application/"]
-COPY ["backend/Greenart.Infrastructure/Greenart.Infrastructure.csproj", "backend/Greenart.Infrastructure/"]
+# Copy project file and restore dependencies
 COPY ["backend/Greenart.Api/Greenart.Api.csproj", "backend/Greenart.Api/"]
 
 RUN dotnet restore "backend/Greenart.Api/Greenart.Api.csproj"

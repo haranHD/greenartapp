@@ -27,6 +27,7 @@ import {
   NearbyAskingListing,
   LocalityReference,
   LocalitySuggestionDto,
+  ConfirmedPin,
   NearbyLandRecordDto,
   HealthStatusResponse,
 } from './src/services/api';
@@ -263,6 +264,7 @@ function GreenartMobileApp() {
 
   // Request sequence trackers to discard stale responses and prevent duplicate submissions
   const calculationSeqRef = useRef<number>(0);
+  const resolvedValuationPin = useRef<ConfirmedPin | null>(null);
   const valuationRequest = useRef<AbortController | null>(null);
   useEffect(() => () => valuationRequest.current?.abort(), []);
   const nearbySeqRef = useRef<number>(0);
@@ -519,7 +521,7 @@ function GreenartMobileApp() {
       const details = await mobileApi.getLocalityDetails(suggestion.placeId);
       if (sequence !== selectionSequence.current) return;
       if (!details) throw new Error('This place could not be located. Choose another result or place the pin on the map.');
-      handleSelectCoordinates(details.latitude, details.longitude, details.name);
+      handleSelectCoordinates(details.latitude, details.longitude, details.name, details);
       setActiveDistrict(details.district || '');
       searchHistoryService.addSearch({
         name: details.name,
@@ -539,7 +541,11 @@ function GreenartMobileApp() {
   };
 
   // Coordinate & Locality Selection Handlers
-  const handleSelectCoordinates = (lat: number, lng: number, localityName: string) => {
+  const handleSelectCoordinates = (lat: number, lng: number, localityName: string, resolved?: Partial<NonNullable<ConfirmedPin['location']>>) => {
+    const { locality, district, state } = resolved ?? {};
+    resolvedValuationPin.current = locality && district && state
+      ? { latitude: lat, longitude: lng, location: { locality, district, state } }
+      : null;
     setActiveDistrict('');
     calculationSeqRef.current++;
     valuationRequest.current?.abort();
@@ -573,7 +579,7 @@ function GreenartMobileApp() {
     try {
       const resolved = await geocodingService.geocodeAddress(rawAddress.trim());
       if (resolved) {
-        handleSelectCoordinates(resolved.latitude, resolved.longitude, resolved.name);
+        handleSelectCoordinates(resolved.latitude, resolved.longitude, resolved.name, resolved);
         setActiveDistrict(resolved.district || '');
         setMapZoom(16); // Focus directly on the resolved address
         searchHistoryService.addSearch({
@@ -627,7 +633,9 @@ function GreenartMobileApp() {
     valuationRequest.current = controller;
     const currentSeq = ++calculationSeqRef.current;
     const isCurrent = () => !controller.signal.aborted && currentSeq === calculationSeqRef.current;
-    const pin = { latitude: lat, longitude: lng };
+    const resolvedPin = resolvedValuationPin.current;
+    const pin = resolvedPin?.latitude === lat && resolvedPin.longitude === lng
+      ? resolvedPin : { latitude: lat, longitude: lng };
     setLoadingEstimate(true);
     setEstimateError(null);
     setEstimate(null);

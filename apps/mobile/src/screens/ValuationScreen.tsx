@@ -197,80 +197,177 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
                 <Text style={styles.cardSubtitle}>{synthetic ? 'Loading local development fixtures.' : 'Looking for recent prices near your pin.'}</Text>
               </View>
             ) : (
-              <View style={[styles.insufficientDataCard, isCompact && { padding: 14 }]}>
-                <Text style={styles.unavailableTitle}>{synthetic ? 'Synthetic valuation test' : 'Area market rates'}</Text>
-                {synthetic && <Text style={styles.cardSubtitle}>Development fixture prices only</Text>}
-                <View style={styles.locationMetaPill}>
-                  <Feather accessible={false} name="map-pin" size={13} color={P.purple} />
-                  <Text style={styles.locationMetaText}>
-                    {[estimate?.locality || activeLocality, estimate?.taluk, estimate?.district || activeDistrict, estimate?.state]
-                      .filter(Boolean).join(' · ')}
-                    {' · '}{targetLat.toFixed(4)}° N, {targetLng.toFixed(4)}° E
-                  </Text>
+              <View style={[styles.insufficientDataCard, { gap: 14 }, isCompact && { padding: 14 }]}>
+                <View style={{ gap: 6 }}>
+                  <Text style={styles.unavailableTitle}>{synthetic ? 'Synthetic valuation test' : estimate?.landLens ? 'Land valuation' : 'Area market rates'}</Text>
+                  {synthetic && <Text style={styles.cardSubtitle}>Development fixture prices only</Text>}
+                  <View style={[styles.locationMetaPill, { marginBottom: 0 }]}>
+                    <Feather accessible={false} name="map-pin" size={13} color={P.purple} />
+                    <Text style={styles.locationMetaText}>
+                      {[estimate?.locality || activeLocality, estimate?.taluk, estimate?.district || activeDistrict, estimate?.state]
+                        .filter(Boolean).join(' · ')}
+                      {' · '}{targetLat.toFixed(4)}° N, {targetLng.toFixed(4)}° E
+                    </Text>
+                  </View>
                 </View>
+
                 {estimateError && <Text accessibilityRole="alert" style={styles.unavailableDescription}>{estimateError}</Text>}
-                {estimate?.categories.map(row => {
-                  const price = row.central;
-                  const areaLevel = row.coverage?.policy === 'AreaLevelAskingRates';
-                  const areaRange = areaLevel && row.low && row.high ? { low: row.low, high: row.high } : null;
-                  return (
-                    <View key={row.category} style={styles.valuationHeroCard}>
-                      <Text style={styles.valLocalityTitle}>{AREA_CATEGORY_LABELS[row.category]}</Text>
-                      {row.status === 'Available' && price ? (
-                        <>
-                          <Text style={styles.valTag}>{synthetic ? 'SYNTHETIC ASKING-PRICE FIXTURE' : areaLevel ? 'INDICATIVE AI MARKET ESTIMATE · ASKING PRICES' :
-                            `${row.origin === 'Live' || freshCategories.includes(row.category) ? 'NEW RESEARCH' : 'SAVED RESEARCH'} · ADVERTISED ASKING EVIDENCE`}</Text>
-                          <Text style={styles.liveRate}>{areaRange ? `${formatRateForUnit(areaRange.low.perCent)} – ${formatRateForUnit(areaRange.high.perCent)}` : formatRateForUnit(price.perCent)} / cent</Text>
+
+                {estimate?.landLens && (
+                  estimate.landLens.guidelinePerSqFt != null && estimate.landLens.guidelinePerCent != null ? (
+                    <View style={[styles.valuationHeroCard, { gap: 6 }]}>
+                      <Text style={styles.valTag}>STATUTORY GUIDELINE · LANDLENS</Text>
+                      <Text style={styles.valLocalityTitle}>Government guideline value</Text>
+                      <Text style={styles.liveRate}>{formatRateForUnit(estimate.landLens.guidelinePerSqFt, 'SqFt')} / sq ft</Text>
+                      <View style={styles.rangesGrid}>
+                        <View style={styles.rangeBox}>
+                          <Text style={styles.rangeBoxLabel}>Per cent</Text>
+                          <Text style={styles.rangeBoxVal}>{formatRateForUnit(estimate.landLens.guidelinePerCent)} / cent</Text>
+                        </View>
+                        {!!estimate.landLens.classification && (
+                          <View style={styles.rangeBox}>
+                            <Text style={styles.rangeBoxLabel}>Classification</Text>
+                            <Text style={styles.rangeBoxVal}>{estimate.landLens.classification}</Text>
+                          </View>
+                        )}
+                      </View>
+                    </View>
+                  ) : (
+                    <View style={styles.guidelineMutedBanner}>
+                      <Feather accessible={false} name="info" size={14} color="#64748B" />
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.guidelineMutedTitle}>Government guideline value (LandLens)</Text>
+                        <Text style={styles.guidelineMutedText}>{estimate.landLens.status}</Text>
+                      </View>
+                    </View>
+                  )
+                )}
+
+                {estimate?.categories.some(row => row.status === 'Available') ? (
+                  <View style={{ gap: 12 }}>
+                    <Text style={styles.cardSectionLabel}>LIVE MARKET ASKING ESTIMATES</Text>
+                    {estimate.categories.filter(row => row.status === 'Available').map(row => {
+                      const price = row.central;
+                      if (!price) return null;
+                      const areaLevel = row.coverage?.policy === 'AreaLevelAskingRates';
+                      const areaRange = areaLevel && row.low && row.high ? { low: row.low, high: row.high } : null;
+                      return (
+                        <View key={row.category} style={[styles.valuationHeroCard, { gap: 8 }]}>
+                          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                            <Text style={styles.valLocalityTitle}>{AREA_CATEGORY_LABELS[row.category]}</Text>
+                            <View style={row.provider?.includes('2-Key Verified') ? styles.verifiedPill : styles.livePill}>
+                              <Text style={row.provider?.includes('2-Key Verified') ? styles.verifiedPillText : styles.livePillText}>
+                                {synthetic ? 'SYNTHETIC FIXTURE' :
+                                  row.provider?.includes('2-Key Verified') ? '2-KEY VERIFIED' :
+                                    row.origin === 'Live' ? 'TAVILY + GEMINI' : 'VERIFIED RESEARCH'}
+                              </Text>
+                            </View>
+                          </View>
+
+                          <Text style={styles.liveRate}>
+                            {areaRange ? `${formatRateForUnit(areaRange.low.perCent)} – ${formatRateForUnit(areaRange.high.perCent)}` : formatRateForUnit(price.perCent)} / cent
+                          </Text>
+
                           <View style={styles.rangesGrid}>
                             <View style={styles.rangeBox}>
                               <Text style={styles.rangeBoxLabel}>Per square foot</Text>
-                              <Text style={styles.rangeBoxVal}>{areaRange ? `${formatRateForUnit(areaRange.low.perSqFt, 'SqFt')} – ${formatRateForUnit(areaRange.high.perSqFt, 'SqFt')}` : formatRateForUnit(price.perSqFt, 'SqFt')}</Text>
+                              <Text style={styles.rangeBoxVal}>
+                                {areaRange ? `${formatRateForUnit(areaRange.low.perSqFt, 'SqFt')} – ${formatRateForUnit(areaRange.high.perSqFt, 'SqFt')}` : formatRateForUnit(price.perSqFt, 'SqFt')}
+                              </Text>
                             </View>
                             <View style={styles.rangeBox}>
                               <Text style={styles.rangeBoxLabel}>Per acre</Text>
-                              <Text style={styles.rangeBoxVal}>{areaRange ? `${formatRateForUnit(areaRange.low.perAcre, 'Acre')} – ${formatRateForUnit(areaRange.high.perAcre, 'Acre')}` : formatRateForUnit(price.perAcre, 'Acre')}</Text>
+                              <Text style={styles.rangeBoxVal}>
+                                {areaRange ? `${formatRateForUnit(areaRange.low.perAcre, 'Acre')} – ${formatRateForUnit(areaRange.high.perAcre, 'Acre')}` : formatRateForUnit(price.perAcre, 'Acre')}
+                              </Text>
                             </View>
+                            {areaRange && (
+                              <View style={styles.rangeBox}>
+                                <Text style={styles.rangeBoxLabel}>Midpoint per cent</Text>
+                                <Text style={styles.rangeBoxVal}>{formatRateForUnit(price.perCent)} / cent</Text>
+                              </View>
+                            )}
                           </View>
+
                           {!areaLevel && row.low && row.high && (
                             <View style={styles.estimatedRangeBanner}>
                               <Text style={styles.estimatedRangeLabel}>Observed range per cent</Text>
                               <Text style={styles.estimatedRangeVal}>{formatRateForUnit(row.low.perCent)} – {formatRateForUnit(row.high.perCent)}</Text>
                             </View>
                           )}
-                          {areaLevel && !!row.limitation && <Text style={styles.cardSubtitle}>{row.limitation}</Text>}
-                          {areaLevel && !!row.reliability && <Text style={styles.cardSubtitle}>Confidence: {row.reliability}</Text>}
-                          <Text style={styles.cardSubtitle}>Updated {new Date(row.lastUpdatedUtc!).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</Text>
-                          {synthetic ? <Text style={styles.cardSubtitle}>Source: Synthetic listing</Text> : !!row.sources?.length && <Text style={styles.cardSubtitle}>Sources: {row.sources.map((source, index) => (
-                            <React.Fragment key={source.url}>
-                              <Text accessibilityRole="link"
-                                onPress={() => { if (source.url?.startsWith('https://')) void Linking.openURL(source.url).catch(() => {}); }}>
-                                {index > 0 ? ', ' : ''}{source.source}
+
+                          <View style={{ gap: 3, marginTop: 2 }}>
+                            {!!row.limitation && <Text style={styles.cardSubtitle}>{row.limitation}</Text>}
+                            {!!row.reliability && <Text style={styles.cardSubtitle}>Confidence: {row.reliability}</Text>}
+                            <Text style={styles.cardSubtitle}>
+                              {areaLevel && row.coverage?.researchDate
+                                ? `Research date ${row.coverage.researchDate}`
+                                : `Updated ${new Date(row.lastUpdatedUtc!).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}`}
+                            </Text>
+                            {synthetic ? (
+                              <Text style={styles.cardSubtitle}>Source: Synthetic listing</Text>
+                            ) : !!row.sources?.length && (
+                              <Text style={styles.cardSubtitle}>
+                                Sources:{' '}
+                                {row.sources.map((source, index) => (
+                                  <React.Fragment key={source.url}>
+                                    <Text
+                                      accessibilityRole="link"
+                                      style={{ color: P.purple, textDecorationLine: 'underline', fontWeight: '600' }}
+                                      onPress={() => { if (source.url?.startsWith('https://')) void Linking.openURL(source.url).catch(() => { }); }}
+                                    >
+                                      {index > 0 ? ', ' : ''}{source.source}
+                                    </Text>
+                                    {source.licenseUrl?.startsWith('https://') && (
+                                      <Text
+                                        accessibilityRole="link"
+                                        style={{ color: P.purple }}
+                                        onPress={() => { void Linking.openURL(source.licenseUrl!).catch(() => { }); }}
+                                      > (Licence)</Text>
+                                    )}
+                                  </React.Fragment>
+                                ))}
                               </Text>
-                              {source.licenseUrl?.startsWith('https://') && <Text accessibilityRole="link"
-                                onPress={() => { void Linking.openURL(source.licenseUrl!).catch(() => {}); }}> (Licence)</Text>}
-                            </React.Fragment>
-                          ))}</Text>}
+                            )}
+                          </View>
+
                           {!synthetic && row.origin !== 'Live' && !!row.researchedUtc && !!row.sources?.length && (
                             <TouchableOpacity style={styles.exportPdfBtn} onPress={() => handleGenerateValuationPdf(row)}>
                               <Text style={styles.exportPdfBtnText}>View Category Report</Text>
                             </TouchableOpacity>
                           )}
-                        </>
-                      ) : (
-                        <>
-                          <Text style={styles.cardSubtitle}>
-                            {row.status === 'Queued' ? 'Research queued' : row.status === 'Running' ? 'Research in progress' : 'Price unavailable'}
-                          </Text>
-                          {!!row.limitation && <Text style={styles.cardSubtitle}>{row.limitation}</Text>}
-                        </>
-                      )}
-                    </View>
-                  );
-                })}
-                {(estimateError || !estimate || estimate.categories.some(row => row.status !== 'Available')) && (
-                  <TouchableOpacity style={styles.primaryActionBtn} onPress={calculate} activeOpacity={0.8}>
-                    <Text style={styles.primaryActionBtnText}>Check Again</Text>
-                  </TouchableOpacity>
+                        </View>
+                      );
+                    })}
+
+                    <TouchableOpacity style={styles.secondaryActionBtn} onPress={calculate} activeOpacity={0.8}>
+                      <Text style={styles.secondaryActionBtnText}>Refresh Market Prices</Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : (
+                  <View style={{ gap: 10 }}>
+                    {!estimate?.landLens && estimate?.categories.map(row => (
+                      <View key={row.category} style={styles.valuationHeroCard}>
+                        <Text style={styles.valLocalityTitle}>{AREA_CATEGORY_LABELS[row.category]}</Text>
+                        <Text style={styles.cardSubtitle}>
+                          {row.status === 'Queued' ? 'Research queued' : row.status === 'Running' ? 'Research in progress' : 'Price unavailable'}
+                        </Text>
+                        {!!row.limitation && <Text style={styles.cardSubtitle}>{row.limitation}</Text>}
+                      </View>
+                    ))}
+                    {estimate?.landLens && (
+                      <View style={styles.guidelineMutedBanner}>
+                        <Feather accessible={false} name="alert-circle" size={14} color="#B45309" />
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.guidelineMutedTitle}>Market asking prices</Text>
+                          <Text style={styles.guidelineMutedText}>{estimate.landLens.marketStatus || 'There is insufficient validated asking-price evidence.'}</Text>
+                        </View>
+                      </View>
+                    )}
+                    <TouchableOpacity style={styles.primaryActionBtn} onPress={calculate} activeOpacity={0.8}>
+                      <Text style={styles.primaryActionBtnText}>Check Again</Text>
+                    </TouchableOpacity>
+                  </View>
                 )}
               </View>
             )}
@@ -626,6 +723,55 @@ const styles = withScreenStyles({
     fontSize: 12,
     fontWeight: '700',
     color: '#0F172A',
+  },
+  guidelineMutedBanner: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    backgroundColor: '#F8FAFC',
+    borderRadius: 10,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  guidelineMutedTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#334155',
+    marginBottom: 2,
+  },
+  guidelineMutedText: {
+    fontSize: 12,
+    lineHeight: 17,
+    color: '#64748B',
+  },
+  verifiedPill: {
+    backgroundColor: '#FEF3C7',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+  },
+  verifiedPillText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#92400E',
+    letterSpacing: 0.4,
+  },
+  livePill: {
+    backgroundColor: '#F3E8FF',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#DDD6FE',
+  },
+  livePillText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#5B21B6',
+    letterSpacing: 0.4,
   },
   insufficientDataCard: { backgroundColor: '#FFFFFF', borderRadius: 12, padding: 20, borderWidth: 1, borderColor: '#E5E2E9', borderLeftWidth: 3, borderLeftColor: '#D4AF37', shadowColor: '#240046', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.05, shadowRadius: 6, elevation: 2 },
   unavailableBadgeRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 6 },

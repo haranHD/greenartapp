@@ -26,5 +26,6 @@ If you already have PostgreSQL 16 installed locally on Linux:
    \c greenart_dev;
    CREATE EXTENSION IF NOT EXISTS postgis;
    ```
-3. Update connection parameters in `.env` or `backend/Greenart.Api/appsettings.Development.json`.
+3. Update connection parameters in `.env` (or `backend/Greenart.Api/appsettings.Development.json` if overriding locally).
+   Note: `infra/docker/docker-compose.yml` maps PostgreSQL to `localhost:5433` (`DB_PORT=5433`).
 
