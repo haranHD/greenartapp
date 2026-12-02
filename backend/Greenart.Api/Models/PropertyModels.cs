@@ -85,12 +85,12 @@ public sealed class MarketplaceListingEntity
     public ListingFeatures Features { get; set; } = new();
 
     public LandUsage LandUsage { get; set; } = LandUsage.Residential;
-    public decimal EnteredArea { get; set; }
+    public decimal? EnteredArea { get; set; }
     public PropertyAreaUnit EnteredAreaUnit { get; set; } = PropertyAreaUnit.Cents;
     public decimal ExtentCent { get; set; }
     public decimal ExtentSqFt { get; set; }
 
-    public decimal OriginalAskingPrice { get; set; }
+    public decimal? OriginalAskingPrice { get; set; }
     public decimal AskingPriceTotal { get; set; }
     public decimal AskingRatePerCent { get; set; }
     public decimal AskingRatePerSqFt { get; set; }

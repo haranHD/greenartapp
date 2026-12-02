@@ -1191,7 +1191,7 @@ public sealed class PropertyService(GreenartDbContext db) : IPropertyService
         Title = listing.Title,
         Description = listing.Description,
         LandUsage = listing.LandUsage,
-        EnteredArea = listing.EnteredArea,
+        EnteredArea = listing.EnteredArea ?? listing.ExtentCent,
         EnteredAreaUnit = listing.EnteredAreaUnit,
         ExtentCent = listing.ExtentCent,
         ExtentSqFt = listing.ExtentSqFt,
