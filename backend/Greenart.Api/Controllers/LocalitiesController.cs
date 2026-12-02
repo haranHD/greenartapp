@@ -39,4 +39,11 @@ public sealed class LocalitiesController(ILocalityService localityService) : Con
             ? Ok(outcome.Data)
             : StatusCode(outcome.HttpStatusCode, new { error = outcome.ErrorMessage, code = outcome.ErrorCode });
     }
+
+    [HttpGet("/api/v1/reference/localities")]
+    public IActionResult GetReferenceLocalities() => Ok(Array.Empty<object>());
+
+    [HttpGet("/api/v1/land-records")]
+    [HttpGet("/api/v1/land-records/nearby")]
+    public IActionResult GetLandRecords() => Ok(Array.Empty<object>());
 }
