@@ -45,6 +45,9 @@ export interface ClientPortalScreenProps {
   onLogout?: () => void;
   isLoggingIn?: boolean;
   authError?: string | null;
+  favourites?: any[];
+  onRemoveFavourite?: (listingId: string) => void;
+  onOpenFavouriteListing?: (listingId: string) => void;
 }
 
 export const ClientPortalScreen: React.FC<ClientPortalScreenProps> = ({
@@ -64,6 +67,9 @@ export const ClientPortalScreen: React.FC<ClientPortalScreenProps> = ({
   onLogout,
   isLoggingIn = false,
   authError = null,
+  favourites = [],
+  onRemoveFavourite,
+  onOpenFavouriteListing,
 }) => {
   // Profile Editing State
   const { reduced } = useReducedMotion();
@@ -210,7 +216,7 @@ export const ClientPortalScreen: React.FC<ClientPortalScreenProps> = ({
                         {enq.listingTitle}
                       </Text>
                       <View style={{ backgroundColor: '#FEFCE8', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, borderWidth: 1, borderColor: '#FDE68A' }}>
-                        <Text style={{ fontSize: 10.5, fontWeight: '700', color: '#92400E' }}>Active</Text>
+                        <Text style={{ fontSize: 10.5, fontWeight: '700', color: '#92400E' }}>{(enq as any).status || 'Submitted'}</Text>
                       </View>
                     </View>
                     <Text style={{ fontSize: 11, color: '#64748B', marginTop: 4 }}>
@@ -228,6 +234,59 @@ export const ClientPortalScreen: React.FC<ClientPortalScreenProps> = ({
                 ))}
               </View>
             )}
+
+            <View style={{ marginTop: 22, paddingTop: 18, borderTopWidth: 1, borderTopColor: '#E2E8F0' }}>
+              <Text style={styles.cardTitle}>Saved Properties ({favourites.length})</Text>
+              <Text style={styles.cardSubtitle}>
+                Properties you have saved to your shortlist:
+              </Text>
+              {favourites.length === 0 ? (
+                <Text style={{ fontSize: 13, color: '#64748B', marginTop: 10 }}>
+                  No saved properties yet. Tap Save on any property in the Properties tab.
+                </Text>
+              ) : (
+                <View style={{ gap: 10, marginTop: 10 }}>
+                  {favourites.map((fav: any) => (
+                    <View
+                      key={fav.listingId}
+                      style={{
+                        backgroundColor: '#FAF8FC',
+                        padding: 12,
+                        borderRadius: 10,
+                        borderWidth: 1,
+                        borderColor: '#E9D5FF',
+                        gap: 6,
+                      }}
+                    >
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                        <Text style={{ fontSize: 14, fontWeight: '700', color: '#0F172A', flex: 1 }}>
+                          {fav.title}
+                        </Text>
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: fav.isAvailable ? '#15803D' : '#991B1B' }}>
+                          {fav.isAvailable ? 'Available' : 'Unavailable'}
+                        </Text>
+                      </View>
+                      <Text style={{ fontSize: 12, color: '#64748B' }}>
+                        {fav.locality}, {fav.district}
+                        {fav.isAvailable && fav.askingPriceTotal > 0 ? ` · ₹${Number(fav.askingPriceTotal).toLocaleString('en-IN')}` : ''}
+                      </Text>
+                      <View style={{ flexDirection: 'row', gap: 10 }}>
+                        {fav.isAvailable && onOpenFavouriteListing && (
+                          <TouchableOpacity onPress={() => onOpenFavouriteListing(fav.listingId)}>
+                            <Text style={{ fontSize: 12, fontWeight: '700', color: '#5A189A' }}>View Property</Text>
+                          </TouchableOpacity>
+                        )}
+                        {onRemoveFavourite && (
+                          <TouchableOpacity onPress={() => onRemoveFavourite(fav.listingId)}>
+                            <Text style={{ fontSize: 12, fontWeight: '700', color: '#B91C1C' }}>Remove</Text>
+                          </TouchableOpacity>
+                        )}
+                      </View>
+                    </View>
+                  ))}
+                </View>
+              )}
+            </View>
           </View>
         ) : (
           <>

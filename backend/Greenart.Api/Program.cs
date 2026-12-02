@@ -4,8 +4,13 @@ using System.Threading.RateLimiting;
 using Greenart.Api.Configuration;
 using Greenart.Api.Data;
 using Greenart.Api.Middleware;
+using Greenart.Api.Services.Admin;
 using Greenart.Api.Services.AI;
+using Greenart.Api.Services.Auth;
 using Greenart.Api.Services.Location;
+using Greenart.Api.Services.Marketplace;
+using Greenart.Api.Services.Properties;
+using Greenart.Api.Services.Sellers;
 using Greenart.Api.Services.Valuation;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.RateLimiting;
@@ -49,13 +54,20 @@ else
 
 // HTTP clients and domain services
 builder.Services.AddHttpClient<ILocationService, LocationService>();
+builder.Services.AddHttpClient<ILocalityService, LocalityService>();
 builder.Services.AddHttpClient<IAreaContextService, AreaContextService>();
-builder.Services.AddHttpClient<OpenAiValuationProvider>();
-builder.Services.AddHttpClient<ClaudeValuationProvider>();
+builder.Services.AddHttpClient<OpenAiValuationProvider>(c => c.Timeout = Timeout.InfiniteTimeSpan);
+builder.Services.AddHttpClient<ClaudeValuationProvider>(c => c.Timeout = Timeout.InfiniteTimeSpan);
 
 builder.Services.AddSingleton<IValuationPromptService, ValuationPromptService>();
 builder.Services.AddScoped<IAiProviderSelector, AiProviderSelector>();
 builder.Services.AddScoped<IValuationService, ValuationService>();
+builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
+builder.Services.AddScoped<IAuthService, AuthService>();
+builder.Services.AddScoped<ISellerService, SellerService>();
+builder.Services.AddScoped<IPropertyService, PropertyService>();
+builder.Services.AddScoped<IMarketplaceInteractionService, MarketplaceInteractionService>();
+builder.Services.AddScoped<IAdminOperationsService, AdminOperationsService>();
 
 // Authentication & Authorization (Production requires valid JWT; Development allows isolated local testing)
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -76,6 +88,8 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     });
 
 builder.Services.AddAuthorizationBuilder()
+    .AddPolicy("CustomerPolicy", policy => policy.RequireAuthenticatedUser())
+    .AddPolicy("AdministratorPolicy", policy => policy.RequireRole("Administrator"))
     .AddPolicy("ValuationAccessPolicy", policy =>
     {
         if (builder.Environment.IsDevelopment())
@@ -88,13 +102,19 @@ builder.Services.AddAuthorizationBuilder()
         }
     });
 
-// Rate limiting for valuation endpoint
+// Rate limiting for valuation and authentication endpoints
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     options.AddFixedWindowLimiter("EstimatesRateLimit", limiter =>
     {
         limiter.PermitLimit = 20;
+        limiter.Window = TimeSpan.FromMinutes(1);
+        limiter.QueueLimit = 0;
+    });
+    options.AddFixedWindowLimiter("AuthRateLimit", limiter =>
+    {
+        limiter.PermitLimit = 15;
         limiter.Window = TimeSpan.FromMinutes(1);
         limiter.QueueLimit = 0;
     });
@@ -172,6 +192,7 @@ app.MapControllers();
 
 try
 {
+
     app.Run();
 }
 catch (IOException ex) when (ex.Message.Contains("address already in use", StringComparison.OrdinalIgnoreCase))
@@ -180,4 +201,5 @@ catch (IOException ex) when (ex.Message.Contains("address already in use", Strin
     Environment.ExitCode = 1;
 }
 
-public partial class Program;
+public partial class Program { }
+

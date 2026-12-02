@@ -47,6 +47,13 @@ export const AREA_CATEGORY_LABELS: Record<AreaCategory, string> = {
   AgriculturalWet: 'Agricultural wet land', Industrial: 'Industrial land',
 };
 export interface AreaRate { perCent: number; perSqFt: number; perAcre: number }
+export interface ExtentValue {
+  label: string;
+  extentInCents: number;
+  lowTotalInr: number | null;
+  centralTotalInr: number | null;
+  highTotalInr: number | null;
+}
 export interface AreaCategoryResult {
   category: AreaCategory;
   status: 'Available' | 'Queued' | 'Running' | 'Unavailable';
@@ -63,6 +70,36 @@ export interface AreaCategoryResult {
   coverage?: { policy?: string; researchDate?: string; twoKeyVerified?: boolean } | null;
   reliability?: string | null;
   sources: { source: string; url: string; observationDateUtc: string | null; licenseUrl?: string | null }[] | null;
+  extentValues?: ExtentValue[] | null;
+}
+export interface DevelopmentAssessment {
+  status: string;
+  summary?: string | null;
+  confidence?: string | null;
+  growthIndicators?: string[];
+  sources?: { source: string; url: string; observationDateUtc?: string | null; licenseUrl?: string | null }[];
+}
+export interface NearbyComparison {
+  locality?: string | null;
+  landType?: string | null;
+  approximateDistance?: string | null;
+  propertyExtent?: string | null;
+  totalAskingPriceInr?: number | null;
+  originalPriceUnit?: string | null;
+  sourceUrl?: string | null;
+  listingDate?: string | null;
+}
+export interface MarketConsiderations {
+  askingPriceSummary?: string | null;
+  indicativeMarketValue?: string | null;
+  expectedSellingPrice?: string | null;
+  buyerNegotiation?: string | null;
+  sellerPricing?: string | null;
+}
+export interface AreaContextSummary {
+  status: string;
+  summaryText?: string | null;
+  highlights?: string[];
 }
 export interface AreaValuationResponse {
   selectedLocation: ConfirmedPin;
@@ -72,6 +109,14 @@ export interface AreaValuationResponse {
   state: string | null;
   categories: AreaCategoryResult[];
   isSynthetic?: boolean;
+  researchDate?: string | null;
+  currency?: string | null;
+  priceBasis?: string | null;
+  developmentAssessment?: DevelopmentAssessment | null;
+  nearbyComparisons?: NearbyComparison[] | null;
+  locationAdvantages?: string[] | null;
+  marketConsiderations?: MarketConsiderations | null;
+  areaContext?: AreaContextSummary | null;
   landLens?: {
     guidelinePerSqFt: number | null;
     guidelinePerCent: number | null;
@@ -109,7 +154,8 @@ function validateMarketPriceRange(range: MarketPriceRange | null): void {
 import { Platform, NativeModules } from 'react-native';
 import Constants from 'expo-constants';
 
-import type { MarketplaceListing } from '@greenart/shared-types';
+import type { MarketplaceListing, SellerStatusDto, SellerType } from '@greenart/shared-types';
+import { LandUsageType, ListingStatus, SellerType as SellerTypeEnum } from '@greenart/shared-types';
 
 type LegacyListingResponse = Omit<MarketplaceListing,
   'coordinates' | 'createdAt' | 'updatedAt' | 'images' | 'documentsAvailable'> & {
@@ -564,13 +610,89 @@ class MobileApiClient {
     }
   }
 
-  async getAreaValuation(pin: ConfirmedPin, token: string, signal?: AbortSignal): Promise<AreaValuationResponse> {
-    const response = await this.fetchWithTimeout('/estimates/area-market', {
-      method: 'POST', signal,
+  async getMySellerStatus(token: string): Promise<SellerStatusDto> {
+    const response = await this.fetchWithTimeout('/sellers/me', {
+      headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+    }, 10000);
+    const body = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new ApiUnavailableError(body?.error || 'Unable to load seller verification status.');
+    }
+    return body as SellerStatusDto;
+  }
+
+  async applyAsSeller(
+    token: string,
+    payload: {
+      applicantName: string;
+      sellerType: SellerType;
+      contactInformation: string;
+      operatingDistrict: string;
+      operatingLocality?: string;
+      businessDetails?: string;
+      authorisationInformation?: string;
+      declaresAccuracy: boolean;
+      version?: number;
+    }
+  ): Promise<SellerStatusDto> {
+    const response = await this.fetchWithTimeout('/sellers/apply', {
+      method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ latitude: pin.latitude, longitude: pin.longitude, location: pin.location }),
-    }, 125000);
-    return this.readAreaValuation(response, pin, false);
+      body: JSON.stringify(payload),
+    }, 12000);
+    const body = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new ApiUnavailableError(body?.error || 'Unable to submit seller application.');
+    }
+    return body as SellerStatusDto;
+  }
+
+  async correctSellerApplication(
+    token: string,
+    payload: {
+      applicantName: string;
+      sellerType: SellerType;
+      contactInformation: string;
+      operatingDistrict: string;
+      operatingLocality?: string;
+      businessDetails?: string;
+      authorisationInformation?: string;
+      declaresAccuracy: boolean;
+      version: number;
+    }
+  ): Promise<SellerStatusDto> {
+    const response = await this.fetchWithTimeout('/sellers/me/application', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    }, 12000);
+    const body = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new ApiUnavailableError(body?.error || 'Unable to resubmit seller application.');
+    }
+    return body as SellerStatusDto;
+  }
+
+  async getAreaValuation(pin: ConfirmedPin, token: string, signal?: AbortSignal): Promise<AreaValuationResponse> {
+    try {
+      const response = await this.fetchWithTimeout('/estimates/area-market', {
+        method: 'POST', signal,
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ latitude: pin.latitude, longitude: pin.longitude, location: pin.location }),
+      }, 185000);
+      return this.readAreaValuation(response, pin, false);
+    } catch (err: any) {
+      if (signal?.aborted || err instanceof ApiUnavailableError) {
+        throw err;
+      }
+      if (err?.name === 'AbortError') {
+        throw new ApiUnavailableError('The valuation request timed out. Please try again.');
+      }
+      if (err?.message?.includes('Cannot reach API') || err?.message?.includes('Network request failed') || err?.message?.includes('Failed to fetch')) {
+        throw new ApiUnavailableError('Unable to connect. Please check your internet connection.');
+      }
+      throw new ApiUnavailableError('Live market valuation is temporarily unavailable. Please try again later.');
+    }
   }
 
   async getDevelopmentAreaValuation(pin: ConfirmedPin, signal?: AbortSignal): Promise<AreaValuationResponse> {
@@ -586,9 +708,20 @@ class MobileApiClient {
 
   private async readAreaValuation(response: Response, pin: ConfirmedPin, synthetic: boolean): Promise<AreaValuationResponse> {
     if (!response.ok) {
+      if (response.status === 401) {
+        throw new ApiUnavailableError('Sign in again to check market prices.');
+      }
+      if (response.status === 409) {
+        throw new ApiUnavailableError('A valuation request for this location is already in progress. Please wait.');
+      }
+      if (response.status === 504) {
+        throw new ApiUnavailableError('The valuation request timed out. Please try again.');
+      }
+      if ([402, 429, 502, 503].includes(response.status) || response.status >= 500) {
+        throw new ApiUnavailableError('Live market valuation is temporarily unavailable. Please try again later.');
+      }
       const body = await response.json().catch(() => null);
-      throw new ApiUnavailableError(response.status === 401 ? 'Sign in again to check market prices.' :
-        body?.error || 'Area valuation is temporarily unavailable.');
+      throw new ApiUnavailableError(body?.error || 'Live market valuation is temporarily unavailable. Please try again later.');
     }
     const result = await response.json() as AreaValuationResponse;
     const validRate = (rate: AreaRate | null) => rate != null &&
@@ -598,15 +731,16 @@ class MobileApiClient {
         (['perCent', 'perSqFt', 'perAcre'] as const).every(unit => row.low![unit] <= row.central![unit] && row.central![unit] <= row.high![unit]) &&
         ['Low', 'Moderate', 'High'].includes(row.reliability ?? ''));
     if ((result?.isSynthetic === true) !== synthetic ||
-      result?.selectedLocation?.latitude !== pin.latitude || result?.selectedLocation?.longitude !== pin.longitude ||
+      !Number.isFinite(result?.selectedLocation?.latitude) || !Number.isFinite(result?.selectedLocation?.longitude) ||
+      Math.abs(result.selectedLocation.latitude - pin.latitude) > 1e-5 || Math.abs(result.selectedLocation.longitude - pin.longitude) > 1e-5 ||
       !Array.isArray(result.categories) || result.categories.length !== AREA_CATEGORIES.length ||
       !AREA_CATEGORIES.every(category => result.categories.some(row => row?.category === category)) ||
       result.categories.some(row => (row.origin === 'Fixture') !== synthetic || (row.status === 'Available'
         ? !validRate(row.central) || (row.low != null && !validRate(row.low)) || (row.high != null && !validRate(row.high)) || !validAreaRange(row) ||
         row.sourceCategory !== 'AdvertisedAskingPrice' || !Number.isFinite(Date.parse(row.lastUpdatedUtc ?? '')) ||
-        (row.origin === 'Live' || row.origin === 'Fixture' ? row.expiresUtc !== null :
+        (row.origin === 'Live' || row.origin === 'Fixture' ? row.expiresUtc != null :
           !Number.isFinite(Date.parse(row.expiresUtc ?? '')) || Date.parse(row.expiresUtc!) <= Date.now())
-        : !['Queued', 'Running', 'Unavailable'].includes(row.status) || row.central !== null || row.low != null || row.high != null)))
+        : !['Queued', 'Running', 'Unavailable'].includes(row.status) || row.central != null || row.low != null || row.high != null)))
       throw new ApiUnavailableError('The area valuation response could not be verified.');
     return result;
   }
@@ -1142,6 +1276,368 @@ class MobileApiClient {
       } catch { }
       throw new Error(errMsg);
     }
+  }
+
+  public async browsePublicProperties(params?: {
+    q?: string;
+    district?: string;
+    landUsage?: string;
+    minPrice?: number;
+    maxPrice?: number;
+    sort?: string;
+    page?: number;
+    pageSize?: number;
+  }): Promise<MarketplaceListing[]> {
+    const query = new URLSearchParams();
+    if (params?.q?.trim()) query.set('q', params.q.trim());
+    if (params?.district && params.district !== 'All') query.set('district', params.district);
+    if (params?.landUsage) query.set('landUsage', params.landUsage);
+    if (params?.minPrice && params.minPrice > 0) query.set('minPrice', String(params.minPrice));
+    if (params?.maxPrice && params.maxPrice > 0) query.set('maxPrice', String(params.maxPrice));
+    if (params?.sort) query.set('sort', params.sort);
+    query.set('page', String(params?.page ?? 1));
+    query.set('pageSize', String(params?.pageSize ?? 25));
+
+    const response = await this.fetchWithTimeout(`/properties?${query.toString()}`, {
+      headers: { Accept: 'application/json' },
+    }, 10000);
+    if (!response.ok) return [];
+    const page = await response.json();
+    const items: any[] = Array.isArray(page?.items) ? page.items : [];
+    const baseRoot = this.getBaseUrl().replace(/\/api\/v1$/, '');
+    return items.map((item) => ({
+      id: item.id,
+      title: item.title,
+      description: item.description || '',
+      sellerId: '',
+      sellerName: item.sellerDisplayName || 'Verified Seller',
+      sellerType: item.sellerType || SellerTypeEnum.IndividualOwner,
+      isSellerVerified: item.isSellerVerified === true,
+      state: item.state || 'Tamil Nadu',
+      district: item.district || '',
+      taluk: item.taluk || undefined,
+      locality: item.locality || '',
+      coordinates: {
+        latitude: Number(item.approximateLatitude ?? 0),
+        longitude: Number(item.approximateLongitude ?? 0),
+      },
+      landUsage: (item.landUsage as LandUsageType) || LandUsageType.Residential,
+      extentCent: Number(item.extentCent ?? 0),
+      extentSqFt: Number(item.extentSqFt ?? 0),
+      roadWidthFeet: item.roadWidthFeet ?? undefined,
+      askingPriceTotal: Number(item.askingPriceTotal ?? 0),
+      askingRatePerCent: Number(item.askingRatePerCent ?? 0),
+      askingRatePerSqFt: Number(item.askingRatePerSqFt ?? 0),
+      status: ListingStatus.Active,
+      images: Array.isArray(item.photos)
+        ? item.photos.map((p: any) => (String(p.url).startsWith('http') ? p.url : `${baseRoot}${p.url}`))
+        : [],
+      documentsAvailable: [],
+      createdAt: item.publishedAtUtc || new Date().toISOString(),
+      updatedAt: item.publishedAtUtc || new Date().toISOString(),
+    }));
+  }
+
+  public async getSellerProperties(accessToken: string): Promise<(MarketplaceListing & { version?: number; saleStatus?: string })[]> {
+    if (!accessToken || !accessToken.includes('.')) return [];
+    const response = await this.fetchWithTimeout('/sellers/me/properties?pageSize=50', {
+      headers: { Accept: 'application/json', Authorization: `Bearer ${accessToken}` },
+    }, 10000);
+    if (!response.ok) return [];
+    const page = await response.json();
+    const items: any[] = Array.isArray(page?.items) ? page.items : [];
+    const baseRoot = this.getBaseUrl().replace(/\/api\/v1$/, '');
+    return items.map((item) => ({
+      id: item.id,
+      title: item.title,
+      description: item.description || '',
+      sellerId: '',
+      sellerName: 'You',
+      isSellerVerified: true,
+      state: item.state || 'Tamil Nadu',
+      district: item.district || '',
+      taluk: item.taluk || undefined,
+      locality: item.locality || '',
+      streetAddress: item.streetAddress || undefined,
+      surveyNumber: item.surveyNumber || undefined,
+      coordinates: { latitude: Number(item.latitude ?? 0), longitude: Number(item.longitude ?? 0) },
+      landUsage: (item.landUsage as LandUsageType) || LandUsageType.Residential,
+      extentCent: Number(item.extentCent ?? 0),
+      extentSqFt: Number(item.extentSqFt ?? 0),
+      roadWidthFeet: item.roadWidthFeet ?? undefined,
+      askingPriceTotal: Number(item.askingPriceTotal ?? 0),
+      askingRatePerCent: Number(item.askingRatePerCent ?? 0),
+      askingRatePerSqFt: Number(item.askingRatePerSqFt ?? 0),
+      status: (item.status as ListingStatus) || ListingStatus.Draft,
+      rejectionReason: item.rejectionReason || undefined,
+      moderationNotes: item.moderationNotes || undefined,
+      version: Number(item.version ?? 1),
+      saleStatus: item.saleStatus,
+      images: Array.isArray(item.media)
+        ? item.media.filter((m: any) => m.kind === 'Photo' || m.kind === 0).map((m: any) => `${baseRoot}${m.url}`)
+        : [],
+      documentsAvailable: [],
+      createdAt: item.createdAtUtc || new Date().toISOString(),
+      updatedAt: item.updatedAtUtc || new Date().toISOString(),
+    }));
+  }
+
+  public async createPropertyDraft(
+    payload: {
+      title: string;
+      description?: string;
+      landUsage: string;
+      area: number;
+      areaUnit?: string;
+      askingPriceTotal: number;
+      negotiable?: boolean;
+      latitude: number;
+      longitude: number;
+      locality: string;
+      taluk?: string;
+      district: string;
+      state?: string;
+      streetAddress?: string;
+      surveyNumber?: string;
+      roadWidthFeet?: number;
+      waterAvailable?: boolean;
+    },
+    accessToken: string
+  ): Promise<any> {
+    const response = await this.fetchWithTimeout('/properties', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify(payload),
+    }, 12000);
+    const body = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new ApiUnavailableError(body?.error || 'Unable to create property draft.');
+    }
+    return body;
+  }
+
+  public async submitPropertyForReview(id: string, accessToken: string): Promise<any> {
+    const response = await this.fetchWithTimeout(`/properties/${encodeURIComponent(id)}/submit`, {
+      method: 'POST',
+      headers: { Accept: 'application/json', Authorization: `Bearer ${accessToken}` },
+    }, 12000);
+    const body = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new ApiUnavailableError(body?.error || 'Unable to submit property for review.');
+    }
+    return body;
+  }
+
+  public async updatePropertySaleStatus(
+    id: string,
+    saleStatus: 'Available' | 'Sold' | 'Unpublished' | 'Archived',
+    version: number,
+    accessToken: string
+  ): Promise<any> {
+    const response = await this.fetchWithTimeout(`/sellers/me/properties/${encodeURIComponent(id)}/sale-status`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({ saleStatus, version }),
+    }, 12000);
+    const body = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new ApiUnavailableError(body?.error || 'Unable to update property sale status.');
+    }
+    return body;
+  }
+
+  public async uploadPropertyMedia(
+    listingId: string,
+    file: { uri: string; name: string; mimeType: string; size?: number; webFile?: any },
+    kind: 'Photo' | 'VerificationDocument',
+    isCover: boolean,
+    accessToken: string,
+    signal?: AbortSignal
+  ): Promise<{ id: string; kind: string; contentType: string; isCover: boolean; sortOrder: number; url: string }> {
+    const maxBytes = 10 * 1024 * 1024;
+    if (file.size != null && file.size > maxBytes) {
+      throw new ApiUnavailableError(`${file.name} exceeds the 10 MB file size limit.`);
+    }
+
+    const formData = new FormData();
+    if (Platform.OS === 'web') {
+      if (file.webFile) {
+        formData.append('file', file.webFile, file.name);
+      } else {
+        const blobRes = await fetch(file.uri);
+        const blob = await blobRes.blob();
+        if (blob.size > maxBytes) {
+          throw new ApiUnavailableError(`${file.name} exceeds the 10 MB file size limit.`);
+        }
+        formData.append('file', blob, file.name);
+      }
+    } else {
+      formData.append('file', {
+        uri: file.uri,
+        name: file.name,
+        type: file.mimeType || (kind === 'Photo' ? 'image/jpeg' : 'application/pdf'),
+      } as any);
+    }
+
+    formData.append('kind', kind);
+    formData.append('isCover', isCover ? 'true' : 'false');
+
+    const response = await this.fetchWithTimeout(`/properties/${encodeURIComponent(listingId)}/media`, {
+      method: 'POST',
+      signal,
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: formData,
+    }, 30000);
+
+    const body = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new ApiUnavailableError(body?.error || `Failed to upload ${file.name}.`);
+    }
+    return body;
+  }
+
+  public async deletePropertyMedia(listingId: string, mediaId: string, accessToken: string): Promise<void> {
+    const response = await this.fetchWithTimeout(
+      `/properties/${encodeURIComponent(listingId)}/media/${encodeURIComponent(mediaId)}`,
+      {
+        method: 'DELETE',
+        headers: { Accept: 'application/json', Authorization: `Bearer ${accessToken}` },
+      },
+      10000
+    );
+    if (!response.ok) {
+      const body = await response.json().catch(() => null);
+      throw new ApiUnavailableError(body?.error || 'Unable to delete media.');
+    }
+  }
+
+  public async reorderPropertyMedia(
+    listingId: string,
+    coverMediaId: string | undefined,
+    orderedPhotoIds: string[] | undefined,
+    accessToken: string
+  ): Promise<any[]> {
+    const response = await this.fetchWithTimeout(`/properties/${encodeURIComponent(listingId)}/media`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({ coverMediaId, orderedPhotoIds }),
+    }, 10000);
+    const body = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new ApiUnavailableError(body?.error || 'Unable to update cover photo.');
+    }
+    return Array.isArray(body) ? body : [];
+  }
+
+  public async addFavourite(listingId: string, accessToken: string): Promise<void> {
+    const response = await this.fetchWithTimeout(`/properties/${encodeURIComponent(listingId)}/favourite`, {
+      method: 'POST',
+      headers: { Accept: 'application/json', Authorization: `Bearer ${accessToken}` },
+    }, 8000);
+    const body = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new ApiUnavailableError(body?.error || 'Unable to save property to favourites.');
+    }
+  }
+
+  public async removeFavourite(listingId: string, accessToken: string): Promise<void> {
+    const response = await this.fetchWithTimeout(`/properties/${encodeURIComponent(listingId)}/favourite`, {
+      method: 'DELETE',
+      headers: { Accept: 'application/json', Authorization: `Bearer ${accessToken}` },
+    }, 8000);
+    const body = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new ApiUnavailableError(body?.error || 'Unable to remove property from favourites.');
+    }
+  }
+
+  public async getMyFavourites(accessToken: string): Promise<any[]> {
+    if (!accessToken || !accessToken.includes('.')) return [];
+    const response = await this.fetchWithTimeout('/users/me/favourites', {
+      headers: { Accept: 'application/json', Authorization: `Bearer ${accessToken}` },
+    }, 10000);
+    if (!response.ok) return [];
+    const items = await response.json().catch(() => []);
+    return Array.isArray(items) ? items : [];
+  }
+
+  public async submitPropertyEnquiry(
+    listingId: string,
+    message: string,
+    offeredPriceTotal: number | undefined,
+    accessToken: string,
+    shareContact = true
+  ): Promise<any> {
+    const response = await this.fetchWithTimeout(`/properties/${encodeURIComponent(listingId)}/enquiries`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({ message, offeredPriceTotal, shareContact }),
+    }, 12000);
+    const body = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new ApiUnavailableError(body?.error || 'Unable to submit enquiry.');
+    }
+    return body;
+  }
+
+  public async getBuyerEnquiries(accessToken: string): Promise<any[]> {
+    if (!accessToken || !accessToken.includes('.')) return [];
+    const response = await this.fetchWithTimeout('/users/me/enquiries', {
+      headers: { Accept: 'application/json', Authorization: `Bearer ${accessToken}` },
+    }, 10000);
+    if (!response.ok) return [];
+    const items = await response.json().catch(() => []);
+    return Array.isArray(items) ? items : [];
+  }
+
+  public async getSellerEnquiries(accessToken: string): Promise<any[]> {
+    if (!accessToken || !accessToken.includes('.')) return [];
+    const response = await this.fetchWithTimeout('/sellers/me/enquiries', {
+      headers: { Accept: 'application/json', Authorization: `Bearer ${accessToken}` },
+    }, 10000);
+    if (!response.ok) return [];
+    const items = await response.json().catch(() => []);
+    return Array.isArray(items) ? items : [];
+  }
+
+  public async updateSellerEnquiryStatus(
+    enquiryId: string,
+    status: 'Contacted' | 'Closed' | 'Spam',
+    accessToken: string
+  ): Promise<any> {
+    const response = await this.fetchWithTimeout(`/sellers/me/enquiries/${encodeURIComponent(enquiryId)}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({ status }),
+    }, 10000);
+    const body = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new ApiUnavailableError(body?.error || 'Unable to update enquiry status.');
+    }
+    return body;
   }
 
   public async getMarketplaceListings(

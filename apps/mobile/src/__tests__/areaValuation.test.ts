@@ -93,3 +93,92 @@ test('the development preview uses the local fixture host and the normal client 
     global.fetch = original;
   }
 });
+
+test('area valuation maps billing, provider, timeout, and network errors to customer-safe messages', async () => {
+  const original = global.fetch;
+  try {
+    global.fetch = async () => Response.json(
+      { error: 'OpenAI billing or credit balance is exhausted. x-request-id=req_123', code: 'BillingExhausted' },
+      { status: 402 }
+    );
+    await assert.rejects(
+      mobileApi.getAreaValuation(palani, 'test-token'),
+      (err: any) => err?.message === 'Live market valuation is temporarily unavailable. Please try again later.' &&
+        !String(err?.message).includes('req_123') &&
+        !String(err?.message).includes('OpenAI')
+    );
+
+    global.fetch = async () => Response.json(
+      { error: 'OpenAI upstream server error (HTTP 520)', code: 'UpstreamServerError' },
+      { status: 502 }
+    );
+    await assert.rejects(
+      mobileApi.getAreaValuation(palani, 'test-token'),
+      /Live market valuation is temporarily unavailable/
+    );
+
+    global.fetch = async () => Response.json({ error: 'Timeout' }, { status: 504 });
+    await assert.rejects(
+      mobileApi.getAreaValuation(palani, 'test-token'),
+      /timed out/
+    );
+
+    global.fetch = async () => { throw new Error('Network request failed'); };
+    await assert.rejects(
+      mobileApi.getAreaValuation(palani, 'test-token'),
+      /Unable to connect/
+    );
+  } finally {
+    global.fetch = original;
+  }
+});
+
+test('area valuation preserves all 5 categories, extentValues, developmentAssessment, and sources', async () => {
+  const original = global.fetch;
+  try {
+    const fullCategories = AREA_CATEGORIES.map((category, idx) => ({
+      category,
+      status: idx < 4 ? 'Available' : 'Unavailable',
+      low: idx < 4 ? { perCent: 200000, perSqFt: 459.14, perAcre: 20000000 } : null,
+      central: idx < 4 ? { perCent: 250000, perSqFt: 573.92, perAcre: 25000000 } : null,
+      high: idx < 4 ? { perCent: 300000, perSqFt: 688.71, perAcre: 30000000 } : null,
+      sourceCategory: idx < 4 ? 'AdvertisedAskingPrice' : null,
+      provider: 'OpenAI',
+      origin: 'Live',
+      lastUpdatedUtc: new Date().toISOString(),
+      expiresUtc: null,
+      coverage: { policy: 'AreaLevelAskingRates', researchDate: '2026-12-01' },
+      reliability: idx < 4 ? 'Moderate' : null,
+      limitation: idx < 4 ? 'Based on active asking listings.' : 'No industrial listings found.',
+      sources: idx < 4 ? [{ source: '99acres', url: 'https://www.99acres.com/erode', observationDateUtc: '2026-12-01' }] : [],
+      extentValues: idx < 4 ? [{ label: '1 cent', extentInCents: 1, lowTotalInr: 200000, centralTotalInr: 250000, highTotalInr: 300000 }] : null,
+    }));
+
+    global.fetch = async () => Response.json({
+      selectedLocation: palani,
+      locality: 'Erode',
+      district: 'Erode',
+      state: 'Tamil Nadu',
+      researchDate: '2026-12-01',
+      priceBasis: 'AdvertisedAskingPrices',
+      categories: fullCategories,
+      developmentAssessment: {
+        status: 'Moderately Developing',
+        summary: 'Steady residential and commercial expansion.',
+        confidence: 'Moderate',
+        growthIndicators: ['Ring road connectivity'],
+        sources: [],
+      },
+      locationAdvantages: ['NH-544 access'],
+    });
+
+    const result = await mobileApi.getAreaValuation(palani, 'test-token');
+    assert.equal(result.categories.length, 5);
+    assert.equal(result.categories[0].extentValues?.[0]?.centralTotalInr, 250000);
+    assert.equal(result.categories[4].status, 'Unavailable');
+    assert.equal(result.developmentAssessment?.status, 'Moderately Developing');
+    assert.deepEqual(result.locationAdvantages, ['NH-544 access']);
+  } finally {
+    global.fetch = original;
+  }
+});

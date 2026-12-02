@@ -616,13 +616,180 @@ class ApiClient {
   // 14. Registered User Accounts
   async getUsers(search?: string): Promise<AdminUserRecord[]> {
     const adminKey = this.getAdminKey();
-    const query = search ? `?search=${encodeURIComponent(search)}` : '';
-    return this.request<AdminUserRecord[]>(`/admin/users${query}`, {
+    const params = new URLSearchParams({ pageSize: '100' });
+    if (search && search.trim()) params.set('q', search.trim());
+    const page = await this.request<{ items: AdminUserRecord[] }>(`/admin/users?${params.toString()}`, {
+      headers: adminKey ? { 'X-Admin-Key': adminKey } : {},
+    });
+    return Array.isArray(page?.items) ? page.items : [];
+  }
+
+  async updateUserStatus(
+    userId: string,
+    accountStatus: 'Active' | 'Suspended' | 'Deactivated',
+    reason: string
+  ): Promise<AdminUserRecord> {
+    const adminKey = this.getAdminKey();
+    return this.request<AdminUserRecord>(`/admin/users/${userId}/status`, {
+      method: 'PATCH',
+      headers: adminKey ? { 'X-Admin-Key': adminKey } : {},
+      body: JSON.stringify({ accountStatus, reason }),
+    });
+  }
+
+  async getDashboardSummary(): Promise<AdminDashboardSummary> {
+    const adminKey = this.getAdminKey();
+    return this.request<AdminDashboardSummary>('/admin/dashboard', {
       headers: adminKey ? { 'X-Admin-Key': adminKey } : {},
     });
   }
 
-  // 15. Marketplace Moderation
+  async getAuditLog(entityType?: string, page = 1, pageSize = 30): Promise<{ items: AdminAuditEntry[]; hasMore: boolean }> {
+    const adminKey = this.getAdminKey();
+    const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+    if (entityType) params.set('entityType', entityType);
+    return this.request<{ items: AdminAuditEntry[]; hasMore: boolean }>(`/admin/audit?${params.toString()}`, {
+      headers: adminKey ? { 'X-Admin-Key': adminKey } : {},
+    });
+  }
+
+  async reinstateSeller(userId: string, reason: string): Promise<unknown> {
+    const adminKey = this.getAdminKey();
+    return this.request(`/admin/sellers/${userId}/reinstate`, {
+      method: 'PATCH',
+      headers: adminKey ? { 'X-Admin-Key': adminKey } : {},
+      body: JSON.stringify({ reason }),
+    });
+  }
+
+  async fetchAuthorizedMediaObjectUrl(mediaUrl: string): Promise<string> {
+    const baseRoot = API_BASE_URL.replace(/\/api\/v1$/, '');
+    const fullUrl = mediaUrl.startsWith('http') ? mediaUrl : `${baseRoot}${mediaUrl}`;
+    const adminKey = this.getAdminKey();
+    const headers: Record<string, string> = {};
+    if (adminKey) headers['X-Admin-Key'] = adminKey;
+    const token = typeof window !== 'undefined' ? window.localStorage.getItem('greenart_admin_jwt') : null;
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+
+    const res = await fetch(fullUrl, { headers, cache: 'no-store' });
+    if (!res.ok) {
+      throw new Error(`Unable to load protected media (HTTP ${res.status}).`);
+    }
+    const blob = await res.blob();
+    return URL.createObjectURL(blob);
+  }
+
+  // 15. Marketplace Moderation (Phase 2 Property Endpoints)
+  async getAdminProperties(status?: string): Promise<(MarketplaceListing & { version?: number })[]> {
+    const adminKey = this.getAdminKey();
+    const params = new URLSearchParams({ pageSize: '50' });
+    if (status) params.set('status', status);
+    const page = await this.request<{ items: any[] }>(`/admin/properties?${params.toString()}`, {
+      headers: adminKey ? { 'X-Admin-Key': adminKey } : {},
+    });
+    const baseRoot = API_BASE_URL.replace(/\/api\/v1$/, '');
+    return (page.items || []).map((row) => {
+      const l = row.listing || {};
+      return {
+        id: l.id,
+        title: l.title || 'Untitled Plot',
+        description: l.description || '',
+        sellerId: row.sellerId || '',
+        sellerName: row.sellerName || 'Seller',
+        sellerPhone: row.sellerPhone || undefined,
+        sellerEmail: row.sellerEmail || undefined,
+        sellerType: row.sellerType,
+        isSellerVerified: row.isSellerVerified === true,
+        state: l.state || 'Tamil Nadu',
+        district: l.district || '',
+        taluk: l.taluk || undefined,
+        locality: l.locality || '',
+        streetAddress: l.streetAddress || undefined,
+        surveyNumber: l.surveyNumber || undefined,
+        coordinates: { latitude: Number(l.latitude ?? 0), longitude: Number(l.longitude ?? 0) },
+        landUsage: l.landUsage,
+        extentCent: Number(l.extentCent ?? 0),
+        extentSqFt: Number(l.extentSqFt ?? 0),
+        roadWidthFeet: l.roadWidthFeet ?? undefined,
+        askingPriceTotal: Number(l.askingPriceTotal ?? 0),
+        askingRatePerCent: Number(l.askingRatePerCent ?? 0),
+        askingRatePerSqFt: Number(l.askingRatePerSqFt ?? 0),
+        status: l.status,
+        rejectionReason: l.rejectionReason || undefined,
+        moderationNotes: l.moderationNotes || undefined,
+        version: Number(l.version ?? 1),
+        images: Array.isArray(l.media)
+          ? l.media.filter((m: any) => m.kind === 'Photo' || m.kind === 0).map((m: any) => `${baseRoot}${m.url}`)
+          : [],
+        documentsAvailable: Array.isArray(l.media)
+          ? l.media
+            .filter((m: any) => m.kind === 'VerificationDocument' || m.kind === 1)
+            .map((m: any, idx: number) => ({
+              type: 'PropertyDocument' as any,
+              verified: false,
+              documentName: `Verification Document #${idx + 1} (${m.contentType || 'file'})`,
+              surveyNumber: `${baseRoot}${m.url}`,
+            }))
+          : [],
+        createdAt: l.createdAtUtc || new Date().toISOString(),
+        updatedAt: l.updatedAtUtc || new Date().toISOString(),
+      } as MarketplaceListing & { version?: number };
+    });
+  }
+
+  async moderateProperty(
+    id: string,
+    decision: 'Active' | 'Rejected' | 'NeedsChanges' | 'Suspended',
+    version: number,
+    reason?: string,
+    notes?: string
+  ): Promise<MarketplaceListing & { version?: number }> {
+    const adminKey = this.getAdminKey();
+    const row = await this.request<any>(`/admin/properties/${id}/moderation`, {
+      method: 'PATCH',
+      headers: adminKey ? { 'X-Admin-Key': adminKey } : {},
+      body: JSON.stringify({ decision, version, reason, notes }),
+    });
+    const l = row.listing || {};
+    const baseRoot = API_BASE_URL.replace(/\/api\/v1$/, '');
+    return {
+      id: l.id,
+      title: l.title || 'Untitled Plot',
+      description: l.description || '',
+      sellerId: row.sellerId || '',
+      sellerName: row.sellerName || 'Seller',
+      sellerPhone: row.sellerPhone || undefined,
+      sellerEmail: row.sellerEmail || undefined,
+      sellerType: row.sellerType,
+      isSellerVerified: row.isSellerVerified === true,
+      state: l.state || 'Tamil Nadu',
+      district: l.district || '',
+      taluk: l.taluk || undefined,
+      locality: l.locality || '',
+      streetAddress: l.streetAddress || undefined,
+      surveyNumber: l.surveyNumber || undefined,
+      coordinates: { latitude: Number(l.latitude ?? 0), longitude: Number(l.longitude ?? 0) },
+      landUsage: l.landUsage,
+      extentCent: Number(l.extentCent ?? 0),
+      extentSqFt: Number(l.extentSqFt ?? 0),
+      roadWidthFeet: l.roadWidthFeet ?? undefined,
+      askingPriceTotal: Number(l.askingPriceTotal ?? 0),
+      askingRatePerCent: Number(l.askingRatePerCent ?? 0),
+      askingRatePerSqFt: Number(l.askingRatePerSqFt ?? 0),
+      status: l.status,
+      rejectionReason: l.rejectionReason || undefined,
+      moderationNotes: l.moderationNotes || undefined,
+      version: Number(l.version ?? 1),
+      images: Array.isArray(l.media)
+        ? l.media.filter((m: any) => m.kind === 'Photo' || m.kind === 0).map((m: any) => `${baseRoot}${m.url}`)
+        : [],
+      documentsAvailable: [],
+      createdAt: l.createdAtUtc || new Date().toISOString(),
+      updatedAt: l.updatedAtUtc || new Date().toISOString(),
+    };
+  }
+
+  // Legacy Marketplace Moderation
   async getPendingMarketplaceListings(): Promise<MarketplaceListing[]> {
     const adminKey = this.getAdminKey();
     return this.request<MarketplaceListing[]>('/admin/marketplace/listings/pending', {
@@ -666,6 +833,76 @@ class ApiClient {
         body: JSON.stringify(request),
       }
     );
+  }
+
+  // 17. Seller Verification & Onboarding
+  async getSellerApplications(status?: string, page = 1, pageSize = 25): Promise<SellerApplicationQueueResponse> {
+    const adminKey = this.getAdminKey();
+    const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+    if (status) params.set('status', status);
+    return this.request<SellerApplicationQueueResponse>(`/admin/sellers/applications?${params.toString()}`, {
+      headers: adminKey ? { 'X-Admin-Key': adminKey } : {},
+    });
+  }
+
+  async getSellerApplicationDetail(id: string): Promise<SellerApplicationDetailResponse> {
+    const adminKey = this.getAdminKey();
+    return this.request<SellerApplicationDetailResponse>(`/admin/sellers/applications/${id}`, {
+      headers: adminKey ? { 'X-Admin-Key': adminKey } : {},
+    });
+  }
+
+  async reviewSellerApplication(
+    id: string,
+    payload: { decision: 'Approved' | 'Rejected' | 'NeedsInformation'; applicantFeedback?: string; reviewNotes?: string; version: number }
+  ): Promise<unknown> {
+    const adminKey = this.getAdminKey();
+    return this.request(`/admin/sellers/applications/${id}`, {
+      method: 'PATCH',
+      headers: adminKey ? { 'X-Admin-Key': adminKey } : {},
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async suspendSeller(userId: string, reason: string): Promise<unknown> {
+    const adminKey = this.getAdminKey();
+    return this.request(`/admin/sellers/${userId}/suspend`, {
+      method: 'PATCH',
+      headers: adminKey ? { 'X-Admin-Key': adminKey } : {},
+      body: JSON.stringify({ reason }),
+    });
+  }
+
+  // 18. Enquiry Management
+  async getAdminEnquiries(params?: {
+    status?: string;
+    listingId?: string;
+    sellerId?: string;
+    page?: number;
+    pageSize?: number;
+  }): Promise<AdminEnquiryQueueResponse> {
+    const adminKey = this.getAdminKey();
+    const qs = new URLSearchParams();
+    if (params?.status) qs.set('status', params.status);
+    if (params?.listingId) qs.set('listingId', params.listingId);
+    if (params?.sellerId) qs.set('sellerId', params.sellerId);
+    qs.set('page', String(params?.page ?? 1));
+    qs.set('pageSize', String(params?.pageSize ?? 25));
+    return this.request<AdminEnquiryQueueResponse>(`/admin/properties/enquiries?${qs.toString()}`, {
+      headers: adminKey ? { 'X-Admin-Key': adminKey } : {},
+    });
+  }
+
+  async updateAdminEnquiryStatus(
+    id: string,
+    status: 'Submitted' | 'Contacted' | 'Closed' | 'Spam'
+  ): Promise<AdminEnquiryDto> {
+    const adminKey = this.getAdminKey();
+    return this.request<AdminEnquiryDto>(`/admin/properties/enquiries/${id}`, {
+      method: 'PATCH',
+      headers: adminKey ? { 'X-Admin-Key': adminKey } : {},
+      body: JSON.stringify({ status }),
+    });
   }
 }
 
@@ -712,6 +949,120 @@ export interface AdminUserRecord {
   lastLoginAtUtc?: string;
   hasPassword: boolean;
   hasGoogleAuth: boolean;
+  propertyCount?: number;
+  enquiryCount?: number;
+}
+
+export interface AdminDashboardSummary {
+  totalCustomers: number;
+  activeCustomers: number;
+  verifiedSellers: number;
+  pendingSellerApplications: number;
+  suspendedSellers: number;
+  totalProperties: number;
+  publishedProperties: number;
+  pendingPropertyApprovals: number;
+  rejectedProperties: number;
+  soldProperties: number;
+  totalEnquiries: number;
+  openEnquiries: number;
+  categoryDistribution: { label: string; count: number }[];
+  districtDistribution: { label: string; count: number }[];
+  statusDistribution: { label: string; count: number }[];
+  recentCustomers: { id: string; fullName: string; email: string; accountStatus: string; isSellerVerified: boolean; createdAtUtc: string }[];
+  recentSellerApplications: SellerApplicationQueueItem[];
+  recentProperties: { id: string; title: string; locality: string; district: string; status: string; askingPriceTotal: number; createdAtUtc: string }[];
+  recentEnquiries: { id: string; listingTitle: string; buyerName: string; status: string; submittedAtUtc: string }[];
+}
+
+export interface AdminAuditEntry {
+  id: string;
+  timestampUtc: string;
+  actorUserId?: string | null;
+  action: string;
+  entityType: string;
+  entityId: string;
+  previousStatus?: string | null;
+  newStatus?: string | null;
+  detail?: string | null;
+}
+
+export type SellerApplicationStatus = 'NotApplied' | 'PendingReview' | 'NeedsInformation' | 'Approved' | 'Rejected' | 'Suspended';
+
+export interface SellerApplicationQueueItem {
+  id: string;
+  userId: string;
+  applicantName: string;
+  sellerType: 'IndividualOwner' | 'Promoter' | 'LicensedAgent';
+  submittedAtUtc: string;
+  status: SellerApplicationStatus;
+  version: number;
+}
+
+export interface SellerApplicationQueueResponse {
+  page: number;
+  pageSize: number;
+  hasMore: boolean;
+  items: SellerApplicationQueueItem[];
+}
+
+export interface SellerApplicationDetailResponse {
+  application: {
+    id: string;
+    userId: string;
+    status: SellerApplicationStatus;
+    applicantFeedback?: string | null;
+    submittedAtUtc: string;
+    reviewedAtUtc?: string | null;
+    version: number;
+    details: {
+      applicantName: string;
+      sellerType: 'IndividualOwner' | 'Promoter' | 'LicensedAgent';
+      contactInformation: string;
+      operatingDistrict: string;
+      operatingLocality?: string | null;
+      businessDetails?: string | null;
+      authorisationInformation?: string | null;
+      declaresAccuracy: boolean;
+    };
+  };
+  sellerStatus?: SellerApplicationStatus | null;
+  reviewedByUserId?: string | null;
+  reviewNotes?: string | null;
+  suspensionReason?: string | null;
+}
+
+export type EnquiryStatusType = 'Submitted' | 'Contacted' | 'Closed' | 'Spam';
+
+export interface AdminEnquiryDto {
+  id: string;
+  listingId: string;
+  listingTitle: string;
+  listingLocality: string;
+  listingDistrict: string;
+  buyerUserId: string;
+  buyerName: string;
+  buyerPhone?: string | null;
+  buyerEmail?: string | null;
+  sellerId: string;
+  sellerName: string;
+  offeredPriceTotal?: number | null;
+  message: string;
+  status: EnquiryStatusType;
+  submittedAtUtc: string;
+  updatedAtUtc: string;
+}
+
+export interface AdminEnquiryQueueResponse {
+  page: number;
+  pageSize: number;
+  hasMore: boolean;
+  totalCount: number;
+  submittedCount: number;
+  contactedCount: number;
+  closedCount: number;
+  spamCount: number;
+  items: AdminEnquiryDto[];
 }
 
 export const api = new ApiClient();

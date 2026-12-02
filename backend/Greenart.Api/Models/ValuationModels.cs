@@ -59,7 +59,11 @@ public enum AiFailureKind
     WebSearchToolFailure = 5,
     Timeout = 6,
     InvalidOrIncompleteResponse = 7,
-    ProviderError = 8
+    ProviderError = 8,
+    BillingExhausted = 9,
+    RateLimitExceeded = 10,
+    ModelUnavailable = 11,
+    UpstreamServerError = 12
 }
 
 public sealed class AiSourceReference
@@ -122,6 +126,11 @@ public sealed class AiProviderDiagnostics
     public long ElapsedMilliseconds { get; set; }
     public int? InputTokens { get; set; }
     public int? OutputTokens { get; set; }
+    public int? CacheCreationInputTokens { get; set; }
+    public int? CacheReadInputTokens { get; set; }
+    public string? RequestId { get; set; }
+    public decimal? EstimatedCostUsd { get; set; }
+    public int? UpstreamHttpStatusCode { get; set; }
 }
 
 public sealed class AiValuationResult

@@ -34,3 +34,59 @@ test('legacy listing responses are safe for the workspace, cards and detail gall
     globalThis.fetch = originalFetch;
   }
 });
+
+test('uploadPropertyMedia enforces 10 MB limit and sends multipart FormData without manual boundary', async () => {
+  const originalFetch = globalThis.fetch;
+  mobileApi.setBaseUrl('https://api.greenart.mock/api/v1');
+
+  try {
+    // 1. Rejects > 10 MB client-side before hitting network
+    await assert.rejects(
+      mobileApi.uploadPropertyMedia(
+        'prop-1',
+        { uri: 'file:///tmp/huge.jpg', name: 'huge.jpg', mimeType: 'image/jpeg', size: 11 * 1024 * 1024 },
+        'Photo',
+        true,
+        'test.token'
+      ),
+      /10 MB/
+    );
+
+    // 2. Sends multipart FormData with Authorization header and no manual Content-Type boundary
+    let capturedHeaders: Headers | null = null;
+    let capturedBody: any = null;
+    globalThis.fetch = async (input, init) => {
+      assert.ok(String(input).endsWith('/properties/prop-1/media'));
+      assert.equal(init?.method, 'POST');
+      capturedHeaders = new Headers(init?.headers);
+      capturedBody = init?.body;
+      return Response.json({
+        id: 'media-1',
+        kind: 'Photo',
+        contentType: 'image/jpeg',
+        isCover: true,
+        sortOrder: 0,
+        url: '/api/v1/properties/prop-1/media/media-1',
+      }, { status: 201 });
+    };
+
+    const blob = new Blob([new Uint8Array([0xff, 0xd8, 0xff])], { type: 'image/jpeg' });
+    const result = await mobileApi.uploadPropertyMedia(
+      'prop-1',
+      { uri: 'blob:test', name: 'plot.jpg', mimeType: 'image/jpeg', size: 3, webFile: blob },
+      'Photo',
+      true,
+      'test.token'
+    );
+
+    assert.equal(result.id, 'media-1');
+    assert.equal(result.isCover, true);
+    assert.equal(capturedHeaders!.get('Authorization'), 'Bearer test.token');
+    assert.equal(capturedHeaders!.has('Content-Type'), false);
+    assert.ok(capturedBody instanceof FormData);
+    assert.equal(capturedBody.get('kind'), 'Photo');
+    assert.equal(capturedBody.get('isCover'), 'true');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

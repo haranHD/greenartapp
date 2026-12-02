@@ -1,6 +1,6 @@
 # GreenArt Properties — Fresh Backend Implementation
 
-**Status:** Valuation Vertical Slice Implemented & Offline-Tested (Live AI & Business Modules Pending)  
+**Status:** Core Authentication & Valuation Vertical Slice Implemented & Offline-Tested  
 **Target Runtime:** ASP.NET Core 8.0 (`backend/Greenart.Api`)  
 **Default Local Port:** `5039`
 
@@ -36,8 +36,31 @@ The fresh backend is a simple modular monolith inside `backend/Greenart.Api/`:
 | :--- | :--- | :--- | :--- |
 | `GET` | `/health`, `/api/v1/health` | Public | Service, database connectivity, and AI provider configuration status |
 | `GET` | `/api/v1` | Public | API discovery |
+| `POST` | `/api/v1/auth/register/request-otp` | Public (`AuthRateLimit`) | Generate & email 6-digit registration OTP |
+| `POST` | `/api/v1/auth/register/verify-otp` | Public (`AuthRateLimit`) | Verify 6-digit OTP (5-attempt cap) & issue setup token |
+| `POST` | `/api/v1/auth/register/complete` | Public (`AuthRateLimit`) | Complete registration (`Customer` role enforced) & issue JWT/refresh tokens |
+| `POST` | `/api/v1/auth/login` | Public (`AuthRateLimit`) | Email/username + PBKDF2 password login |
+| `POST` | `/api/v1/auth/google` | Public (`AuthRateLimit`) | Google ID token login (`iss`, `aud`, `exp`, `email_verified` validated) |
+| `POST` | `/api/v1/auth/refresh` | Public | Concurrent-safe refresh token rotation |
+| `POST` | `/api/v1/auth/revoke` | Public | Logout / refresh token revocation |
+| `POST` | `/api/v1/auth/forgot-password` | Public (`AuthRateLimit`) | Request 6-digit password reset OTP |
+| `POST` | `/api/v1/auth/reset-password` | Public (`AuthRateLimit`) | Verify reset OTP, update password & revoke active refresh tokens |
+| `GET`, `PUT` | `/api/v1/me` | `CustomerPolicy` | View & update authenticated user's profile |
+| `POST` | `/api/v1/auth/change-password` | `CustomerPolicy` | Change password & revoke active refresh tokens |
 | `POST` | `/api/v1/location/resolve` | Public | Resolve coordinates via Google Reverse Geocoding |
-| `POST` | `/api/v1/estimates/area-market` | `ValuationAccessPolicy` (`Authorize` in Production; local testing allowed in Development) + `EstimatesRateLimit` | Mobile-compatible & extended AI land valuation |
+| `POST` | `/api/v1/estimates/area-market` | `ValuationAccessPolicy` + `EstimatesRateLimit` | Mobile-compatible & extended AI land valuation |
+| `GET` | `/api/v1/sellers/me` | `CustomerPolicy` | Retrieve authenticated customer's seller status & latest application |
+| `POST`, `PATCH` | `/api/v1/sellers/apply`, `/api/v1/sellers/me/application` | `CustomerPolicy` | Submit or update & resubmit seller onboarding application |
+| `GET`, `PATCH` | `/api/v1/admin/sellers/applications`, `/api/v1/admin/sellers/applications/{id}` | `AdministratorPolicy` | List, inspect, and review seller applications (`NeedsInformation`, `Approved`, `Rejected`) |
+| `PATCH` | `/api/v1/admin/sellers/{id}/suspend`, `/api/v1/admin/sellers/{id}/reinstate` | `AdministratorPolicy` | Suspend or reinstate verified sellers |
+| `GET` | `/api/v1/properties`, `/api/v1/properties/map`, `/api/v1/properties/{id}` | Public (`AllowAnonymous`) | Browse, map-search, and view approved active listings |
+| `POST`, `PATCH` | `/api/v1/properties`, `/api/v1/properties/{id}`, `/api/v1/properties/{id}/submit` | `CustomerPolicy` (Verified Seller) | Create/update property drafts and submit for admin review |
+| `POST`, `GET`, `PATCH`, `DELETE` | `/api/v1/properties/{id}/media`, `.../media/{mediaId}` | `CustomerPolicy` / Public (Photos on active listings) / `AdministratorPolicy` | Upload, reorder, delete, and retrieve property photos & private verification documents |
+| `GET`, `PATCH` | `/api/v1/sellers/me/properties`, `.../sale-status` | `CustomerPolicy` (Verified Seller) | List seller's properties and update sale status (`Available`, `Sold`, `Unpublished`, `Archived`) |
+| `GET`, `PATCH` | `/api/v1/admin/properties`, `.../pending`, `.../{id}`, `.../{id}/moderation` | `AdministratorPolicy` | Moderate properties (`Active`, `NeedsChanges`, `Rejected`, `Suspended`) with audit trail |
+| `POST`, `DELETE`, `GET` | `/api/v1/properties/{id}/favourite`, `/api/v1/users/me/favourites` | `CustomerPolicy` | Save, remove, and list customer favourite properties |
+| `POST`, `GET`, `PATCH` | `/api/v1/properties/{id}/enquiries`, `/api/v1/users/me/enquiries`, `/api/v1/sellers/me/enquiries`, `/api/v1/admin/properties/enquiries` | `CustomerPolicy` / `AdministratorPolicy` | Submit buyer enquiries and manage enquiry lifecycle (`Submitted`, `Contacted`, `Closed`, `Spam`) |
+| `GET`, `PATCH` | `/api/v1/admin/dashboard`, `/api/v1/admin/users`, `/api/v1/admin/users/{id}/status`, `/api/v1/admin/audit` | `AdministratorPolicy` | Admin operations overview KPIs, user account moderation, and unified audit log |
 
 ---
 
@@ -45,18 +68,16 @@ The fresh backend is a simple modular monolith inside `backend/Greenart.Api/`:
 
 ### Implemented Functionality
 - Full `Greenart.Api` project structure, Swagger/OpenAPI (`Bearer` auth), CORS, rate limiting, global exception middleware, `LocationService`, `AreaContextService`, `OpenAiValuationProvider`, `ClaudeValuationProvider`, `ValuationPromptService`, `PriceConverter`, and `ValuationService`.
+- **Phases 1–5 Marketplace & Admin Operations:** `SellerService`, `PropertyService`, `MarketplaceInteractionService`, and `AdminOperationsService` wired to preserved PostgreSQL/PostGIS tables, synchronized with `apps/mobile` and `apps/admin-web`.
 
-### Offline-Tested Functionality
-- Verified via `dotnet test backend/Greenart.sln` (`tests/backend/Greenart.Api.Tests`):
-  - `PriceConverter` unit conversions and 12-extent calculations.
-  - `AiOptions` / `AiProviderSelector` (unset provider does not auto-select; `OpenAI` and `Claude` select exclusively without requiring the inactive provider's key).
-  - `OpenAiValuationProvider.ParseApiResponse` and `ClaudeValuationProvider.ParseApiResponse` (citations, structured JSON normalization, web-search execution checks, tool error handling).
-  - `LocationService.ParseGeocodingResults` (Google Reverse Geocoding parsing and null-handling).
-  - `ValuationService.BuildValidatedResponse` (independent category validation, rejection of invalid ranges/missing sources, mobile contract compatibility).
+### Automated & Live Verification Results
+- **Backend Unit Tests (`dotnet test backend/Greenart.sln --no-restore`):** Passed `25/25` (`tests/backend/Greenart.Api.Tests`, including `AdminOperationsServiceTests`).
+- **Mobile TypeScript & Unit Tests (`npx tsc --noEmit && npm test` in `apps/mobile`):** `0` TypeScript errors, `44/44` unit tests passed.
+- **Admin Web Production Build (`npm run build` in `apps/admin-web`):** `tsc && vite build` succeeded cleanly.
+- **Controlled Live PostgreSQL E2E Verification (`http://localhost:5039`):** Passed end-to-end across isolated test identities covering `/health`, seller application (`NeedsInformation` -> resubmit -> `Approved`), property draft + JPEG photo + private PDF document upload, submission visibility rules, admin moderation (`Active`, `Suspended`), public/restricted media access checks, buyer favourites & enquiries, seller & admin enquiry updates, seller suspend/reinstate, user account disable/reactivate, `/api/v1/admin/dashboard`, and `/api/v1/admin/audit` (with isolated test records cleaned up afterwards).
 
-### Pending Live Verification & Remaining Business Modules
-- **Live AI Valuation**: Not yet executed. Requires setting `AI_PROVIDER` (`OpenAI` or `Claude`), the corresponding API key and model ID in `.env`, and running a bounded live test request.
-- **Remaining Business Modules (Phase 2+)**: Authentication (`/api/v1/auth/*`, `/api/v1/me`), property listings & marketplace (`/api/v1/properties/*`, `/api/v1/marketplace/*`), seller onboarding (`/api/v1/sellers/*`), favourites/enquiries/reports, and admin moderation (`/api/v1/admin/*`) are documented in `docs/API_COMPATIBILITY_REFERENCE.md` and remain to be restored against the preserved PostgreSQL database.
+### Pending Live Verification
+- **Live AI Valuation:** Pending OpenAI billing activation by the project owner. Do not execute paid AI requests until billing is enabled.
 
 ---
 

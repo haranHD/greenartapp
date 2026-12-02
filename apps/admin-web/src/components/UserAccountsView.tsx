@@ -31,6 +31,23 @@ export const UserAccountsView: React.FC = () => {
     fetchUsers();
   };
 
+  const handleToggleAccountStatus = async (user: AdminUserRecord) => {
+    const nextStatus = user.accountStatus === 'Active' ? 'Deactivated' : 'Active';
+    const reason = window.prompt(
+      nextStatus === 'Deactivated'
+        ? `Enter reason to disable ${user.fullName}'s account:`
+        : `Enter reason to reactivate ${user.fullName}'s account:`
+    );
+    if (!reason || !reason.trim()) return;
+    setError(null);
+    try {
+      const updated = await api.updateUserStatus(user.id, nextStatus, reason.trim());
+      setUsers((prev) => prev.map((u) => (u.id === user.id ? updated : u)));
+    } catch (err: any) {
+      setError(err?.message || 'Unable to update customer account status.');
+    }
+  };
+
   const filteredUsers = users.filter((u) => {
     if (roleFilter !== 'all' && u.role.toLowerCase() !== roleFilter.toLowerCase()) {
       return false;
@@ -202,6 +219,7 @@ export const UserAccountsView: React.FC = () => {
               <th style={{ padding: '14px 18px', fontWeight: 700 }}>Email Verified</th>
               <th style={{ padding: '14px 18px', fontWeight: 700 }}>Registered</th>
               <th style={{ padding: '14px 18px', fontWeight: 700 }}>Last Login</th>
+              <th style={{ padding: '14px 18px', fontWeight: 700 }}>Activity & Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -349,6 +367,31 @@ export const UserAccountsView: React.FC = () => {
                           minute: '2-digit',
                         })
                         : 'Never'}
+                    </td>
+
+                    {/* Activity & Actions */}
+                    <td style={{ padding: '14px 18px', fontSize: '12px' }}>
+                      <div style={{ color: '#475569', marginBottom: '4px' }}>
+                        {user.propertyCount ?? 0} plots · {user.enquiryCount ?? 0} enquiries
+                      </div>
+                      {user.role !== 'Administrator' && (
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleAccountStatus(user)}
+                          style={{
+                            padding: '4px 10px',
+                            borderRadius: '6px',
+                            border: '1px solid #CBD5E1',
+                            backgroundColor: user.accountStatus === 'Active' ? '#FEF2F2' : '#ECFDF5',
+                            color: user.accountStatus === 'Active' ? '#B91C1C' : '#047857',
+                            fontSize: '11px',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {user.accountStatus === 'Active' ? 'Disable Account' : 'Reactivate'}
+                        </button>
+                      )}
                     </td>
                   </tr>
                 );

@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { MarketplaceListing, ListingStatus } from '@greenart/shared-types';
+import { api } from '../services/api';
 
 export interface ListingModerationViewProps {
   listings: MarketplaceListing[];
@@ -17,6 +18,54 @@ export const ListingModerationView: React.FC<ListingModerationViewProps> = ({
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState<string>('');
   const [selectedDossierListing, setSelectedDossierListing] = useState<MarketplaceListing | null>(null);
+  const [authorizedPhotoUrls, setAuthorizedPhotoUrls] = useState<string[]>([]);
+  const [authorizedDocs, setAuthorizedDocs] = useState<{ label: string; objectUrl: string }[]>([]);
+  const [mediaLoadError, setMediaLoadError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const createdUrls: string[] = [];
+
+    const loadProtectedMedia = async () => {
+      setAuthorizedPhotoUrls([]);
+      setAuthorizedDocs([]);
+      setMediaLoadError(null);
+      if (!selectedDossierListing) return;
+
+      try {
+        const photoUrls = await Promise.all(
+          (selectedDossierListing.images || []).map(async (url) => {
+            const objUrl = await api.fetchAuthorizedMediaObjectUrl(url);
+            createdUrls.push(objUrl);
+            return objUrl;
+          })
+        );
+        const docUrls = await Promise.all(
+          (selectedDossierListing.documentsAvailable || [])
+            .filter((d) => d.surveyNumber && String(d.surveyNumber).includes('/media/'))
+            .map(async (d) => {
+              const objUrl = await api.fetchAuthorizedMediaObjectUrl(String(d.surveyNumber));
+              createdUrls.push(objUrl);
+              return { label: d.documentName || String(d.type), objectUrl: objUrl };
+            })
+        );
+        if (!cancelled) {
+          setAuthorizedPhotoUrls(photoUrls);
+          setAuthorizedDocs(docUrls);
+        }
+      } catch (err: any) {
+        if (!cancelled) {
+          setMediaLoadError(err?.message || 'Unable to load protected property media.');
+        }
+      }
+    };
+
+    void loadProtectedMedia();
+    return () => {
+      cancelled = true;
+      createdUrls.forEach((u) => URL.revokeObjectURL(u));
+    };
+  }, [selectedDossierListing]);
 
   const filtered = listings.filter((item) => {
     if (filterStatus !== 'All' && item.status !== filterStatus) return false;
@@ -599,6 +648,55 @@ export const ListingModerationView: React.FC<ListingModerationViewProps> = ({
                       <div>
                         <div style={{ color: '#64748B', fontSize: 10, fontWeight: 700, textTransform: 'uppercase' }}>Street Address</div>
                         <div style={{ color: '#334155' }}>{selectedDossierListing.streetAddress}</div>
+                      </div>
+                    )}
+
+                    {mediaLoadError && (
+                      <div style={{ color: '#B91C1C', fontSize: 12, fontWeight: 600 }}>{mediaLoadError}</div>
+                    )}
+
+                    {authorizedPhotoUrls.length > 0 && (
+                      <div>
+                        <div style={{ color: '#64748B', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', marginBottom: 4 }}>
+                          Uploaded Property Photographs ({authorizedPhotoUrls.length})
+                        </div>
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                          {authorizedPhotoUrls.map((url, idx) => (
+                            <a key={idx} href={url} target="_blank" rel="noreferrer">
+                              <img src={url} alt={`Property ${idx + 1}`} style={{ width: 92, height: 68, objectFit: 'cover', borderRadius: 6, border: '1px solid #CBD5E1' }} />
+                            </a>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {authorizedDocs.length > 0 && (
+                      <div>
+                        <div style={{ color: '#64748B', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', marginBottom: 4 }}>
+                          Private Verification Documents ({authorizedDocs.length})
+                        </div>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                          {authorizedDocs.map((doc, idx) => (
+                            <a
+                              key={idx}
+                              href={doc.objectUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              style={{
+                                background: '#EFF6FF',
+                                border: '1px solid #BFDBFE',
+                                color: '#1D4ED8',
+                                padding: '4px 8px',
+                                borderRadius: 4,
+                                fontSize: 11,
+                                fontWeight: 600,
+                                textDecoration: 'none',
+                              }}
+                            >
+                              📄 Open {doc.label}
+                            </a>
+                          ))}
+                        </div>
                       </div>
                     )}
 

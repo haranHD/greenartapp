@@ -94,11 +94,21 @@ public sealed class ValuationService(
             var aiResult = await provider.GenerateValuationAsync(valuationContext, cancellationToken);
             if (!aiResult.IsSuccess)
             {
+                var d = aiResult.Diagnostics;
+                logger.LogWarning(
+                    "Valuation failed via {Provider} (Model={Model}, FailureKind={FailureKind}, HttpStatus={HttpStatus}, RequestId={RequestId}, StopReason={StopReason}, WebSearchCount={WebSearchCount}, InputTokens={InputTokens}, OutputTokens={OutputTokens}, EstimatedCostUsd={EstimatedCostUsd}, ElapsedMs={ElapsedMs})",
+                    d.Provider, d.Model ?? "unknown", aiResult.FailureKind, d.UpstreamHttpStatusCode,
+                    d.RequestId ?? "none", d.CompletionStatus, d.WebSearchCount,
+                    d.InputTokens, d.OutputTokens, d.EstimatedCostUsd, d.ElapsedMilliseconds);
+
                 var statusCode = aiResult.FailureKind switch
                 {
                     AiFailureKind.ProviderNotConfigured or AiFailureKind.MissingApiKey => StatusCodes.Status503ServiceUnavailable,
+                    AiFailureKind.BillingExhausted => StatusCodes.Status402PaymentRequired,
                     AiFailureKind.AuthenticationFailure => StatusCodes.Status502BadGateway,
-                    AiFailureKind.QuotaExhausted => StatusCodes.Status429TooManyRequests,
+                    AiFailureKind.QuotaExhausted or AiFailureKind.RateLimitExceeded => StatusCodes.Status429TooManyRequests,
+                    AiFailureKind.ModelUnavailable => StatusCodes.Status502BadGateway,
+                    AiFailureKind.UpstreamServerError => StatusCodes.Status502BadGateway,
                     AiFailureKind.Timeout => StatusCodes.Status504GatewayTimeout,
                     _ => StatusCodes.Status502BadGateway
                 };

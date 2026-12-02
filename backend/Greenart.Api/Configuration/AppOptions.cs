@@ -122,6 +122,7 @@ public sealed class AuthOptions
     public string JwtSecretKey { get; set; } = string.Empty;
     public string AdminApiKey { get; set; } = string.Empty;
     public string[] AllowedCorsOrigins { get; set; } = [];
+    public string[] GoogleClientIds { get; set; } = [];
 }
 
 public static class ConfigurationExtensions
@@ -167,6 +168,9 @@ public static class ConfigurationExtensions
         var originsRaw = EnvOrConfig("ALLOWED_CORS_ORIGINS", "http://localhost:5173,http://localhost:3000");
         var origins = originsRaw
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var googleClientsRaw = EnvOrConfig("GOOGLE_OAUTH_CLIENT_IDS", EnvOrConfig("GOOGLE_CLIENT_ID", string.Empty));
+        var googleClients = googleClientsRaw
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
         return new AuthOptions
         {
@@ -174,7 +178,8 @@ public static class ConfigurationExtensions
             JwtAudience = EnvOrConfig("JWT_AUDIENCE", "greenart-clients"),
             JwtSecretKey = EnvOrConfig("JWT_SECRET_KEY", string.Empty),
             AdminApiKey = EnvOrConfig("ADMIN_API_KEY", string.Empty),
-            AllowedCorsOrigins = origins
+            AllowedCorsOrigins = origins,
+            GoogleClientIds = googleClients
         };
     }
 

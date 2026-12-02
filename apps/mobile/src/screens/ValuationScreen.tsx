@@ -6,7 +6,7 @@ import { ScreenEntrance } from '../components/ScreenEntrance';
 import { PremiumChoice } from '../components/PremiumChoice';
 import { PremiumPressable } from '../components/PremiumPressable';
 import { useReducedMotion } from '../hooks/useReducedMotion';
-import React, { useRef } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   View,
   ScrollView,
@@ -22,7 +22,22 @@ import {
   MobileTab,
   EstimateStep,
 } from '../types';
-import { AREA_CATEGORY_LABELS, AreaCategoryResult, AreaValuationResponse, NearbyAskingListing } from '../services/api';
+import { AREA_CATEGORIES, AREA_CATEGORY_LABELS, AreaCategory, AreaCategoryResult, AreaValuationResponse, NearbyAskingListing } from '../services/api';
+
+const EXTENT_PRESETS: { label: string; cents: number }[] = [
+  { label: '1 cent', cents: 1 },
+  { label: '2 cents', cents: 2 },
+  { label: '3 cents', cents: 3 },
+  { label: '5 cents', cents: 5 },
+  { label: '10 cents', cents: 10 },
+  { label: '20 cents', cents: 20 },
+  { label: '30 cents', cents: 30 },
+  { label: '50 cents', cents: 50 },
+  { label: '1 acre', cents: 100 },
+  { label: '2 acres', cents: 200 },
+  { label: '3 acres', cents: 300 },
+  { label: '5 acres', cents: 500 },
+];
 
 export interface ValuationScreenProps {
   developmentFixture?: boolean;
@@ -86,8 +101,86 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
   const { width, fontScale } = useWindowDimensions();
   const isCompact = width < 370;
   const stackLocationHeader = width / fontScale < 640 || activeLocality.length > 32;
-  const calculate = () => executeCalculation(targetLat, targetLng);
+  const calculate = () => {
+    if (!loadingEstimate) {
+      executeCalculation(targetLat, targetLng);
+    }
+  };
   const synthetic = developmentFixture || estimate?.isSynthetic === true;
+
+  const [selectedCalcCategory, setSelectedCalcCategory] = useState<AreaCategory | null>(null);
+  const [selectedPresetCents, setSelectedPresetCents] = useState<number>(1);
+  const [customExtentText, setCustomExtentText] = useState<string>('');
+  const [customExtentUnit, setCustomExtentUnit] = useState<'cents' | 'acres'>('cents');
+  const [sourcesExpanded, setSourcesExpanded] = useState<boolean>(false);
+
+  const availableCategories = useMemo(
+    () => (estimate?.categories ?? []).filter((c) => c.status === 'Available' && c.central != null),
+    [estimate]
+  );
+
+  const activeCalcCategory = useMemo(() => {
+    if (availableCategories.length === 0) return null;
+    const matched = availableCategories.find((c) => c.category === selectedCalcCategory);
+    return matched ?? availableCategories[0];
+  }, [availableCategories, selectedCalcCategory]);
+
+  const parsedCustomCents = useMemo(() => {
+    const trimmed = customExtentText.trim();
+    if (!trimmed) return null;
+    const numeric = Number(trimmed);
+    if (!Number.isFinite(numeric) || numeric <= 0) return null;
+    return customExtentUnit === 'acres' ? numeric * 100 : numeric;
+  }, [customExtentText, customExtentUnit]);
+
+  const activeExtentCents = parsedCustomCents ?? selectedPresetCents;
+
+  const calculatedTotals = useMemo(() => {
+    if (!activeCalcCategory || !activeCalcCategory.central) return null;
+    if (parsedCustomCents === null) {
+      const backendMatch = activeCalcCategory.extentValues?.find(
+        (ev) => Math.abs(ev.extentInCents - activeExtentCents) < 0.001
+      );
+      if (backendMatch && backendMatch.centralTotalInr != null) {
+        return {
+          low: backendMatch.lowTotalInr,
+          central: backendMatch.centralTotalInr,
+          high: backendMatch.highTotalInr,
+        };
+      }
+    }
+    return {
+      low: activeCalcCategory.low ? Math.round(activeCalcCategory.low.perCent * activeExtentCents) : null,
+      central: Math.round(activeCalcCategory.central.perCent * activeExtentCents),
+      high: activeCalcCategory.high ? Math.round(activeCalcCategory.high.perCent * activeExtentCents) : null,
+    };
+  }, [activeCalcCategory, activeExtentCents, parsedCustomCents]);
+
+  const aggregatedSources = useMemo(() => {
+    const seen = new Set<string>();
+    const items: { source: string; url: string; observationDate?: string | null; category?: string }[] = [];
+    const addSource = (source: string, url: string, observationDate?: string | null, category?: string) => {
+      const key = url || source;
+      if (!key || seen.has(key)) return;
+      seen.add(key);
+      items.push({ source: source || 'Market listing', url, observationDate, category });
+    };
+
+    for (const cat of estimate?.categories ?? []) {
+      for (const s of cat.sources ?? []) {
+        addSource(s.source, s.url, s.observationDateUtc, AREA_CATEGORY_LABELS[cat.category]);
+      }
+    }
+    for (const s of estimate?.developmentAssessment?.sources ?? []) {
+      addSource(s.source, s.url, s.observationDateUtc, 'Development');
+    }
+    for (const comp of estimate?.nearbyComparisons ?? []) {
+      if (comp.sourceUrl) {
+        addSource(comp.locality ? `${comp.locality} (${comp.landType ?? 'Listing'})` : 'Nearby comparison', comp.sourceUrl, comp.listingDate, 'Comparable');
+      }
+    }
+    return items;
+  }, [estimate]);
 
   const formatCurrency = (val: number) => {
     if (val >= 10000000) return `₹${(val / 10000000).toFixed(2)} Cr`;
@@ -180,10 +273,11 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
 
             {/* Primary Calculate Valuation CTA */}
             <PremiumPressable reducedMotion={reduced}
-              style={[styles.primaryActionBtn, { marginTop: 16 }]}
+              style={[styles.primaryActionBtn, { marginTop: 16 }, loadingEstimate && { opacity: 0.6 }]}
               onPress={calculate}
+              disabled={loadingEstimate}
             >
-              <Text style={styles.primaryActionBtnText}>Check Market Price</Text>
+              <Text style={styles.primaryActionBtnText}>{loadingEstimate ? 'Preparing Market Valuation...' : 'Check Market Price'}</Text>
             </PremiumPressable>
           </View>
         )}
@@ -191,10 +285,26 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
         {estimateStep === 'result' && (
           <>
             {loadingEstimate ? (
-              <View style={styles.loadingCard}>
-                <ActivityIndicator size="large" color={P.violet} />
-                <Text style={styles.loadingCardTitle}>{synthetic ? 'Running synthetic valuation' : 'Checking current market prices'}</Text>
-                <Text style={styles.cardSubtitle}>{synthetic ? 'Loading local development fixtures.' : 'Looking for recent prices near your pin.'}</Text>
+              <View style={{ gap: 12 }}>
+                <View style={styles.loadingCard}>
+                  <ActivityIndicator size="large" color={P.violet} />
+                  <Text style={styles.loadingCardTitle}>{synthetic ? 'Running synthetic valuation' : 'Researching current land market information'}</Text>
+                  <Text style={styles.cardSubtitle}>
+                    {synthetic
+                      ? 'Loading local development fixtures.'
+                      : 'Identifying selected location, researching current land market information, and preparing market valuation.'}
+                  </Text>
+                </View>
+                {[0, 1, 2].map((idx) => (
+                  <View key={idx} style={styles.skeletonCard} accessibilityLabel="Loading price estimate">
+                    <View style={[styles.skeletonBar, { width: '48%', height: 16 }]} />
+                    <View style={[styles.skeletonBar, { width: '72%', height: 26, marginTop: 10 }]} />
+                    <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
+                      <View style={[styles.skeletonBar, { flex: 1, height: 42 }]} />
+                      <View style={[styles.skeletonBar, { flex: 1, height: 42 }]} />
+                    </View>
+                  </View>
+                ))}
               </View>
             ) : (
               <View style={[styles.insufficientDataCard, { gap: 14 }, isCompact && { padding: 14 }]}>
@@ -259,7 +369,8 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
                               <Text style={row.provider?.includes('2-Key Verified') ? styles.verifiedPillText : styles.livePillText}>
                                 {synthetic ? 'SYNTHETIC FIXTURE' :
                                   row.provider?.includes('2-Key Verified') ? '2-KEY VERIFIED' :
-                                    row.origin === 'Live' ? 'TAVILY + GEMINI' : 'VERIFIED RESEARCH'}
+                                    row.provider ? row.provider.toUpperCase() :
+                                      row.origin === 'Live' ? 'LIVE RESEARCH' : 'VERIFIED RESEARCH'}
                               </Text>
                             </View>
                           </View>
@@ -340,17 +451,17 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
                       );
                     })}
 
-                    <TouchableOpacity style={styles.secondaryActionBtn} onPress={calculate} activeOpacity={0.8}>
+                    <TouchableOpacity style={[styles.secondaryActionBtn, loadingEstimate && { opacity: 0.6 }]} onPress={calculate} activeOpacity={0.8} disabled={loadingEstimate}>
                       <Text style={styles.secondaryActionBtnText}>Refresh Market Prices</Text>
                     </TouchableOpacity>
                   </View>
-                ) : (
+                ) : !estimateError ? (
                   <View style={{ gap: 10 }}>
                     {!estimate?.landLens && estimate?.categories.map(row => (
                       <View key={row.category} style={styles.valuationHeroCard}>
                         <Text style={styles.valLocalityTitle}>{AREA_CATEGORY_LABELS[row.category]}</Text>
                         <Text style={styles.cardSubtitle}>
-                          {row.status === 'Queued' ? 'Research queued' : row.status === 'Running' ? 'Research in progress' : 'Price unavailable'}
+                          {row.status === 'Queued' ? 'Research queued' : row.status === 'Running' ? 'Research in progress' : 'Reliable market price information is currently limited for this land category.'}
                         </Text>
                         {!!row.limitation && <Text style={styles.cardSubtitle}>{row.limitation}</Text>}
                       </View>
@@ -364,9 +475,233 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
                         </View>
                       </View>
                     )}
-                    <TouchableOpacity style={styles.primaryActionBtn} onPress={calculate} activeOpacity={0.8}>
+                    <TouchableOpacity style={[styles.primaryActionBtn, loadingEstimate && { opacity: 0.6 }]} onPress={calculate} activeOpacity={0.8} disabled={loadingEstimate}>
                       <Text style={styles.primaryActionBtnText}>Check Again</Text>
                     </TouchableOpacity>
+                  </View>
+                ) : (
+                  <TouchableOpacity style={[styles.primaryActionBtn, loadingEstimate && { opacity: 0.6 }]} onPress={calculate} activeOpacity={0.8} disabled={loadingEstimate}>
+                    <Text style={styles.primaryActionBtnText}>Try Again</Text>
+                  </TouchableOpacity>
+                )}
+
+                {/* UNAVAILABLE CATEGORIES (when partial availability exists) */}
+                {!estimateError && availableCategories.length > 0 && (estimate?.categories ?? []).some(row => row.status !== 'Available') && (
+                  <View style={{ gap: 8, marginTop: 4 }}>
+                    <Text style={styles.cardSectionLabel}>OTHER LAND CATEGORIES</Text>
+                    {(estimate?.categories ?? []).filter(row => row.status !== 'Available').map(row => (
+                      <View key={row.category} style={styles.unavailableCategoryCard}>
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <Text style={styles.unavailableCategoryTitle}>{AREA_CATEGORY_LABELS[row.category]}</Text>
+                          <Text style={styles.unavailableCategoryBadge}>Unavailable</Text>
+                        </View>
+                        <Text style={styles.cardSubtitle}>
+                          {row.limitation || 'Reliable market price information is currently limited for this land category.'}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                )}
+
+                {/* INTERACTIVE LAND EXTENT CALCULATOR */}
+                {!estimateError && availableCategories.length > 0 && activeCalcCategory && calculatedTotals && (
+                  <View style={styles.calculatorCard}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      <Feather accessible={false} name="sliders" size={16} color={P.purple} />
+                      <Text style={styles.nearbySectionTitle}>Land Extent Calculator</Text>
+                    </View>
+                    <Text style={styles.cardSubtitle}>Select a land category and extent to estimate total value from current rates.</Text>
+
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 4 }}>
+                      {availableCategories.map((cat) => {
+                        const isSelected = cat.category === activeCalcCategory.category;
+                        return (
+                          <TouchableOpacity
+                            key={cat.category}
+                            style={[styles.calcChip, isSelected && styles.calcChipSelected]}
+                            onPress={() => setSelectedCalcCategory(cat.category)}
+                          >
+                            <Text style={[styles.calcChipText, isSelected && styles.calcChipTextSelected]}>
+                              {AREA_CATEGORY_LABELS[cat.category]}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </ScrollView>
+
+                    <View style={styles.calcPresetGrid}>
+                      {EXTENT_PRESETS.map((preset) => {
+                        const isSelected = parsedCustomCents === null && selectedPresetCents === preset.cents;
+                        return (
+                          <TouchableOpacity
+                            key={preset.label}
+                            style={[styles.calcPresetBtn, isSelected && styles.calcPresetBtnSelected]}
+                            onPress={() => {
+                              setCustomExtentText('');
+                              setSelectedPresetCents(preset.cents);
+                            }}
+                          >
+                            <Text style={[styles.calcPresetText, isSelected && styles.calcPresetTextSelected]}>{preset.label}</Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+
+                    <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+                      <TextInput
+                        style={[styles.coordTextInput, { flex: 1 }]}
+                        value={customExtentText}
+                        onChangeText={setCustomExtentText}
+                        keyboardType="numeric"
+                        placeholder="Custom extent (e.g. 7.5)"
+                        placeholderTextColor="#94A3B8"
+                      />
+                      <TouchableOpacity
+                        style={[styles.calcChip, customExtentUnit === 'cents' && styles.calcChipSelected]}
+                        onPress={() => setCustomExtentUnit('cents')}
+                      >
+                        <Text style={[styles.calcChipText, customExtentUnit === 'cents' && styles.calcChipTextSelected]}>Cents</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={[styles.calcChip, customExtentUnit === 'acres' && styles.calcChipSelected]}
+                        onPress={() => setCustomExtentUnit('acres')}
+                      >
+                        <Text style={[styles.calcChipText, customExtentUnit === 'acres' && styles.calcChipTextSelected]}>Acres</Text>
+                      </TouchableOpacity>
+                    </View>
+
+                    <View style={styles.rangesGrid}>
+                      {calculatedTotals.low != null && (
+                        <View style={styles.rangeBox}>
+                          <Text style={styles.rangeBoxLabel}>Low estimate</Text>
+                          <Text style={styles.rangeBoxVal}>{formatCurrency(calculatedTotals.low)}</Text>
+                        </View>
+                      )}
+                      <View style={styles.rangeBox}>
+                        <Text style={styles.rangeBoxLabel}>Central estimate</Text>
+                        <Text style={[styles.rangeBoxVal, { color: P.violet }]}>{formatCurrency(calculatedTotals.central)}</Text>
+                      </View>
+                      {calculatedTotals.high != null && (
+                        <View style={styles.rangeBox}>
+                          <Text style={styles.rangeBoxLabel}>High estimate</Text>
+                          <Text style={styles.rangeBoxVal}>{formatCurrency(calculatedTotals.high)}</Text>
+                        </View>
+                      )}
+                    </View>
+                  </View>
+                )}
+
+                {/* AREA DEVELOPMENT INTELLIGENCE */}
+                {!estimateError && (estimate?.developmentAssessment || (estimate?.locationAdvantages?.length ?? 0) > 0 || (estimate?.areaContext?.highlights?.length ?? 0) > 0) && (
+                  <View style={styles.calculatorCard}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                        <Feather accessible={false} name="trending-up" size={16} color={P.purple} />
+                        <Text style={styles.nearbySectionTitle}>Area Development Intelligence</Text>
+                      </View>
+                      {!!estimate?.developmentAssessment?.status && (
+                        <View style={styles.livePill}>
+                          <Text style={styles.livePillText}>{estimate.developmentAssessment.status.toUpperCase()}</Text>
+                        </View>
+                      )}
+                    </View>
+
+                    {!!estimate?.developmentAssessment?.summary && (
+                      <Text style={styles.cardSubtitle}>{estimate.developmentAssessment.summary}</Text>
+                    )}
+
+                    {!!estimate?.developmentAssessment?.confidence && (
+                      <Text style={styles.cardSubtitle}>Confidence: {estimate.developmentAssessment.confidence}</Text>
+                    )}
+
+                    {(estimate?.areaContext?.highlights?.length ?? 0) > 0 && (
+                      <View style={{ gap: 4 }}>
+                        <Text style={styles.cardSectionLabel}>NEARBY INFRASTRUCTURE</Text>
+                        {estimate!.areaContext!.highlights!.map((item, idx) => (
+                          <Text key={idx} style={styles.cardSubtitle}>• {item}</Text>
+                        ))}
+                      </View>
+                    )}
+
+                    {(estimate?.developmentAssessment?.growthIndicators?.length ?? 0) > 0 && (
+                      <View style={{ gap: 4 }}>
+                        <Text style={styles.cardSectionLabel}>GROWTH & DEVELOPMENT INDICATORS</Text>
+                        {estimate!.developmentAssessment!.growthIndicators!.map((item, idx) => (
+                          <Text key={idx} style={styles.cardSubtitle}>• {item}</Text>
+                        ))}
+                      </View>
+                    )}
+
+                    {(estimate?.locationAdvantages?.length ?? 0) > 0 && (
+                      <View style={{ gap: 4 }}>
+                        <Text style={styles.cardSectionLabel}>LOCATION ADVANTAGES</Text>
+                        {estimate!.locationAdvantages!.map((item, idx) => (
+                          <Text key={idx} style={styles.cardSubtitle}>• {item}</Text>
+                        ))}
+                      </View>
+                    )}
+
+                    {!!estimate?.marketConsiderations && (
+                      <View style={{ gap: 4 }}>
+                        <Text style={styles.cardSectionLabel}>MARKET CONSIDERATIONS</Text>
+                        {!!estimate.marketConsiderations.askingPriceSummary && <Text style={styles.cardSubtitle}>Asking prices: {estimate.marketConsiderations.askingPriceSummary}</Text>}
+                        {!!estimate.marketConsiderations.indicativeMarketValue && <Text style={styles.cardSubtitle}>Indicative value: {estimate.marketConsiderations.indicativeMarketValue}</Text>}
+                        {!!estimate.marketConsiderations.buyerNegotiation && <Text style={styles.cardSubtitle}>Buyer notes: {estimate.marketConsiderations.buyerNegotiation}</Text>}
+                        {!!estimate.marketConsiderations.sellerPricing && <Text style={styles.cardSubtitle}>Seller notes: {estimate.marketConsiderations.sellerPricing}</Text>}
+                      </View>
+                    )}
+                  </View>
+                )}
+
+                {/* EXPANDABLE MARKET SOURCES & TRANSPARENCY */}
+                {!estimateError && estimate && (
+                  <View style={styles.calculatorCard}>
+                    <TouchableOpacity
+                      style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}
+                      onPress={() => setSourcesExpanded((prev) => !prev)}
+                      accessibilityRole="button"
+                    >
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                        <Feather accessible={false} name="book-open" size={16} color={P.purple} />
+                        <Text style={styles.nearbySectionTitle}>Market Sources & Transparency ({aggregatedSources.length})</Text>
+                      </View>
+                      <Feather accessible={false} name={sourcesExpanded ? 'chevron-up' : 'chevron-down'} size={18} color={P.purple} />
+                    </TouchableOpacity>
+
+                    <Text style={styles.cardSubtitle}>
+                      Basis: {estimate.priceBasis === 'VerifiedTransactions' ? 'Verified transaction evidence' : 'Advertised asking prices'}
+                      {estimate.researchDate ? ` · Research date: ${estimate.researchDate}` : ''}
+                    </Text>
+
+                    {sourcesExpanded && (
+                      <View style={{ gap: 8, marginTop: 4 }}>
+                        {aggregatedSources.length > 0 ? (
+                          aggregatedSources.map((src, idx) => (
+                            <View key={`${src.url}-${idx}`} style={styles.sourceItemRow}>
+                              <Text style={styles.unavailableCategoryTitle}>{src.source}</Text>
+                              <Text style={styles.cardSubtitle}>
+                                {[src.category, src.observationDate ? `Date: ${src.observationDate}` : null].filter(Boolean).join(' · ')}
+                              </Text>
+                              {src.url?.startsWith('https://') && (
+                                <Text
+                                  accessibilityRole="link"
+                                  style={{ color: P.purple, textDecorationLine: 'underline', fontSize: 12, fontWeight: '600' }}
+                                  onPress={() => { void Linking.openURL(src.url).catch(() => { }); }}
+                                >
+                                  {src.url}
+                                </Text>
+                              )}
+                            </View>
+                          ))
+                        ) : (
+                          <Text style={styles.cardSubtitle}>No external source links were returned for this query.</Text>
+                        )}
+                      </View>
+                    )}
+
+                    <Text style={styles.disclaimerText}>
+                      Indicative market estimates based on available research. Actual property values may vary.
+                    </Text>
                   </View>
                 )}
               </View>
@@ -928,6 +1263,108 @@ const styles = withScreenStyles({
     fontSize: 12,
     fontWeight: '600',
     color: '#FFFFFF',
+  },
+  skeletonCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 18,
+    borderWidth: 1,
+    borderColor: P.border,
+  },
+  skeletonBar: {
+    backgroundColor: '#EDEBF0',
+    borderRadius: 8,
+  },
+  unavailableCategoryCard: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: 12,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    gap: 4,
+  },
+  unavailableCategoryTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: P.text,
+  },
+  unavailableCategoryBadge: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#64748B',
+    backgroundColor: '#E2E8F0',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  calculatorCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: P.border,
+    gap: 10,
+  },
+  calcChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: P.border,
+    backgroundColor: '#F8FAFC',
+  },
+  calcChipSelected: {
+    backgroundColor: P.violet,
+    borderColor: P.violet,
+  },
+  calcChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: P.text,
+  },
+  calcChipTextSelected: {
+    color: '#FFFFFF',
+  },
+  calcPresetGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  calcPresetBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: P.border,
+    backgroundColor: '#FFFFFF',
+  },
+  calcPresetBtnSelected: {
+    backgroundColor: P.lavender,
+    borderColor: P.purple,
+  },
+  calcPresetText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: P.text,
+  },
+  calcPresetTextSelected: {
+    color: P.violet,
+    fontWeight: '700',
+  },
+  sourceItemRow: {
+    padding: 10,
+    borderRadius: 10,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    gap: 3,
+  },
+  disclaimerText: {
+    fontSize: 11,
+    lineHeight: 16,
+    color: '#64748B',
+    fontStyle: 'italic',
+    marginTop: 4,
   },
 }, {
   card: ScreenUI.card, cardHeaderRow: { flexWrap: 'wrap', gap: 14 }, cardTitle: { color: P.text, fontSize: 20, lineHeight: 28 }, cardSubtitle: { ...ScreenUI.subtitle, marginTop: 5 }, cardSectionLabel: { ...ScreenUI.section, marginBottom: 4 }, cardDivider: { backgroundColor: P.border, marginVertical: 22 },

@@ -14,6 +14,10 @@ import {
 } from './services/api';
 import { PriceResearchView } from './components/PriceResearchView';
 import { ListingModerationView } from './components/ListingModerationView';
+import { SellerVerificationView } from './components/SellerVerificationView';
+import { EnquiryManagementView } from './components/EnquiryManagementView';
+import { AdminOverviewView } from './components/AdminOverviewView';
+import { AuditLogView } from './components/AuditLogView';
 import { DocumentReviewQueueView } from './components/DocumentReviewQueueView';
 import { ProviderHealthView } from './components/ProviderHealthView';
 import { GoogleMapsExplorer } from './components/GoogleMapsExplorer';
@@ -140,6 +144,9 @@ type TabView =
   | 'surveys'
   | 'price-research'
   | 'marketplace'
+  | 'sellers'
+  | 'enquiries'
+  | 'audit'
   | 'documents'
   | 'explorer'
   | 'records'
@@ -149,7 +156,17 @@ type TabView =
   | 'methodology';
 
 export const App = () => {
-  const [activeTab, setActiveTab] = useState<TabView>('dashboard');
+  const [activeTab, setActiveTab] = useState<TabView>(() => {
+    const hash = typeof window !== 'undefined' ? window.location.hash.replace('#', '') : '';
+    const allowed: TabView[] = ['dashboard', 'users', 'surveys', 'price-research', 'marketplace', 'sellers', 'enquiries', 'audit', 'documents', 'records', 'import', 'statewide', 'providers'];
+    return allowed.includes(hash as TabView) ? (hash as TabView) : 'dashboard';
+  });
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      window.location.hash = activeTab;
+    }
+  }, [activeTab]);
   const [navigationOpen, setNavigationOpen] = useState(false);
   const navigationToggleRef = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
@@ -170,7 +187,7 @@ export const App = () => {
   const [isApiConnected, setIsApiConnected] = useState<boolean>(false);
 
   // Marketplace & Document Moderation State
-  const [adminListings, setAdminListings] = useState<MarketplaceListing[]>([]);
+  const [adminListings, setAdminListings] = useState<(MarketplaceListing & { version?: number })[]>([]);
   const [adminDocuments, setAdminDocuments] = useState<DocumentSubmission[]>([]);
   const [loadingListings, setLoadingListings] = useState(false);
   const [listingsError, setListingsError] = useState<string | null>(null);
@@ -178,7 +195,8 @@ export const App = () => {
 
   const handleApproveListing = async (id: string) => {
     try {
-      const saved = await api.reviewMarketplaceListing(id, 'Approve', undefined, 'Approved by Administrative Reviewer');
+      const target = adminListings.find((l) => l.id === id);
+      const saved = await api.moderateProperty(id, 'Active', target?.version ?? 1, undefined, 'Approved by Administrative Reviewer');
       setAdminListings((prev) =>
         prev.map((l) => (l.id === id ? saved : l))
       );
@@ -189,7 +207,8 @@ export const App = () => {
 
   const handleRejectListing = async (id: string, reason: string) => {
     try {
-      const saved = await api.reviewMarketplaceListing(id, 'Reject', reason, 'Discrepancy detected during revenue audit');
+      const target = adminListings.find((l) => l.id === id);
+      const saved = await api.moderateProperty(id, 'Rejected', target?.version ?? 1, reason, 'Discrepancy detected during moderation audit');
       setAdminListings((prev) =>
         prev.map((l) => (l.id === id ? saved : l))
       );
@@ -858,7 +877,7 @@ export const App = () => {
     let cancelled = false;
     setLoadingListings(true);
     setListingsError(null);
-    api.getPendingMarketplaceListings()
+    api.getAdminProperties()
       .then((listings) => { if (!cancelled) setAdminListings(listings); })
       .catch((error) => { if (!cancelled) setListingsError(error.message || 'Could not load the review queue. Please try again.'); })
       .finally(() => { if (!cancelled) setLoadingListings(false); });
@@ -910,6 +929,33 @@ export const App = () => {
             <span className="nav-badge" style={{ background: '#FEF3C7', color: '#B45309' }}>
               {adminListings.filter((l) => l.status === ListingStatus.PendingReview).length}
             </span>
+          </button>
+
+          <button
+            className={`nav-item ${activeTab === 'sellers' ? 'active' : ''}`}
+            aria-current={activeTab === 'sellers' ? 'page' : undefined}
+            onClick={() => setActiveTab('sellers')}
+          >
+            <span className="nav-icon"><Icons.Users /></span>
+            <span>Seller Verification</span>
+          </button>
+
+          <button
+            className={`nav-item ${activeTab === 'enquiries' ? 'active' : ''}`}
+            aria-current={activeTab === 'enquiries' ? 'page' : undefined}
+            onClick={() => setActiveTab('enquiries')}
+          >
+            <span className="nav-icon"><Icons.Marketplace /></span>
+            <span>Enquiries</span>
+          </button>
+
+          <button
+            className={`nav-item ${activeTab === 'audit' ? 'active' : ''}`}
+            aria-current={activeTab === 'audit' ? 'page' : undefined}
+            onClick={() => setActiveTab('audit')}
+          >
+            <span className="nav-icon"><Icons.Document /></span>
+            <span>Audit & Activity</span>
           </button>
 
           <button
@@ -1085,6 +1131,10 @@ export const App = () => {
               VIEW 1: EXECUTIVE DASHBOARD
               ===================================================================== */}
           {activeTab === 'dashboard' && (
+            <AdminOverviewView onNavigate={(tab) => setActiveTab(tab)} />
+          )}
+
+          {false && activeTab === 'dashboard' && (
             <div>
               <div className="workspace-intro">
                 <div className="workspace-eyebrow">YOUR DATA AT A GLANCE</div>
@@ -1405,6 +1455,12 @@ export const App = () => {
               />
             </div>
           )}
+
+          {activeTab === 'sellers' && <SellerVerificationView />}
+
+          {activeTab === 'enquiries' && <EnquiryManagementView />}
+
+          {activeTab === 'audit' && <AuditLogView />}
 
           {/* =====================================================================
               VIEW: LEGAL DOCUMENT REVIEW QUEUE

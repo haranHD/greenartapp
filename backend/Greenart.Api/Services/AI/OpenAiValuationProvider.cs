@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Greenart.Api.Configuration;
 using Greenart.Api.Models;
 
@@ -50,8 +51,17 @@ public sealed class OpenAiValuationProvider(
 
             if (!response.IsSuccessStatusCode)
             {
-                logger.LogWarning("OpenAI Responses API failed with HTTP {StatusCode} in {ElapsedMs}ms", (int)response.StatusCode, sw.ElapsedMilliseconds);
-                return MapHttpFailure(response.StatusCode, model, sw.ElapsedMilliseconds);
+                var errorDiagnostics = BuildHttpErrorDiagnostics(response, body, sw.ElapsedMilliseconds);
+                logger.LogWarning(
+                    "OpenAI Responses API failed with HTTP {StatusCode} in {ElapsedMs}ms (x-request-id={RequestId}, cf-ray={CfRay}, errorCode={ErrorCode}, errorMessage={ErrorMessage}, body={SanitizedBody})",
+                    (int)response.StatusCode,
+                    sw.ElapsedMilliseconds,
+                    errorDiagnostics.RequestId ?? "none",
+                    errorDiagnostics.CfRay ?? "none",
+                    errorDiagnostics.ProviderErrorCode ?? "none",
+                    errorDiagnostics.ProviderErrorMessage ?? "none",
+                    errorDiagnostics.SanitizedBody ?? "empty");
+                return MapHttpFailure(response.StatusCode, model, sw.ElapsedMilliseconds, errorDiagnostics);
             }
 
             return ParseApiResponse(body, model, sw.ElapsedMilliseconds, aiOptions.WebSearchEnabled);
@@ -318,16 +328,175 @@ public sealed class OpenAiValuationProvider(
         return (sb.ToString(), refusal, citations);
     }
 
-    private static AiValuationResult MapHttpFailure(HttpStatusCode statusCode, string model, long elapsedMs) =>
-        statusCode switch
+    internal sealed record HttpErrorDiagnostics(
+        string? RequestId,
+        string? CfRay,
+        string? ProviderErrorCode,
+        string? ProviderErrorMessage,
+        string? SanitizedBody);
+
+    internal static HttpErrorDiagnostics BuildHttpErrorDiagnostics(HttpResponseMessage response, string? rawBody, long elapsedMs)
+    {
+        var requestId = TryGetHeader(response, "x-request-id");
+        var cfRay = TryGetHeader(response, "cf-ray");
+        var sanitizedBody = SanitizeErrorBody(rawBody);
+        var (errorCode, errorMessage) = ExtractProviderError(rawBody);
+
+        return new HttpErrorDiagnostics(
+            requestId,
+            cfRay,
+            errorCode,
+            SanitizeErrorBody(errorMessage),
+            sanitizedBody);
+    }
+
+    private static string? TryGetHeader(HttpResponseMessage response, string headerName)
+    {
+        if (response.Headers.TryGetValues(headerName, out var values))
         {
-            HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden =>
-                Failure(AiFailureKind.AuthenticationFailure, "OpenAI authentication failed. Check OPENAI_API_KEY.", model, elapsedMs),
-            HttpStatusCode.TooManyRequests =>
-                Failure(AiFailureKind.QuotaExhausted, "OpenAI rate limit or quota exceeded.", model, elapsedMs),
-            _ =>
-                Failure(AiFailureKind.ProviderError, $"OpenAI API returned HTTP {(int)statusCode}.", model, elapsedMs)
-        };
+            var first = values.FirstOrDefault();
+            if (!string.IsNullOrWhiteSpace(first))
+            {
+                return first.Trim();
+            }
+        }
+
+        if (response.Content.Headers.TryGetValues(headerName, out var contentValues))
+        {
+            var first = contentValues.FirstOrDefault();
+            if (!string.IsNullOrWhiteSpace(first))
+            {
+                return first.Trim();
+            }
+        }
+
+        return null;
+    }
+
+    private static (string? Code, string? Message) ExtractProviderError(string? rawBody)
+    {
+        if (string.IsNullOrWhiteSpace(rawBody))
+        {
+            return (null, null);
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(rawBody);
+            if (!doc.RootElement.TryGetProperty("error", out var errorEl) || errorEl.ValueKind != JsonValueKind.Object)
+            {
+                return (null, null);
+            }
+
+            var code = errorEl.TryGetProperty("code", out var cEl) && cEl.ValueKind == JsonValueKind.String
+                ? cEl.GetString()
+                : (errorEl.TryGetProperty("type", out var tEl) && tEl.ValueKind == JsonValueKind.String ? tEl.GetString() : null);
+            var message = errorEl.TryGetProperty("message", out var mEl) && mEl.ValueKind == JsonValueKind.String
+                ? mEl.GetString()
+                : null;
+            return (code, message);
+        }
+        catch (JsonException)
+        {
+            return (null, null);
+        }
+    }
+
+    private static string? SanitizeErrorBody(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return null;
+        }
+
+        var redacted = Regex.Replace(raw, @"sk-[A-Za-z0-9_\-]+", "[REDACTED_KEY]");
+        redacted = Regex.Replace(redacted, @"Bearer\s+[A-Za-z0-9._\-]+", "Bearer [REDACTED]", RegexOptions.IgnoreCase);
+        redacted = Regex.Replace(redacted, @"\s+", " ").Trim();
+        return redacted.Length > 800 ? redacted[..800] + "..." : redacted;
+    }
+
+    internal static AiValuationResult MapHttpFailure(
+        HttpStatusCode statusCode,
+        string model,
+        long elapsedMs,
+        HttpErrorDiagnostics? diag = null)
+    {
+        var diagnosticSuffix = FormatDiagnosticSuffix(diag);
+        var code = diag?.ProviderErrorCode ?? string.Empty;
+        var message = diag?.ProviderErrorMessage ?? string.Empty;
+
+        switch (statusCode)
+        {
+            case HttpStatusCode.Unauthorized:
+            case HttpStatusCode.Forbidden:
+                return Failure(AiFailureKind.AuthenticationFailure, $"OpenAI authentication failed. Check OPENAI_API_KEY.{diagnosticSuffix}", model, elapsedMs);
+            case HttpStatusCode.PaymentRequired:
+                return Failure(AiFailureKind.BillingExhausted, $"OpenAI billing or credit balance is exhausted.{diagnosticSuffix}", model, elapsedMs);
+            case HttpStatusCode.TooManyRequests:
+                if (IsBillingExhausted(code, message))
+                {
+                    return Failure(AiFailureKind.BillingExhausted, $"OpenAI billing or credit balance is exhausted.{diagnosticSuffix}", model, elapsedMs);
+                }
+
+                return Failure(AiFailureKind.RateLimitExceeded, $"OpenAI API rate limit exceeded.{diagnosticSuffix}", model, elapsedMs);
+            case HttpStatusCode.NotFound:
+                return Failure(AiFailureKind.ModelUnavailable, $"OpenAI model '{model}' is unavailable or not found.{diagnosticSuffix}", model, elapsedMs);
+            case HttpStatusCode.BadRequest when IsModelUnavailable(code, message):
+                return Failure(AiFailureKind.ModelUnavailable, $"OpenAI model '{model}' is unavailable or unsupported for this request.{diagnosticSuffix}", model, elapsedMs);
+            default:
+                var numericCode = (int)statusCode;
+                var kind = numericCode >= 500 ? AiFailureKind.UpstreamServerError : AiFailureKind.ProviderError;
+                var prefix = numericCode >= 500
+                    ? $"OpenAI upstream server error (HTTP {numericCode}, {elapsedMs}ms)."
+                    : $"OpenAI API returned HTTP {numericCode} ({elapsedMs}ms).";
+                return Failure(kind, $"{prefix}{diagnosticSuffix}", model, elapsedMs);
+        }
+    }
+
+    private static bool IsBillingExhausted(string code, string message) =>
+        code.Contains("credit_balance_exhausted", StringComparison.OrdinalIgnoreCase) ||
+        code.Contains("insufficient_quota", StringComparison.OrdinalIgnoreCase) ||
+        code.Contains("billing", StringComparison.OrdinalIgnoreCase) ||
+        message.Contains("credits remaining", StringComparison.OrdinalIgnoreCase) ||
+        message.Contains("billing", StringComparison.OrdinalIgnoreCase) ||
+        message.Contains("insufficient_quota", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsModelUnavailable(string code, string message) =>
+        code.Contains("model_not_found", StringComparison.OrdinalIgnoreCase) ||
+        message.Contains("does not exist", StringComparison.OrdinalIgnoreCase) ||
+        message.Contains("model", StringComparison.OrdinalIgnoreCase) && message.Contains("not", StringComparison.OrdinalIgnoreCase);
+
+    private static string FormatDiagnosticSuffix(HttpErrorDiagnostics? diag)
+    {
+        if (diag is null)
+        {
+            return string.Empty;
+        }
+
+        var parts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(diag.ProviderErrorCode))
+        {
+            parts.Add($"code={diag.ProviderErrorCode}");
+        }
+        if (!string.IsNullOrWhiteSpace(diag.ProviderErrorMessage))
+        {
+            parts.Add($"message={diag.ProviderErrorMessage}");
+        }
+        if (!string.IsNullOrWhiteSpace(diag.RequestId))
+        {
+            parts.Add($"x-request-id={diag.RequestId}");
+        }
+        if (!string.IsNullOrWhiteSpace(diag.CfRay))
+        {
+            parts.Add($"cf-ray={diag.CfRay}");
+        }
+        if (string.IsNullOrWhiteSpace(diag.ProviderErrorMessage) && !string.IsNullOrWhiteSpace(diag.SanitizedBody))
+        {
+            parts.Add($"body={diag.SanitizedBody}");
+        }
+
+        return parts.Count > 0 ? " " + string.Join(" ", parts) : string.Empty;
+    }
 
     private static AiValuationResult Failure(AiFailureKind kind, string message, string? model, long elapsedMs) => new()
     {

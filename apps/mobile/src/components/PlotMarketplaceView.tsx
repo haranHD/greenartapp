@@ -25,12 +25,16 @@ export interface PlotMarketplaceViewProps {
   listings: MarketplaceListing[];
   onSelectListing: (listing: MarketplaceListing) => void;
   onRequestValuationForLocality?: (locality: string) => void;
+  favouriteIds?: string[];
+  onToggleFavourite?: (listingId: string) => void;
 }
 
 export const PlotMarketplaceView: React.FC<PlotMarketplaceViewProps> = ({
   listings,
   onSelectListing,
   onRequestValuationForLocality,
+  favouriteIds = [],
+  onToggleFavourite,
 }) => {
   const { reduced } = useReducedMotion();
   const { width } = useWindowDimensions();
@@ -182,6 +186,29 @@ export const PlotMarketplaceView: React.FC<PlotMarketplaceViewProps> = ({
                 {/* Plot Image Container */}
                 <View style={styles.cardImageContainer}>
                   <PropertyThumbnail uri={listing.images[0]} style={styles.cardImage} />
+                  {onToggleFavourite && (
+                    <TouchableOpacity
+                      style={{
+                        position: 'absolute',
+                        top: 10,
+                        right: 10,
+                        backgroundColor: 'rgba(255,255,255,0.92)',
+                        borderRadius: 999,
+                        paddingHorizontal: 10,
+                        paddingVertical: 5,
+                      }}
+                      onPress={(e: any) => {
+                        e.stopPropagation?.();
+                        onToggleFavourite(listing.id);
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel={favouriteIds.includes(listing.id) ? 'Remove from favourites' : 'Save to favourites'}
+                    >
+                      <Text style={{ fontSize: 13, fontWeight: '700', color: favouriteIds.includes(listing.id) ? '#B91C1C' : '#240046' }}>
+                        {favouriteIds.includes(listing.id) ? '♥ Saved' : '♡ Save'}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
                   <View style={styles.cardBadgeOverlay}>
                     <View style={styles.usageTag}>
                       <Text style={styles.usageTagText}>{listing.landUsage}</Text>

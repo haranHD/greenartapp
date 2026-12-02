@@ -43,6 +43,47 @@ export enum SellerType {
   LicensedAgent = 'LicensedAgent',
 }
 
+export enum SellerStatus {
+  NotApplied = 'NotApplied',
+  PendingReview = 'PendingReview',
+  NeedsInformation = 'NeedsInformation',
+  Approved = 'Approved',
+  Rejected = 'Rejected',
+  Suspended = 'Suspended',
+}
+
+export interface SellerApplicationDetails {
+  applicantName: string;
+  sellerType: SellerType;
+  contactInformation: string;
+  operatingDistrict: string;
+  operatingLocality?: string | null;
+  businessDetails?: string | null;
+  authorisationInformation?: string | null;
+  declaresAccuracy: boolean;
+}
+
+export interface SellerApplicationDto {
+  id: string;
+  userId: string;
+  details: SellerApplicationDetails;
+  status: SellerStatus;
+  applicantFeedback?: string | null;
+  createdAtUtc: string;
+  submittedAtUtc: string;
+  updatedAtUtc: string;
+  reviewedAtUtc?: string | null;
+  version: number;
+}
+
+export interface SellerStatusDto {
+  status: SellerStatus;
+  application?: SellerApplicationDto | null;
+  approvedAtUtc?: string | null;
+  suspendedAtUtc?: string | null;
+  suspensionReason?: string | null;
+}
+
 /**
  * Document reference associated with a plot listing.
  */

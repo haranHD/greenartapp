@@ -49,13 +49,27 @@ public sealed class ClaudeValuationProvider(
             var body = await response.Content.ReadAsStringAsync(cts.Token);
             sw.Stop();
 
+            var requestId = response.Headers.TryGetValues("request-id", out var reqIds)
+                ? reqIds.FirstOrDefault()
+                : null;
+            var upstreamStatus = (int)response.StatusCode;
+
             if (!response.IsSuccessStatusCode)
             {
-                logger.LogWarning("Anthropic Messages API failed with HTTP {StatusCode} in {ElapsedMs}ms", (int)response.StatusCode, sw.ElapsedMilliseconds);
-                return MapHttpFailure(response.StatusCode, model, sw.ElapsedMilliseconds);
+                logger.LogWarning(
+                    "Anthropic Messages API failed with HTTP {StatusCode} (RequestId={RequestId}) in {ElapsedMs}ms",
+                    upstreamStatus, requestId ?? "none", sw.ElapsedMilliseconds);
+                return MapHttpFailure(response.StatusCode, model, sw.ElapsedMilliseconds, requestId, upstreamStatus);
             }
 
-            return ParseApiResponse(body, model, sw.ElapsedMilliseconds, aiOptions.WebSearchEnabled);
+            var parsed = ParseApiResponse(body, model, sw.ElapsedMilliseconds, aiOptions.WebSearchEnabled, requestId, upstreamStatus);
+            var d = parsed.Diagnostics;
+            logger.LogInformation(
+                "Claude Messages API completed: Success={Success}, HttpStatus={HttpStatus}, RequestId={RequestId}, StopReason={StopReason}, WebSearchCount={WebSearchCount}, InputTokens={InputTokens}, OutputTokens={OutputTokens}, CacheCreate={CacheCreate}, CacheRead={CacheRead}, EstimatedCostUsd={EstimatedCostUsd}, ElapsedMs={ElapsedMs}",
+                parsed.IsSuccess, d.UpstreamHttpStatusCode, d.RequestId ?? "none", d.CompletionStatus,
+                d.WebSearchCount, d.InputTokens, d.OutputTokens, d.CacheCreationInputTokens,
+                d.CacheReadInputTokens, d.EstimatedCostUsd, d.ElapsedMilliseconds);
+            return parsed;
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -71,7 +85,7 @@ public sealed class ClaudeValuationProvider(
         }
     }
 
-    private object BuildRequestPayload(ValuationContext context, string model)
+    internal object BuildRequestPayload(ValuationContext context, string model)
     {
         var tools = aiOptions.WebSearchEnabled
             ? new object[]
@@ -87,7 +101,7 @@ public sealed class ClaudeValuationProvider(
 
         var formattingGuide = """
 
-            After completing web search, return a single valid JSON object (no markdown fences) with this exact structure:
+            After completing web search, return ONLY a single compact valid JSON object (no markdown fences, no introductory text, concise estimationBasis and summary, no duplicate source URLs, and at most 5 relevant nearbyComparisons) with this exact structure:
             {
               "developmentAssessment": {
                 "status": "Highly Developed | Rapidly Developing | Moderately Developing | Limited Development | Unknown",
@@ -135,6 +149,8 @@ public sealed class ClaudeValuationProvider(
         {
             model,
             max_tokens = aiOptions.MaxOutputTokens,
+            thinking = new { type = "adaptive" },
+            output_config = new { effort = "medium" },
             tools,
             messages = new object[]
             {
@@ -151,7 +167,9 @@ public sealed class ClaudeValuationProvider(
         string jsonBody,
         string model,
         long elapsedMs,
-        bool webSearchRequired)
+        bool webSearchRequired,
+        string? requestId = null,
+        int? upstreamHttpStatusCode = 200)
     {
         try
         {
@@ -159,8 +177,9 @@ public sealed class ClaudeValuationProvider(
             var root = doc.RootElement;
 
             var stopReason = root.TryGetProperty("stop_reason", out var srEl) ? srEl.GetString() ?? "unknown" : "unknown";
-            var (inputTokens, outputTokens) = ExtractUsage(root);
+            var (inputTokens, outputTokens, cacheCreationTokens, cacheReadTokens) = ExtractUsage(root);
             var (textBuilder, citations, webSearchCount, toolError) = InspectContentBlocks(root);
+            var estimatedCostUsd = EstimateCostUsd(model, inputTokens, outputTokens, cacheCreationTokens, cacheReadTokens, webSearchCount);
 
             var diagnostics = new AiProviderDiagnostics
             {
@@ -171,7 +190,12 @@ public sealed class ClaudeValuationProvider(
                 WebSearchCount = webSearchCount,
                 ElapsedMilliseconds = elapsedMs,
                 InputTokens = inputTokens,
-                OutputTokens = outputTokens
+                OutputTokens = outputTokens,
+                CacheCreationInputTokens = cacheCreationTokens,
+                CacheReadInputTokens = cacheReadTokens,
+                RequestId = requestId,
+                EstimatedCostUsd = estimatedCostUsd,
+                UpstreamHttpStatusCode = upstreamHttpStatusCode
             };
 
             if (!string.IsNullOrWhiteSpace(toolError))
@@ -193,6 +217,18 @@ public sealed class ClaudeValuationProvider(
                     IsSuccess = false,
                     FailureKind = AiFailureKind.InvalidOrIncompleteResponse,
                     ErrorMessage = "Claude refused to fulfill the valuation request.",
+                    ProviderName = ProviderId,
+                    Diagnostics = diagnostics
+                };
+            }
+
+            if (string.Equals(stopReason, "pause_turn", StringComparison.OrdinalIgnoreCase))
+            {
+                return new AiValuationResult
+                {
+                    IsSuccess = false,
+                    FailureKind = AiFailureKind.InvalidOrIncompleteResponse,
+                    ErrorMessage = "Claude paused mid-turn (stop_reason 'pause_turn') before completing the valuation.",
                     ProviderName = ProviderId,
                     Diagnostics = diagnostics
                 };
@@ -256,16 +292,51 @@ public sealed class ClaudeValuationProvider(
         }
     }
 
-    private static (int? Input, int? Output) ExtractUsage(JsonElement root)
+    private static (int? Input, int? Output, int? CacheCreation, int? CacheRead) ExtractUsage(JsonElement root)
     {
         if (!root.TryGetProperty("usage", out var usage) || usage.ValueKind != JsonValueKind.Object)
         {
-            return (null, null);
+            return (null, null, null, null);
         }
 
         int? input = usage.TryGetProperty("input_tokens", out var iEl) && iEl.TryGetInt32(out var iv) ? iv : null;
         int? output = usage.TryGetProperty("output_tokens", out var oEl) && oEl.TryGetInt32(out var ov) ? ov : null;
-        return (input, output);
+        int? cacheCreation = usage.TryGetProperty("cache_creation_input_tokens", out var ccEl) && ccEl.TryGetInt32(out var ccv) ? ccv : null;
+        int? cacheRead = usage.TryGetProperty("cache_read_input_tokens", out var crEl) && crEl.TryGetInt32(out var crv) ? crv : null;
+        return (input, output, cacheCreation, cacheRead);
+    }
+
+    internal static decimal? EstimateCostUsd(
+        string? model,
+        int? inputTokens,
+        int? outputTokens,
+        int? cacheCreationTokens,
+        int? cacheReadTokens,
+        int webSearchCount)
+    {
+        if (inputTokens is null && outputTokens is null && webSearchCount <= 0)
+        {
+            return null;
+        }
+
+        var m = model ?? string.Empty;
+        if (!m.Contains("haiku", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var totalInputContext = (inputTokens ?? 0) + (cacheCreationTokens ?? 0) + (cacheReadTokens ?? 0);
+        var isExtended = totalInputContext > 100_000;
+        var inputRatePerMillion = isExtended ? 0.50m : 0.10m;
+        var outputRatePerMillion = isExtended ? 2.50m : 0.50m;
+
+        var inputCost = ((inputTokens ?? 0) / 1_000_000m) * inputRatePerMillion
+                        + ((cacheCreationTokens ?? 0) / 1_000_000m) * (inputRatePerMillion * 1.25m)
+                        + ((cacheReadTokens ?? 0) / 1_000_000m) * (inputRatePerMillion * 0.10m);
+        var outputCost = ((outputTokens ?? 0) / 1_000_000m) * outputRatePerMillion;
+        var searchCost = webSearchCount * 0.01m;
+
+        return decimal.Round(inputCost + outputCost + searchCost, 6);
     }
 
     private static (StringBuilder Text, List<AiSourceReference> Citations, int WebSearchCount, string? ToolError) InspectContentBlocks(JsonElement root)
@@ -333,18 +404,29 @@ public sealed class ClaudeValuationProvider(
         return (sb, citations, webSearchCount, toolError);
     }
 
-    private static AiValuationResult MapHttpFailure(HttpStatusCode statusCode, string model, long elapsedMs) =>
+    private static AiValuationResult MapHttpFailure(
+        HttpStatusCode statusCode,
+        string model,
+        long elapsedMs,
+        string? requestId = null,
+        int? upstreamHttpStatusCode = null) =>
         statusCode switch
         {
             HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden =>
-                Failure(AiFailureKind.AuthenticationFailure, "Anthropic authentication failed. Check ANTHROPIC_API_KEY.", model, elapsedMs),
+                Failure(AiFailureKind.AuthenticationFailure, "Anthropic authentication failed. Check ANTHROPIC_API_KEY.", model, elapsedMs, requestId, upstreamHttpStatusCode ?? (int)statusCode),
             HttpStatusCode.TooManyRequests =>
-                Failure(AiFailureKind.QuotaExhausted, "Anthropic rate limit or quota exceeded.", model, elapsedMs),
+                Failure(AiFailureKind.QuotaExhausted, "Anthropic rate limit or quota exceeded.", model, elapsedMs, requestId, upstreamHttpStatusCode ?? (int)statusCode),
             _ =>
-                Failure(AiFailureKind.ProviderError, $"Anthropic API returned HTTP {(int)statusCode}.", model, elapsedMs)
+                Failure(AiFailureKind.ProviderError, $"Anthropic API returned HTTP {(int)statusCode}.", model, elapsedMs, requestId, upstreamHttpStatusCode ?? (int)statusCode)
         };
 
-    private static AiValuationResult Failure(AiFailureKind kind, string message, string? model, long elapsedMs) => new()
+    private static AiValuationResult Failure(
+        AiFailureKind kind,
+        string message,
+        string? model,
+        long elapsedMs,
+        string? requestId = null,
+        int? upstreamHttpStatusCode = null) => new()
     {
         IsSuccess = false,
         FailureKind = kind,
@@ -355,7 +437,9 @@ public sealed class ClaudeValuationProvider(
             Provider = ProviderId,
             Model = model,
             CompletionStatus = kind.ToString(),
-            ElapsedMilliseconds = elapsedMs
+            ElapsedMilliseconds = elapsedMs,
+            RequestId = requestId,
+            UpstreamHttpStatusCode = upstreamHttpStatusCode
         }
     };
 }
