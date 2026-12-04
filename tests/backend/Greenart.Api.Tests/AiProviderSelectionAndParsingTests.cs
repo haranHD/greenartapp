@@ -245,6 +245,15 @@ public sealed class AiProviderSelectionAndParsingTests
             ]
         };
 
+        const string verifiedExcerpt = "Residential plot in Bhavani, 5 cents, INR 1500000";
+        const string listingUrl = "https://www.99acres.com/bhavani";
+        aiResult.Citations.Add(new AiSourceReference { Url = listingUrl, CitedText = verifiedExcerpt });
+        aiResult.NearbyComparisons.Add(new AiNearbyComparison
+        {
+            LandCategory = LandCategories.Residential, Locality = "Bhavani", District = "Erode",
+            SourceUrl = listingUrl, PropertyExtent = "5 cents", TotalAskingPriceInr = 1_500_000m, EvidenceExcerpt = verifiedExcerpt
+        });
+
         var response = ValuationService.BuildValidatedResponse(
             request,
             location,
@@ -261,7 +270,7 @@ public sealed class AiProviderSelectionAndParsingTests
         Assert.Equal("Live", residential.Origin);
         Assert.Null(residential.ExpiresUtc);
         Assert.NotNull(residential.Central);
-        Assert.Equal("AreaLevelAskingRates", residential.Coverage?.Policy);
+        Assert.Equal("AreaLevelIndicativeRate", residential.Coverage?.Policy);
         Assert.Equal(12, residential.ExtentValues?.Count);
 
         var commercial = response.Categories.Single(c => c.Category == LandCategories.Commercial);
@@ -324,8 +333,14 @@ public sealed class AiProviderSelectionAndParsingTests
         Assert.DoesNotContain("sk-proj-secret123456", diag.SanitizedBody ?? string.Empty);
     }
 
-    [Fact]
-    public void ClaudeBuildRequestPayload_UsesAdaptiveThinkingMediumEffortAndNoLegacySamplingParams()
+    [Theory]
+    [InlineData(null, AnthropicProviderOptions.BasicWebSearch, false, false)]
+    [InlineData(AnthropicProviderOptions.BasicWebSearch, AnthropicProviderOptions.BasicWebSearch, false, false)]
+    [InlineData(AnthropicProviderOptions.FilteredWebSearch, AnthropicProviderOptions.FilteredWebSearch, true, false)]
+    [InlineData(AnthropicProviderOptions.FilteredWebSearchWithResponseInclusion,
+        AnthropicProviderOptions.FilteredWebSearchWithResponseInclusion, true, true)]
+    public void ClaudeBuildRequestPayload_UsesOnlySelectedToolWithCompactPrompt(
+        string? configuredVersion, string expectedVersion, bool filtered, bool includesResults)
     {
         var options = new AiOptions
         {
@@ -335,6 +350,9 @@ public sealed class AiProviderSelectionAndParsingTests
             MaxOutputTokens = 16384,
             Anthropic = new AnthropicProviderOptions { ApiKey = "sk-ant-test", Model = "claude-haiku-5-5" }
         };
+        if (configuredVersion is not null)
+            options.Anthropic.WebSearchToolVersion = configuredVersion;
+
         var provider = new ClaudeValuationProvider(new HttpClient(), options, NullLogger<ClaudeValuationProvider>.Instance);
         var ctx = new ValuationContext
         {
@@ -353,16 +371,138 @@ public sealed class AiProviderSelectionAndParsingTests
         Assert.Equal(16384, root.GetProperty("max_tokens").GetInt32());
         Assert.Equal("adaptive", root.GetProperty("thinking").GetProperty("type").GetString());
         Assert.Equal("medium", root.GetProperty("output_config").GetProperty("effort").GetString());
-        Assert.Equal("web_search_20250305", root.GetProperty("tools")[0].GetProperty("type").GetString());
+        var searchTool = Assert.Single(root.GetProperty("tools").EnumerateArray());
+        Assert.Equal(expectedVersion, searchTool.GetProperty("type").GetString());
+        Assert.Equal(filtered, searchTool.TryGetProperty("allowed_callers", out var callers));
+        Assert.Equal(includesResults, searchTool.TryGetProperty("response_inclusion", out var inclusion));
+        if (filtered)
+            Assert.Equal("code_execution_20260120", Assert.Single(callers.EnumerateArray()).GetString());
+        if (includesResults)
+            Assert.Equal("full", inclusion.GetString());
+        Assert.Equal("IN", searchTool.GetProperty("user_location").GetProperty("country").GetString());
+        Assert.Equal("Erode", searchTool.GetProperty("user_location").GetProperty("city").GetString());
+        Assert.False(searchTool.TryGetProperty("query", out _));
+        var prompt = root.GetProperty("messages")[0].GetProperty("content").GetString();
+        Assert.Contains("evidenceExcerpt", prompt);
+        Assert.DoesNotContain("centralPerCent", prompt);
+        Assert.DoesNotContain("developmentAssessment", prompt);
         Assert.Equal(5, root.GetProperty("tools")[0].GetProperty("max_uses").GetInt32());
         Assert.False(root.TryGetProperty("temperature", out _));
         Assert.False(root.TryGetProperty("top_p", out _));
         Assert.False(root.TryGetProperty("top_k", out _));
     }
 
+    [Fact]
+    public async Task ClaudeToolInputError_IsReturnedWithoutRetryOrCompatibilityFallback()
+    {
+        var options = new AiOptions
+        {
+            Provider = "Claude",
+            Anthropic = new AnthropicProviderOptions
+            {
+                ApiKey = "fixture-key", Model = "claude-haiku-5-5",
+                WebSearchToolVersion = AnthropicProviderOptions.FilteredWebSearchWithResponseInclusion
+            }
+        };
+        using var handler = new SearchErrorHandler();
+        using var client = new HttpClient(handler);
+        var provider = new ClaudeValuationProvider(client, options, NullLogger<ClaudeValuationProvider>.Instance);
+        var context = new ValuationContext
+        {
+            ResearchDate = "2026-12-03", MasterPrompt = "Fixture prompt",
+            Location = new ResolvedLocation { Locality = "Sanisanthai", State = "Tamil Nadu" },
+            AreaContext = new AreaContextInfo()
+        };
+        var result = await provider.GenerateValuationAsync(context, CancellationToken.None);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(AiFailureKind.WebSearchToolFailure, result.FailureKind);
+        Assert.Equal(AnthropicProviderOptions.FilteredWebSearchWithResponseInclusion, Assert.Single(handler.ToolVersions));
+        Assert.Equal(AnthropicProviderOptions.FilteredWebSearchWithResponseInclusion, result.Diagnostics.WebSearchToolVersion);
+        Assert.Equal(0, result.Diagnostics.BilledWebSearchCount);
+
+        options.Anthropic.WebSearchToolVersion = "unsupported";
+        var validation = options.ValidateSelectedProvider();
+        Assert.False(validation.IsValid);
+        Assert.Contains("ANTHROPIC_WEB_SEARCH_TOOL_VERSION", validation.ErrorMessage);
+        var selector = new AiProviderSelector(options,
+            new OpenAiValuationProvider(client, options, NullLogger<OpenAiValuationProvider>.Instance), provider);
+        var selected = selector.SelectConfiguredProvider();
+        Assert.Null(selected.Provider);
+        Assert.Equal(AiFailureKind.ProviderNotConfigured, selected.FailureKind);
+        var invalidResult = await provider.GenerateValuationAsync(context, CancellationToken.None);
+        Assert.False(invalidResult.IsSuccess);
+        Assert.Single(handler.ToolVersions);
+    }
+
+    private sealed class SearchErrorHandler : HttpMessageHandler
+    {
+        public List<string> ToolVersions { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            using var payload = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
+            ToolVersions.Add(payload.RootElement.GetProperty("tools")[0].GetProperty("type").GetString()!);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""
+                    {"model":"claude-haiku-5-5","stop_reason":"end_turn",
+                     "usage":{"input_tokens":100,"output_tokens":20,"server_tool_use":{"web_search_requests":0}},
+                     "content":[{"type":"server_tool_use","name":"web_search"},
+                       {"type":"web_search_tool_result","content":{"type":"web_search_tool_result_error","error_code":"invalid_tool_input"}}]}
+                    """)
+            };
+        }
+    }
+
+    [Theory]
+    [InlineData(100000, 0, 0, 0, "0.0605")]
+    [InlineData(100000, 0, 1, 0, "0.1025")]
+    [InlineData(96000, 3000, 1000, 1000, "0.060560")]
+    [InlineData(96000, 3000, 1001, 1000, "0.102800")]
+    public void HaikuCost_UsesAllPromptTokensAndCacheWriteDurations(
+        int input, int writes, int reads, int hourlyWrites, string expected)
+    {
+        Assert.Equal(decimal.Parse(expected, System.Globalization.CultureInfo.InvariantCulture),
+            ClaudeValuationProvider.EstimateCostUsd("claude-haiku-5-5", input, 1000, writes, reads, 5, hourlyWrites));
+        Assert.Null(ClaudeValuationProvider.EstimateCostUsd("claude-haiku-4-5", input, 1000, writes, reads, 5, hourlyWrites));
+    }
+
+    [Fact]
+    public void ClaudeParseApiResponse_PreservesEnhancedFailureTelemetry()
+    {
+        const string json = """
+        {"model":"claude-haiku-5-5","stop_reason":"max_tokens",
+         "usage":{"input_tokens":102692,"output_tokens":17219,"output_tokens_details":{"thinking_tokens":12000},
+                  "cache_creation_input_tokens":0,"cache_read_input_tokens":0,"server_tool_use":{"web_search_requests":7}},
+         "content":[
+            {"type":"server_tool_use","name":"web_search","caller":{"type":"code_execution_20260120"},
+               "input":{"query":"Erode residential land"}},
+            {"type":"web_search_tool_result","content":[{"url":"https://example.com/listing","title":"Listing","encrypted_content":"opaque"}]},
+            {"type":"text","text":"{\"nearbyComparisons\":[", "citations":[{"url":"https://example.com/listing","cited_text":"Residential land"}]}
+         ]}
+        """;
+        var result = ClaudeValuationProvider.ParseApiResponse(json, "requested-alias", 73721,
+            webSearchRequired: true, requestedMaxOutputTokens: 16384);
+        Assert.False(result.IsSuccess);
+        Assert.Empty(result.NearbyComparisons);
+        Assert.Equal("claude-haiku-5-5", result.Diagnostics.Model);
+        Assert.Equal(7, result.Diagnostics.WebSearchCount);
+        Assert.Equal(7, result.Diagnostics.BilledWebSearchCount);
+        Assert.Equal(["Erode residential land"], result.Diagnostics.WebSearchQueries);
+        Assert.Equal(102692, result.Diagnostics.TotalInputTokens);
+        Assert.Equal(17219, result.Diagnostics.OutputTokens);
+        Assert.Equal(12000, result.Diagnostics.ThinkingOutputTokens);
+        Assert.Equal(16384, result.Diagnostics.RequestedMaxOutputTokens);
+        Assert.Equal(1, result.Diagnostics.RetrievedSearchResultCount);
+        Assert.Equal(1, result.Diagnostics.NativeCitationExcerptCount);
+        Assert.Equal(0.164394m, result.Diagnostics.EstimatedCostUsd);
+    }
+
     [Theory]
     [InlineData("max_tokens")]
     [InlineData("pause_turn")]
+    [InlineData("end_turn")]
     public void ClaudeParseApiResponse_CapturesUsageAndCostOnIncompleteStopReason(string stopReason)
     {
         var json = $$"""

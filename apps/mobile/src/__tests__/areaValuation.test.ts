@@ -44,6 +44,62 @@ test('area valuation sends only the confirmed coordinates and parses partial ava
   }
 });
 
+test('area valuation preserves regional points and unavailable evidence diagnostics', async () => {
+  const original = global.fetch;
+  try {
+    global.fetch = async () => Response.json({
+      selectedLocation: palani,
+      categories: [
+        { ...categories[0], origin: 'Live', expiresUtc: null, low: null, high: null,
+          localityScope: 'BroaderMarket', coverage: { policy: 'AreaLevelIndicativeRate' } },
+        { ...categories[1], origin: 'Live', status: 'Unavailable', totalCandidateCount: 1,
+          usableComparablesCount: 0, rejectedComparablesCount: 1, rejectionReasons: ['Missing asking price'] },
+        ...categories.slice(2),
+      ],
+    });
+    const result = await mobileApi.getAreaValuation(palani, 'offline-token');
+    assert.equal(result.categories[0].localityScope, 'BroaderMarket');
+    assert.equal(result.categories[0].central?.perCent, 200000);
+    assert.equal(result.categories[0].high, null);
+    assert.equal(result.categories[1].rejectedComparablesCount, 1);
+    assert.deepEqual(result.categories[1].rejectionReasons, ['Missing asking price']);
+    assert.equal(result.categories[1].central, null);
+  } finally {
+    global.fetch = original;
+  }
+});
+
+test('Tavily-backed valuation retains point estimates, source details and unavailable categories', async () => {
+  const original = global.fetch;
+  try {
+    global.fetch = async () => Response.json({
+      selectedLocation: palani,
+      researchDate: '2026-12-04',
+      categories: categories.map((row, index) => index === 0 ? {
+        ...row, origin: 'Live', expiresUtc: null, provider: 'Claude',
+        low: null, high: null, reliability: 'Low', localityScope: 'NearbyMarket',
+        usableComparablesCount: 1, sources: [{ source: 'Fixture listing', url: 'https://example.com/listing' }],
+        coverage: { policy: 'AreaLevelIndicativeRate' },
+        extentValues: [{ label: '1 cent', extentInCents: 1, centralTotalInr: 200000 }],
+      } : { ...row, status: 'Unavailable', localityScope: 'Insufficient', usableComparablesCount: 0 }),
+      diagnostics: { research: { provider: 'Tavily', searches: 5, extractionSuccesses: 1 } },
+      nearbyComparisons: [{ propertyExtent: '1 acre 41 cents', normalizedPricePerCentInr: 200000,
+        isValidatedEvidence: true, sourceUrl: 'https://example.com/listing' }],
+      developmentAssessment: { status: 'Unknown', growthIndicators: [], sources: [] },
+    });
+    const result = await mobileApi.getAreaValuation(palani, 'offline-token');
+    assert.equal(result.categories.filter(row => row.status === 'Available').length, 1);
+    assert.equal(result.categories[0].low, null);
+    assert.equal(result.categories[0].high, null);
+    assert.equal(result.categories[0].extentValues?.[0]?.centralTotalInr, 200000);
+    assert.equal(result.categories[0].sources?.[0]?.url, 'https://example.com/listing');
+    assert.equal(result.nearbyComparisons?.[0]?.isValidatedEvidence, true);
+    assert.equal(result.developmentAssessment?.status, 'Unknown');
+  } finally {
+    global.fetch = original;
+  }
+});
+
 test('nearby listings use only the spatial endpoint and return an empty result without a fallback', async () => {
   const original = global.fetch;
   try {

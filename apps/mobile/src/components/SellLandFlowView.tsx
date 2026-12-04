@@ -434,726 +434,726 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
       return;
     }
 
-          setSubmitting(true);
+    setSubmitting(true);
     setMediaError(null);
     try {
-            let draftId = activeDraftId;
-            if(!draftId) {
-              const title = `${parsedExtent} Cents ${landUsage} Plot in ${locality.trim()}`;
-              const desc = description.trim() || `Clear title ${landUsage.toLowerCase()} plot in ${locality.trim()}, ${district.trim()}. Extent: ${parsedExtent} Cents (${computedExtentSqFt} sq.ft). Road width: ${roadWidthFeet} ft.`;
-              const draft = await mobileApi.createPropertyDraft({
-                title,
-                description: desc,
-                landUsage: String(landUsage),
-                area: parsedExtent,
-                areaUnit: 'Cents',
-                askingPriceTotal: parsedTotal,
-                latitude: 11.0168,
-                longitude: 76.9558,
-                locality: locality.trim(),
-                taluk: taluk.trim() || undefined,
-                district: district.trim(),
-                state: 'Tamil Nadu',
-                streetAddress: streetAddress.trim() || undefined,
-                surveyNumber: surveyNumber.trim() || undefined,
-    roadWidthFeet: parseFloat(roadWidthFeet) || 30,
+      let draftId = activeDraftId;
+      if (!draftId) {
+        const title = `${parsedExtent} Cents ${landUsage} Plot in ${locality.trim()}`;
+        const desc = description.trim() || `Clear title ${landUsage.toLowerCase()} plot in ${locality.trim()}, ${district.trim()}. Extent: ${parsedExtent} Cents (${computedExtentSqFt} sq.ft). Road width: ${roadWidthFeet} ft.`;
+        const draft = await mobileApi.createPropertyDraft({
+          title,
+          description: desc,
+          landUsage: String(landUsage),
+          area: parsedExtent,
+          areaUnit: 'Cents',
+          askingPriceTotal: parsedTotal,
+          latitude: 11.0168,
+          longitude: 76.9558,
+          locality: locality.trim(),
+          taluk: taluk.trim() || undefined,
+          district: district.trim(),
+          state: 'Tamil Nadu',
+          streetAddress: streetAddress.trim() || undefined,
+          surveyNumber: surveyNumber.trim() || undefined,
+          roadWidthFeet: parseFloat(roadWidthFeet) || 30,
         }, token);
-  draftId = draft.id as string;
-  setActiveDraftId(draftId);
-}
+        draftId = draft.id as string;
+        setActiveDraftId(draftId);
+      }
 
-  let allUploadsOk = true;
-  for (const photo of queuedPhotos) {
-    if (photo.status === 'uploaded') continue;
-    const ok = await uploadQueuedItem(draftId, photo, 'Photo', token);
-    if (!ok) allUploadsOk = false;
-  }
-  for (const doc of queuedDocs) {
-    if (doc.status === 'uploaded') continue;
-    const ok = await uploadQueuedItem(draftId, doc, 'VerificationDocument', token);
-    if (!ok) allUploadsOk = false;
-  }
+      let allUploadsOk = true;
+      for (const photo of queuedPhotos) {
+        if (photo.status === 'uploaded') continue;
+        const ok = await uploadQueuedItem(draftId, photo, 'Photo', token);
+        if (!ok) allUploadsOk = false;
+      }
+      for (const doc of queuedDocs) {
+        if (doc.status === 'uploaded') continue;
+        const ok = await uploadQueuedItem(draftId, doc, 'VerificationDocument', token);
+        if (!ok) allUploadsOk = false;
+      }
 
-  if (!allUploadsOk) {
-    setMediaError('Some files failed to upload. Your draft is saved—tap Retry on failed files and submit again.');
-    return;
-  }
+      if (!allUploadsOk) {
+        setMediaError('Some files failed to upload. Your draft is saved—tap Retry on failed files and submit again.');
+        return;
+      }
 
-  if (status === ListingStatus.PendingReview) {
-    await mobileApi.submitPropertyForReview(draftId, token);
-    alert('Your plot and media have been submitted for administrative review.');
-  } else {
-    alert('Your plot draft and uploaded media have been saved.');
-  }
+      if (status === ListingStatus.PendingReview) {
+        await mobileApi.submitPropertyForReview(draftId, token);
+        alert('Your plot and media have been submitted for administrative review.');
+      } else {
+        alert('Your plot draft and uploaded media have been saved.');
+      }
 
-  setActiveDraftId(null);
-  setQueuedPhotos([]);
-  setQueuedDocs([]);
-  await onRefreshSellerListings?.();
-  setActiveSubTab('workspace');
-} catch (err: any) {
-  alert(err?.message || 'Unable to save or submit property listing.');
-} finally {
-  setSubmitting(false);
-}
+      setActiveDraftId(null);
+      setQueuedPhotos([]);
+      setQueuedDocs([]);
+      await onRefreshSellerListings?.();
+      setActiveSubTab('workspace');
+    } catch (err: any) {
+      alert(err?.message || 'Unable to save or submit property listing.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-return (
-  <ScrollView style={styles.container} contentContainerStyle={styles.contentContainer} keyboardShouldPersistTaps="handled">
-    <ScreenEntrance>
-      {/* Top Header */}
-      <View style={styles.header}>
-        <View style={styles.badge}>
-          <Text style={styles.badgeText}>LAND OWNER WORKSPACE</Text>
-        </View>
-        <Text style={styles.title}>Sell Land & Track Plots</Text>
-        <Text style={styles.subtitle}>
-          Direct institutional marketplace. List your plot with genuine survey numbers and title documents for verified buyers.
-        </Text>
-      </View>
-
-      {/* Seller Verification Status & Onboarding Card */}
-      <View style={styles.sellerVerificationCard}>
-        <View style={styles.sellerHeaderRow}>
-          <View style={{ flex: 1, gap: 2 }}>
-            <Text style={styles.sellerCardEyebrow}>SELLER VERIFICATION</Text>
-            <Text style={styles.sellerCardTitle}>
-              {sellerStatus?.status === SellerStatus.Approved
-                ? 'Approved Verified Seller'
-                : sellerStatus?.status === SellerStatus.PendingReview
-                  ? 'Application Under Review'
-                  : sellerStatus?.status === SellerStatus.Rejected
-                    ? 'Application Rejected'
-                    : sellerStatus?.status === SellerStatus.NeedsInformation
-                      ? 'Corrections Requested'
-                      : sellerStatus?.status === SellerStatus.Suspended
-                        ? 'Seller Access Suspended'
-                        : 'Apply for Seller Access'}
-            </Text>
+  return (
+    <ScrollView style={styles.container} contentContainerStyle={styles.contentContainer} keyboardShouldPersistTaps="handled">
+      <ScreenEntrance>
+        {/* Top Header */}
+        <View style={styles.header}>
+          <View style={styles.badge}>
+            <Text style={styles.badgeText}>LAND OWNER WORKSPACE</Text>
           </View>
-          <View
-            style={[
-              styles.sellerStatusBadge,
-              sellerStatus?.status === SellerStatus.Approved && styles.sellerBadgeApproved,
-              sellerStatus?.status === SellerStatus.PendingReview && styles.sellerBadgePending,
-              (sellerStatus?.status === SellerStatus.Rejected || sellerStatus?.status === SellerStatus.Suspended) && styles.sellerBadgeRejected,
-            ]}
-          >
-            <Text style={styles.sellerStatusBadgeText}>
-              {sellerStatus?.status === SellerStatus.Approved
-                ? 'Approved'
-                : sellerStatus?.status === SellerStatus.PendingReview
-                  ? 'Pending Review'
-                  : sellerStatus?.status === SellerStatus.Rejected
-                    ? 'Rejected'
-                    : sellerStatus?.status === SellerStatus.NeedsInformation
-                      ? 'Needs Info'
-                      : sellerStatus?.status === SellerStatus.Suspended
-                        ? 'Suspended'
-                        : 'Not Applied'}
-            </Text>
-          </View>
+          <Text style={styles.title}>Sell Land & Track Plots</Text>
+          <Text style={styles.subtitle}>
+            Direct institutional marketplace. List your plot with genuine survey numbers and title documents for verified buyers.
+          </Text>
         </View>
 
-        {loadingSellerStatus && <ActivityIndicator size="small" color={P.violet} />}
-        {sellerError && <Text accessibilityRole="alert" style={styles.sellerErrorText}>{sellerError}</Text>}
+        {/* Seller Verification Status & Onboarding Card */}
+        <View style={styles.sellerVerificationCard}>
+          <View style={styles.sellerHeaderRow}>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={styles.sellerCardEyebrow}>SELLER VERIFICATION</Text>
+              <Text style={styles.sellerCardTitle}>
+                {sellerStatus?.status === SellerStatus.Approved
+                  ? 'Approved Verified Seller'
+                  : sellerStatus?.status === SellerStatus.PendingReview
+                    ? 'Application Under Review'
+                    : sellerStatus?.status === SellerStatus.Rejected
+                      ? 'Application Rejected'
+                      : sellerStatus?.status === SellerStatus.NeedsInformation
+                        ? 'Corrections Requested'
+                        : sellerStatus?.status === SellerStatus.Suspended
+                          ? 'Seller Access Suspended'
+                          : 'Apply for Seller Access'}
+              </Text>
+            </View>
+            <View
+              style={[
+                styles.sellerStatusBadge,
+                sellerStatus?.status === SellerStatus.Approved && styles.sellerBadgeApproved,
+                sellerStatus?.status === SellerStatus.PendingReview && styles.sellerBadgePending,
+                (sellerStatus?.status === SellerStatus.Rejected || sellerStatus?.status === SellerStatus.Suspended) && styles.sellerBadgeRejected,
+              ]}
+            >
+              <Text style={styles.sellerStatusBadgeText}>
+                {sellerStatus?.status === SellerStatus.Approved
+                  ? 'Approved'
+                  : sellerStatus?.status === SellerStatus.PendingReview
+                    ? 'Pending Review'
+                    : sellerStatus?.status === SellerStatus.Rejected
+                      ? 'Rejected'
+                      : sellerStatus?.status === SellerStatus.NeedsInformation
+                        ? 'Needs Info'
+                        : sellerStatus?.status === SellerStatus.Suspended
+                          ? 'Suspended'
+                          : 'Not Applied'}
+              </Text>
+            </View>
+          </View>
 
-        {!authService.getAccessToken() ? (
-          <Text style={styles.sellerHelperText}>
-            Sign in from the Account tab to apply for seller verification or track your application status.
-          </Text>
-        ) : sellerStatus?.status === SellerStatus.Approved ? (
-          <Text style={styles.sellerHelperText}>
-            Verified as {sellerStatus.application?.details?.sellerType || 'Seller'} in {sellerStatus.application?.details?.operatingDistrict || 'Tamil Nadu'}.
-            {sellerStatus.approvedAtUtc ? ` Approved ${new Date(sellerStatus.approvedAtUtc).toLocaleDateString('en-IN')}.` : ''}
-          </Text>
-        ) : sellerStatus?.status === SellerStatus.PendingReview ? (
-          <Text style={styles.sellerHelperText}>
-            Your seller application ({sellerStatus.application?.details?.sellerType}) for {sellerStatus.application?.details?.operatingDistrict} is pending admin review.
-          </Text>
-        ) : sellerStatus?.status === SellerStatus.Suspended ? (
-          <Text style={styles.sellerErrorText}>
-            Reason: {sellerStatus.suspensionReason || 'Contact support for details.'}
-          </Text>
-        ) : (
-          <View style={{ gap: 10 }}>
-            {(sellerStatus?.status === SellerStatus.Rejected || sellerStatus?.status === SellerStatus.NeedsInformation) && (
-              <View style={styles.sellerFeedbackBox}>
-                <Text style={styles.sellerFeedbackLabel}>Reviewer Feedback</Text>
-                <Text style={styles.sellerFeedbackText}>
-                  {sellerStatus.application?.applicantFeedback || 'Please review your seller details and resubmit.'}
-                </Text>
-              </View>
-            )}
+          {loadingSellerStatus && <ActivityIndicator size="small" color={P.violet} />}
+          {sellerError && <Text accessibilityRole="alert" style={styles.sellerErrorText}>{sellerError}</Text>}
 
-            {!showSellerForm ? (
-              <TouchableOpacity style={styles.sellerApplyBtn} onPress={() => setShowSellerForm(true)} activeOpacity={0.85}>
-                <Text style={styles.sellerApplyBtnText}>
-                  {sellerStatus?.status === SellerStatus.Rejected || sellerStatus?.status === SellerStatus.NeedsInformation
-                    ? 'Correct & Resubmit Application'
-                    : 'Apply as Verified Seller'}
-                </Text>
-              </TouchableOpacity>
-            ) : (
-              <View style={{ gap: 10, marginTop: 4 }}>
-                <View>
-                  <Text style={styles.inputLabel}>APPLICANT NAME *</Text>
-                  <TextInput style={styles.textInput} value={applicantName} onChangeText={setApplicantName} placeholder="Full legal name" />
-                </View>
-                <View>
-                  <Text style={styles.inputLabel}>SELLER TYPE *</Text>
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                    {[SellerType.IndividualOwner, SellerType.Promoter, SellerType.LicensedAgent].map((t) => (
-                      <TouchableOpacity
-                        key={t}
-                        style={[styles.usagePill, sellerTypeInput === t && styles.usagePillActive]}
-                        onPress={() => setSellerTypeInput(t)}
-                      >
-                        <Text style={[styles.usagePillText, sellerTypeInput === t && styles.usagePillTextActive]}>{t}</Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-                </View>
-                <View>
-                  <Text style={styles.inputLabel}>CONTACT INFORMATION *</Text>
-                  <TextInput style={styles.textInput} value={contactInfo} onChangeText={setContactInfo} placeholder="Phone number or email" />
-                </View>
-                <View style={styles.twoColRow}>
-                  <View style={[styles.inputGroup, { flex: 1, marginBottom: 0 }]}>
-                    <Text style={styles.inputLabel}>OPERATING DISTRICT *</Text>
-                    <TextInput style={styles.textInput} value={operatingDistrict} onChangeText={setOperatingDistrict} placeholder="e.g. Erode" />
-                  </View>
-                  <View style={[styles.inputGroup, { flex: 1, marginBottom: 0 }]}>
-                    <Text style={styles.inputLabel}>LOCALITY</Text>
-                    <TextInput style={styles.textInput} value={operatingLocality} onChangeText={setOperatingLocality} placeholder="e.g. Perundurai" />
-                  </View>
-                </View>
-                <View>
-                  <Text style={styles.inputLabel}>DOCUMENT / BUSINESS DETAILS</Text>
-                  <TextInput
-                    style={[styles.textInput, { minHeight: 60 }]}
-                    value={businessDetails}
-                    onChangeText={setBusinessDetails}
-                    multiline
-                    placeholder="Patta/Chitta, ownership background, or agency details"
-                  />
-                </View>
-                <View>
-                  <Text style={styles.inputLabel}>
-                    AUTHORISATION / RERA / ID REFERENCE {sellerTypeInput === SellerType.LicensedAgent ? '*' : '(OPTIONAL)'}
+          {!authService.getAccessToken() ? (
+            <Text style={styles.sellerHelperText}>
+              Sign in from the Account tab to apply for seller verification or track your application status.
+            </Text>
+          ) : sellerStatus?.status === SellerStatus.Approved ? (
+            <Text style={styles.sellerHelperText}>
+              Verified as {sellerStatus.application?.details?.sellerType || 'Seller'} in {sellerStatus.application?.details?.operatingDistrict || 'Tamil Nadu'}.
+              {sellerStatus.approvedAtUtc ? ` Approved ${new Date(sellerStatus.approvedAtUtc).toLocaleDateString('en-IN')}.` : ''}
+            </Text>
+          ) : sellerStatus?.status === SellerStatus.PendingReview ? (
+            <Text style={styles.sellerHelperText}>
+              Your seller application ({sellerStatus.application?.details?.sellerType}) for {sellerStatus.application?.details?.operatingDistrict} is pending admin review.
+            </Text>
+          ) : sellerStatus?.status === SellerStatus.Suspended ? (
+            <Text style={styles.sellerErrorText}>
+              Reason: {sellerStatus.suspensionReason || 'Contact support for details.'}
+            </Text>
+          ) : (
+            <View style={{ gap: 10 }}>
+              {(sellerStatus?.status === SellerStatus.Rejected || sellerStatus?.status === SellerStatus.NeedsInformation) && (
+                <View style={styles.sellerFeedbackBox}>
+                  <Text style={styles.sellerFeedbackLabel}>Reviewer Feedback</Text>
+                  <Text style={styles.sellerFeedbackText}>
+                    {sellerStatus.application?.applicantFeedback || 'Please review your seller details and resubmit.'}
                   </Text>
-                  <TextInput
-                    style={styles.textInput}
-                    value={authorisationInfo}
-                    onChangeText={setAuthorisationInfo}
-                    placeholder="RERA registration, broker license, or ID reference"
-                  />
                 </View>
-                <TouchableOpacity
-                  style={[styles.docCheckRow, declaresAccuracy && styles.docCheckRowSelected]}
-                  onPress={() => setDeclaresAccuracy((prev) => !prev)}
-                >
-                  <View style={[styles.checkbox, declaresAccuracy && styles.checkboxSelected]}>
-                    {declaresAccuracy && <Text style={styles.checkboxCheck}>✓</Text>}
-                  </View>
-                  <Text style={[styles.docCheckLabel, declaresAccuracy && styles.docCheckLabelSelected]}>
-                    I declare that all submitted seller details and documents are accurate.
+              )}
+
+              {!showSellerForm ? (
+                <TouchableOpacity style={styles.sellerApplyBtn} onPress={() => setShowSellerForm(true)} activeOpacity={0.85}>
+                  <Text style={styles.sellerApplyBtnText}>
+                    {sellerStatus?.status === SellerStatus.Rejected || sellerStatus?.status === SellerStatus.NeedsInformation
+                      ? 'Correct & Resubmit Application'
+                      : 'Apply as Verified Seller'}
                   </Text>
                 </TouchableOpacity>
-                <View style={{ flexDirection: 'row', gap: 10 }}>
-                  <TouchableOpacity
-                    style={[styles.sellerApplyBtn, { flex: 1 }, submittingSellerApp && { opacity: 0.6 }]}
-                    onPress={handleSubmitSellerApplication}
-                    disabled={submittingSellerApp}
-                  >
-                    <Text style={styles.sellerApplyBtnText}>
-                      {submittingSellerApp ? 'Submitting...' : 'Submit Application'}
-                    </Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[styles.draftBtn, { paddingHorizontal: 14 }]}
-                    onPress={() => setShowSellerForm(false)}
-                    disabled={submittingSellerApp}
-                  >
-                    <Text style={styles.draftBtnText}>Cancel</Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-            )}
-          </View>
-        )}
-      </View>
-
-      <View style={styles.subTabRow}>
-        <PremiumChoice variant="segment" label={`My Listings (${userListings.length})`} selected={activeSubTab === 'workspace'} onPress={() => setActiveSubTab('workspace')} />
-        <PremiumChoice variant="segment" label="Post New Plot" selected={activeSubTab === 'create'} onPress={() => setActiveSubTab('create')} />
-        <PremiumChoice variant="segment" label={`Enquiries (${sellerEnquiries.length})`} selected={activeSubTab === 'enquiries'} onPress={() => setActiveSubTab('enquiries')} />
-      </View>
-
-      {activeSubTab === 'enquiries' ? (
-        <View style={styles.workspaceBox}>
-          <View style={{ gap: 10 }}>
-            {loadingEnquiries && <ActivityIndicator size="small" color={P.violet} />}
-            {enquiryError && <Text accessibilityRole="alert" style={styles.sellerErrorText}>{enquiryError}</Text>}
-            {!loadingEnquiries && sellerEnquiries.length === 0 ? (
-              <View style={styles.emptyWorkspace}>
-                <EmptyPropertyIllustration kind="document" />
-                <Text style={styles.emptyTitle}>No buyer enquiries yet</Text>
-                <Text style={styles.emptyMsg}>
-                  Enquiries submitted by buyers on your approved listings will appear here.
-                </Text>
-              </View>
-            ) : (
-              sellerEnquiries.map((enq) => (
-                <View key={enq.id} style={styles.listingCard}>
-                  <View style={styles.listingTopRow}>
-                    <Text style={styles.listingTitle}>{enq.listingTitle}</Text>
-                    <View style={styles.sellerStatusBadge}>
-                      <Text style={styles.sellerStatusBadgeText}>{enq.status}</Text>
-                    </View>
+              ) : (
+                <View style={{ gap: 10, marginTop: 4 }}>
+                  <View>
+                    <Text style={styles.inputLabel}>APPLICANT NAME *</Text>
+                    <TextInput style={styles.textInput} value={applicantName} onChangeText={setApplicantName} placeholder="Full legal name" />
                   </View>
-                  <Text style={styles.listingLocality}>
-                    Buyer: {enq.buyerName}
-                    {enq.buyerPhone ? ` · ${enq.buyerPhone}` : ''}
-                    {enq.buyerEmail ? ` · ${enq.buyerEmail}` : ''}
-                  </Text>
-                  {enq.offeredPriceTotal != null && (
-                    <Text style={styles.sellerHelperText}>
-                      Offered: ₹{Number(enq.offeredPriceTotal).toLocaleString('en-IN')}
-                    </Text>
-                  )}
-                  <Text style={styles.sellerHelperText}>{enq.message}</Text>
-                  <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
-                    {enq.status === 'Submitted' && (
-                      <TouchableOpacity
-                        style={[styles.sellerApplyBtn, { paddingHorizontal: 14 }]}
-                        onPress={() => void handleUpdateEnquiryStatus(enq.id, 'Contacted')}
-                      >
-                        <Text style={styles.sellerApplyBtnText}>Mark Contacted</Text>
-                      </TouchableOpacity>
-                    )}
-                    {enq.status !== 'Closed' && (
-                      <TouchableOpacity
-                        style={[styles.draftBtn, { paddingHorizontal: 14 }]}
-                        onPress={() => void handleUpdateEnquiryStatus(enq.id, 'Closed')}
-                      >
-                        <Text style={styles.draftBtnText}>Close Enquiry</Text>
-                      </TouchableOpacity>
-                    )}
-                  </View>
-                </View>
-              ))
-            )}
-          </View>
-        </View>
-      ) : activeSubTab === 'workspace' ? (
-        /* Workspace Screen */
-        <View style={styles.workspaceBox}>
-          {userListings.length === 0 ? (
-            <View style={styles.emptyWorkspace}><EmptyPropertyIllustration kind="document" />
-              <Text style={styles.emptyTitle}>No land plots listed yet</Text>
-              <Text style={styles.emptyMsg}>
-                Post your land plot with survey numbers and title documents to connect with serious institutional and retail buyers.
-              </Text>
-              <PremiumPressable reducedMotion={reduced}
-                style={styles.ctaButton}
-                onPress={() => setActiveSubTab('create')}
-              >
-                <Feather accessible={false} name="plus" size={17} color={P.champagne} /><Text style={styles.ctaButtonText}>Create First Plot Listing</Text>
-              </PremiumPressable>
-            </View>
-          ) : (
-            <View style={styles.listingStack}>
-              {userListings.map((item) => {
-                const isPending = item.status === ListingStatus.PendingReview;
-                const isActive = item.status === ListingStatus.Active;
-                const isDraft = item.status === ListingStatus.Draft;
-                const isRejected = item.status === ListingStatus.Rejected;
-
-                return (
-                  <TouchableOpacity
-                    key={item.id}
-                    style={styles.listingCard}
-                    onPress={() => onSelectListing(item)}
-                    activeOpacity={0.8}
-                  >
-                    <View style={styles.listingTopRow}>
-                      <Text style={styles.listingLocality}>{item.locality}, {item.district}</Text>
-                      <View
-                        style={[
-                          styles.statusTag,
-                          isActive && styles.statusTagActive,
-                          isPending && styles.statusTagPending,
-                          isDraft && styles.statusTagDraft,
-                          isRejected && styles.statusTagRejected,
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.statusTagText,
-                            isActive && styles.statusTextGreen,
-                            isPending && styles.statusTextAmber,
-                            isDraft && styles.statusTextGray,
-                            isRejected && styles.statusTextRed,
-                          ]}
+                  <View>
+                    <Text style={styles.inputLabel}>SELLER TYPE *</Text>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                      {[SellerType.IndividualOwner, SellerType.Promoter, SellerType.LicensedAgent].map((t) => (
+                        <TouchableOpacity
+                          key={t}
+                          style={[styles.usagePill, sellerTypeInput === t && styles.usagePillActive]}
+                          onPress={() => setSellerTypeInput(t)}
                         >
-                          {item.status.toUpperCase()}
-                        </Text>
-                      </View>
+                          <Text style={[styles.usagePillText, sellerTypeInput === t && styles.usagePillTextActive]}>{t}</Text>
+                        </TouchableOpacity>
+                      ))}
                     </View>
-
-                    <Text style={styles.listingTitle}>{item.title}</Text>
-
-                    <View style={styles.listingMetricsRow}>
-                      <View>
-                        <Text style={styles.metricLabel}>EXTENT</Text>
-                        <Text style={styles.metricValue}>{item.extentCent} Cents</Text>
-                      </View>
-                      <View>
-                        <Text style={styles.metricLabel}>ASKING RATE</Text>
-                        <Text style={styles.metricValue}>₹{(item.askingRatePerCent / 100000).toFixed(2)} L / Cent</Text>
-                      </View>
-                      <View>
-                        <Text style={styles.metricLabel}>TOTAL VALUE</Text>
-                        <Text style={styles.metricValueGreen}>₹{(item.askingPriceTotal / 100000).toFixed(2)} L</Text>
-                      </View>
+                  </View>
+                  <View>
+                    <Text style={styles.inputLabel}>CONTACT INFORMATION *</Text>
+                    <TextInput style={styles.textInput} value={contactInfo} onChangeText={setContactInfo} placeholder="Phone number or email" />
+                  </View>
+                  <View style={styles.twoColRow}>
+                    <View style={[styles.inputGroup, { flex: 1, marginBottom: 0 }]}>
+                      <Text style={styles.inputLabel}>OPERATING DISTRICT *</Text>
+                      <TextInput style={styles.textInput} value={operatingDistrict} onChangeText={setOperatingDistrict} placeholder="e.g. Erode" />
                     </View>
-
-                    {item.rejectionReason && (
-                      <View style={styles.rejectionNotice}>
-                        <Text style={styles.rejectionTitle}>Reviewer Feedback:</Text>
-                        <Text style={styles.rejectionMsg}>{item.rejectionReason}</Text>
-                      </View>
-                    )}
-
-                    <View style={styles.listingFooterRow}>
-                      <Text style={styles.footerDocsText}>
-                        {item.images.length} photo{item.images.length === 1 ? '' : 's'}
-                      </Text>
-                      <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
-                        {isActive && (item as any).saleStatus !== 'Unpublished' && (
-                          <>
-                            <TouchableOpacity onPress={() => void handleUpdateSaleStatus(item as any, 'Sold')}>
-                              <Text style={{ fontSize: 12, fontWeight: '700', color: '#15803D' }}>Mark Sold</Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity onPress={() => void handleUpdateSaleStatus(item as any, 'Unpublished')}>
-                              <Text style={{ fontSize: 12, fontWeight: '700', color: '#B45309' }}>Unpublish</Text>
-                            </TouchableOpacity>
-                          </>
-                        )}
-                        {isActive && (item as any).saleStatus === 'Unpublished' && (
-                          <TouchableOpacity onPress={() => void handleUpdateSaleStatus(item as any, 'Available')}>
-                            <Text style={{ fontSize: 12, fontWeight: '700', color: '#5A189A' }}>Republish</Text>
-                          </TouchableOpacity>
-                        )}
-                        <Text style={styles.footerActionText}>Manage Listing →</Text>
-                      </View>
+                    <View style={[styles.inputGroup, { flex: 1, marginBottom: 0 }]}>
+                      <Text style={styles.inputLabel}>LOCALITY</Text>
+                      <TextInput style={styles.textInput} value={operatingLocality} onChangeText={setOperatingLocality} placeholder="e.g. Perundurai" />
                     </View>
+                  </View>
+                  <View>
+                    <Text style={styles.inputLabel}>DOCUMENT / BUSINESS DETAILS</Text>
+                    <TextInput
+                      style={[styles.textInput, { minHeight: 60 }]}
+                      value={businessDetails}
+                      onChangeText={setBusinessDetails}
+                      multiline
+                      placeholder="Patta/Chitta, ownership background, or agency details"
+                    />
+                  </View>
+                  <View>
+                    <Text style={styles.inputLabel}>
+                      AUTHORISATION / RERA / ID REFERENCE {sellerTypeInput === SellerType.LicensedAgent ? '*' : '(OPTIONAL)'}
+                    </Text>
+                    <TextInput
+                      style={styles.textInput}
+                      value={authorisationInfo}
+                      onChangeText={setAuthorisationInfo}
+                      placeholder="RERA registration, broker license, or ID reference"
+                    />
+                  </View>
+                  <TouchableOpacity
+                    style={[styles.docCheckRow, declaresAccuracy && styles.docCheckRowSelected]}
+                    onPress={() => setDeclaresAccuracy((prev) => !prev)}
+                  >
+                    <View style={[styles.checkbox, declaresAccuracy && styles.checkboxSelected]}>
+                      {declaresAccuracy && <Text style={styles.checkboxCheck}>✓</Text>}
+                    </View>
+                    <Text style={[styles.docCheckLabel, declaresAccuracy && styles.docCheckLabelSelected]}>
+                      I declare that all submitted seller details and documents are accurate.
+                    </Text>
                   </TouchableOpacity>
-                );
-              })}
+                  <View style={{ flexDirection: 'row', gap: 10 }}>
+                    <TouchableOpacity
+                      style={[styles.sellerApplyBtn, { flex: 1 }, submittingSellerApp && { opacity: 0.6 }]}
+                      onPress={handleSubmitSellerApplication}
+                      disabled={submittingSellerApp}
+                    >
+                      <Text style={styles.sellerApplyBtnText}>
+                        {submittingSellerApp ? 'Submitting...' : 'Submit Application'}
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.draftBtn, { paddingHorizontal: 14 }]}
+                      onPress={() => setShowSellerForm(false)}
+                      disabled={submittingSellerApp}
+                    >
+                      <Text style={styles.draftBtnText}>Cancel</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              )}
             </View>
           )}
         </View>
-      ) : (
-        /* Form: Post New Plot */
-        <View style={styles.formContainer}>
-          {/* Section 1: Location & Revenue Coordinates */}
-          <View style={styles.formSection}>
-            <Text style={styles.formSectionTitle}>1. Revenue & Location Identifiers</Text>
 
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>DISTRICT (TAMIL NADU) *</Text>
-              <TextInput
-                style={styles.textInput}
-                accessibilityLabel="Listing district"
-                value={district}
-                onChangeText={setDistrict}
-                placeholder="e.g. Coimbatore, Erode, Tiruppur"
-                placeholderTextColor="#94A3B8"
-              />
-            </View>
+        <View style={styles.subTabRow}>
+          <PremiumChoice variant="segment" label={`My Listings (${userListings.length})`} selected={activeSubTab === 'workspace'} onPress={() => setActiveSubTab('workspace')} />
+          <PremiumChoice variant="segment" label="Post New Plot" selected={activeSubTab === 'create'} onPress={() => setActiveSubTab('create')} />
+          <PremiumChoice variant="segment" label={`Enquiries (${sellerEnquiries.length})`} selected={activeSubTab === 'enquiries'} onPress={() => setActiveSubTab('enquiries')} />
+        </View>
 
-            <View style={styles.twoColRow}>
-              <View style={[styles.inputGroup, { flex: 1 }]}>
-                <Text style={styles.inputLabel}>LOCALITY / VILLAGE *</Text>
-                <TextInput
-                  style={styles.textInput}
-                  accessibilityLabel="Listing locality"
-                  value={locality}
-                  onChangeText={setLocality}
-                  placeholder="e.g. Saravanampatti"
-                  placeholderTextColor="#94A3B8"
-                />
-              </View>
-              <View style={[styles.inputGroup, { flex: 1 }]}>
-                <Text style={styles.inputLabel}>TALUK</Text>
-                <TextInput
-                  style={styles.textInput}
-                  accessibilityLabel="Listing taluk"
-                  value={taluk}
-                  onChangeText={setTaluk}
-                  placeholder="e.g. Annur"
-                  placeholderTextColor="#94A3B8"
-                />
-              </View>
-            </View>
-
-            <View style={styles.twoColRow}>
-              <View style={[styles.inputGroup, { flex: 1 }]}>
-                <Text style={styles.inputLabel}>REVENUE SURVEY NUMBER</Text>
-                <TextInput
-                  style={styles.textInput}
-                  accessibilityLabel="Listing survey number"
-                  value={surveyNumber}
-                  onChangeText={setSurveyNumber}
-                  placeholder="e.g. 318/2B"
-                  placeholderTextColor="#94A3B8"
-                />
-              </View>
-              <View style={[styles.inputGroup, { flex: 1 }]}>
-                <Text style={styles.inputLabel}>STREET / LANDMARK</Text>
-                <TextInput
-                  style={styles.textInput}
-                  accessibilityLabel="Listing street or landmark"
-                  value={streetAddress}
-                  onChangeText={setStreetAddress}
-                  placeholder="e.g. Near Bus Stand"
-                  placeholderTextColor="#94A3B8"
-                />
-              </View>
+        {activeSubTab === 'enquiries' ? (
+          <View style={styles.workspaceBox}>
+            <View style={{ gap: 10 }}>
+              {loadingEnquiries && <ActivityIndicator size="small" color={P.violet} />}
+              {enquiryError && <Text accessibilityRole="alert" style={styles.sellerErrorText}>{enquiryError}</Text>}
+              {!loadingEnquiries && sellerEnquiries.length === 0 ? (
+                <View style={styles.emptyWorkspace}>
+                  <EmptyPropertyIllustration kind="document" />
+                  <Text style={styles.emptyTitle}>No buyer enquiries yet</Text>
+                  <Text style={styles.emptyMsg}>
+                    Enquiries submitted by buyers on your approved listings will appear here.
+                  </Text>
+                </View>
+              ) : (
+                sellerEnquiries.map((enq) => (
+                  <View key={enq.id} style={styles.listingCard}>
+                    <View style={styles.listingTopRow}>
+                      <Text style={styles.listingTitle}>{enq.listingTitle}</Text>
+                      <View style={styles.sellerStatusBadge}>
+                        <Text style={styles.sellerStatusBadgeText}>{enq.status}</Text>
+                      </View>
+                    </View>
+                    <Text style={styles.listingLocality}>
+                      Buyer: {enq.buyerName}
+                      {enq.buyerPhone ? ` · ${enq.buyerPhone}` : ''}
+                      {enq.buyerEmail ? ` · ${enq.buyerEmail}` : ''}
+                    </Text>
+                    {enq.offeredPriceTotal != null && (
+                      <Text style={styles.sellerHelperText}>
+                        Offered: ₹{Number(enq.offeredPriceTotal).toLocaleString('en-IN')}
+                      </Text>
+                    )}
+                    <Text style={styles.sellerHelperText}>{enq.message}</Text>
+                    <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
+                      {enq.status === 'Submitted' && (
+                        <TouchableOpacity
+                          style={[styles.sellerApplyBtn, { paddingHorizontal: 14 }]}
+                          onPress={() => void handleUpdateEnquiryStatus(enq.id, 'Contacted')}
+                        >
+                          <Text style={styles.sellerApplyBtnText}>Mark Contacted</Text>
+                        </TouchableOpacity>
+                      )}
+                      {enq.status !== 'Closed' && (
+                        <TouchableOpacity
+                          style={[styles.draftBtn, { paddingHorizontal: 14 }]}
+                          onPress={() => void handleUpdateEnquiryStatus(enq.id, 'Closed')}
+                        >
+                          <Text style={styles.draftBtnText}>Close Enquiry</Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  </View>
+                ))
+              )}
             </View>
           </View>
-
-          {/* Section 2: Land Extent & Usage */}
-          <View style={styles.formSection}>
-            <Text style={styles.formSectionTitle}>2. Land Extent & Usage</Text>
-
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>LAND USAGE TYPE</Text>
-              <View style={styles.usagePills}>
-                {[LandUsageType.Residential, LandUsageType.Commercial, LandUsageType.AgriculturalWet].map((u) => (
-                  <PremiumChoice key={u} label={u === 'AgriculturalWet' ? 'Agricultural' : u} selected={landUsage === u} onPress={() => setLandUsage(u)} />
-                ))}
-              </View>
-            </View>
-
-            <View style={styles.twoColRow}>
-              <View style={[styles.inputGroup, { flex: 1 }]}>
-                <Text style={styles.inputLabel}>EXTENT IN CENTS *</Text>
-                <TextInput
-                  style={styles.textInput}
-                  accessibilityLabel="Land extent in cents"
-                  value={extentCent}
-                  onChangeText={setExtentCent}
-                  placeholder="e.g. 5.5"
-                  placeholderTextColor="#94A3B8"
-                  keyboardType="numeric"
-                />
-                {parsedExtent > 0 && (
-                  <Text style={styles.helperText}>≈ {computedExtentSqFt.toLocaleString()} Sq.Ft • {(parsedExtent / 100).toFixed(2)} Acres</Text>
-                )}
-              </View>
-
-              <View style={[styles.inputGroup, { flex: 1 }]}>
-                <Text style={styles.inputLabel}>ROAD WIDTH (FEET)</Text>
-                <TextInput
-                  style={styles.textInput}
-                  accessibilityLabel="Road width in feet"
-                  value={roadWidthFeet}
-                  onChangeText={setRoadWidthFeet}
-                  placeholder="e.g. 30"
-                  placeholderTextColor="#94A3B8"
-                  keyboardType="numeric"
-                />
-              </View>
-            </View>
-          </View>
-
-          {/* Section 3: Commercial Pricing */}
-          <View style={styles.formSection}>
-            <Text style={styles.formSectionTitle}>3. Asking price</Text>
-
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>TOTAL SELLER ASKING PRICE (INR) *</Text>
-              <TextInput
-                style={styles.textInput}
-                accessibilityLabel="Total asking price in rupees"
-                value={askingPriceTotal}
-                onChangeText={setAskingPriceTotal}
-                placeholder="e.g. 4950000 (49.5 Lakhs)"
-                placeholderTextColor="#94A3B8"
-                keyboardType="numeric"
-              />
-            </View>
-
-            {computedRatePerCent > 0 && (
-              <View style={styles.calculatedRateCard}>
-                <Text style={styles.calcRateLabel}>COMPUTED ASKING RATE PER CENT</Text>
-                <Text style={styles.calcRateValue}>₹{computedRatePerCent.toLocaleString('en-IN')} / Cent</Text>
-                <Text style={styles.calcRateSub}>
-                  ≈ ₹{Math.round(computedRatePerCent / 435.6).toLocaleString('en-IN')} / sq.ft • {(() => {
-                    const acreVal = convertCentToAcreRate(computedRatePerCent);
-                    return acreVal >= 10000000 ? `₹${(acreVal / 10000000).toFixed(2)} Cr / Acre` : `₹${(acreVal / 100000).toFixed(2)} L / Acre`;
-                  })()}
+        ) : activeSubTab === 'workspace' ? (
+          /* Workspace Screen */
+          <View style={styles.workspaceBox}>
+            {userListings.length === 0 ? (
+              <View style={styles.emptyWorkspace}><EmptyPropertyIllustration kind="document" />
+                <Text style={styles.emptyTitle}>No land plots listed yet</Text>
+                <Text style={styles.emptyMsg}>
+                  Post your land plot with survey numbers and title documents to connect with serious institutional and retail buyers.
                 </Text>
+                <PremiumPressable reducedMotion={reduced}
+                  style={styles.ctaButton}
+                  onPress={() => setActiveSubTab('create')}
+                >
+                  <Feather accessible={false} name="plus" size={17} color={P.champagne} /><Text style={styles.ctaButtonText}>Create First Plot Listing</Text>
+                </PremiumPressable>
+              </View>
+            ) : (
+              <View style={styles.listingStack}>
+                {userListings.map((item) => {
+                  const isPending = item.status === ListingStatus.PendingReview;
+                  const isActive = item.status === ListingStatus.Active;
+                  const isDraft = item.status === ListingStatus.Draft;
+                  const isRejected = item.status === ListingStatus.Rejected;
+
+                  return (
+                    <TouchableOpacity
+                      key={item.id}
+                      style={styles.listingCard}
+                      onPress={() => onSelectListing(item)}
+                      activeOpacity={0.8}
+                    >
+                      <View style={styles.listingTopRow}>
+                        <Text style={styles.listingLocality}>{item.locality}, {item.district}</Text>
+                        <View
+                          style={[
+                            styles.statusTag,
+                            isActive && styles.statusTagActive,
+                            isPending && styles.statusTagPending,
+                            isDraft && styles.statusTagDraft,
+                            isRejected && styles.statusTagRejected,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.statusTagText,
+                              isActive && styles.statusTextGreen,
+                              isPending && styles.statusTextAmber,
+                              isDraft && styles.statusTextGray,
+                              isRejected && styles.statusTextRed,
+                            ]}
+                          >
+                            {String(item.status ?? 'Draft').toUpperCase()}
+                          </Text>
+                        </View>
+                      </View>
+
+                      <Text style={styles.listingTitle}>{item.title}</Text>
+
+                      <View style={styles.listingMetricsRow}>
+                        <View>
+                          <Text style={styles.metricLabel}>EXTENT</Text>
+                          <Text style={styles.metricValue}>{item.extentCent} Cents</Text>
+                        </View>
+                        <View>
+                          <Text style={styles.metricLabel}>ASKING RATE</Text>
+                          <Text style={styles.metricValue}>₹{(item.askingRatePerCent / 100000).toFixed(2)} L / Cent</Text>
+                        </View>
+                        <View>
+                          <Text style={styles.metricLabel}>TOTAL VALUE</Text>
+                          <Text style={styles.metricValueGreen}>₹{(item.askingPriceTotal / 100000).toFixed(2)} L</Text>
+                        </View>
+                      </View>
+
+                      {item.rejectionReason && (
+                        <View style={styles.rejectionNotice}>
+                          <Text style={styles.rejectionTitle}>Reviewer Feedback:</Text>
+                          <Text style={styles.rejectionMsg}>{item.rejectionReason}</Text>
+                        </View>
+                      )}
+
+                      <View style={styles.listingFooterRow}>
+                        <Text style={styles.footerDocsText}>
+                          {item.images.length} photo{item.images.length === 1 ? '' : 's'}
+                        </Text>
+                        <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
+                          {isActive && (item as any).saleStatus !== 'Unpublished' && (
+                            <>
+                              <TouchableOpacity onPress={() => void handleUpdateSaleStatus(item as any, 'Sold')}>
+                                <Text style={{ fontSize: 12, fontWeight: '700', color: '#15803D' }}>Mark Sold</Text>
+                              </TouchableOpacity>
+                              <TouchableOpacity onPress={() => void handleUpdateSaleStatus(item as any, 'Unpublished')}>
+                                <Text style={{ fontSize: 12, fontWeight: '700', color: '#B45309' }}>Unpublish</Text>
+                              </TouchableOpacity>
+                            </>
+                          )}
+                          {isActive && (item as any).saleStatus === 'Unpublished' && (
+                            <TouchableOpacity onPress={() => void handleUpdateSaleStatus(item as any, 'Available')}>
+                              <Text style={{ fontSize: 12, fontWeight: '700', color: '#5A189A' }}>Republish</Text>
+                            </TouchableOpacity>
+                          )}
+                          <Text style={styles.footerActionText}>Manage Listing →</Text>
+                        </View>
+                      </View>
+                    </TouchableOpacity>
+                  );
+                })}
               </View>
             )}
           </View>
+        ) : (
+          /* Form: Post New Plot */
+          <View style={styles.formContainer}>
+            {/* Section 1: Location & Revenue Coordinates */}
+            <View style={styles.formSection}>
+              <Text style={styles.formSectionTitle}>1. Revenue & Location Identifiers</Text>
 
-          {/* Section 4: Title Documents Checklist */}
-          <View style={styles.formSection}>
-            <Text style={styles.formSectionTitle}>4. Title & Revenue Proof Documents</Text>
-            <Text style={styles.docNotice}>
-              Record which ownership documents are available. Document review is required before relying on them as title evidence.
-            </Text>
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>DISTRICT (TAMIL NADU) *</Text>
+                <TextInput
+                  style={styles.textInput}
+                  accessibilityLabel="Listing district"
+                  value={district}
+                  onChangeText={setDistrict}
+                  placeholder="e.g. Coimbatore, Erode, Tiruppur"
+                  placeholderTextColor="#94A3B8"
+                />
+              </View>
 
-            <View style={styles.docCheckboxList}>
-              {[
-                { type: DocumentType.PattaChitta, label: 'Patta / Chitta Revenue Record' },
-                { type: DocumentType.RegisteredSaleDeed, label: 'Registered Sale Deed Copy' },
-                { type: DocumentType.FMBPlan, label: 'Field Measurement Book (FMB) Sketch' },
-                { type: DocumentType.EncumbranceCertificate, label: 'Encumbrance Certificate (EC)' },
-              ].map((doc) => {
-                const isSelected = !!selectedDocs[doc.type];
-                return (
-                  <TouchableOpacity
-                    key={doc.type}
-                    accessibilityRole="checkbox" accessibilityState={{ checked: isSelected }}
-                    style={[styles.docCheckRow, isSelected && styles.docCheckRowSelected]}
-                    onPress={() => handleToggleDoc(doc.type)}
-                    activeOpacity={0.7}
-                  >
-                    <View style={[styles.checkbox, isSelected && styles.checkboxSelected]}>
-                      {isSelected && <Text style={styles.checkboxCheck}>✓</Text>}
-                    </View>
-                    <Text style={[styles.docCheckLabel, isSelected && styles.docCheckLabelSelected]}>
-                      {doc.label}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
+              <View style={styles.twoColRow}>
+                <View style={[styles.inputGroup, { flex: 1 }]}>
+                  <Text style={styles.inputLabel}>LOCALITY / VILLAGE *</Text>
+                  <TextInput
+                    style={styles.textInput}
+                    accessibilityLabel="Listing locality"
+                    value={locality}
+                    onChangeText={setLocality}
+                    placeholder="e.g. Saravanampatti"
+                    placeholderTextColor="#94A3B8"
+                  />
+                </View>
+                <View style={[styles.inputGroup, { flex: 1 }]}>
+                  <Text style={styles.inputLabel}>TALUK</Text>
+                  <TextInput
+                    style={styles.textInput}
+                    accessibilityLabel="Listing taluk"
+                    value={taluk}
+                    onChangeText={setTaluk}
+                    placeholder="e.g. Annur"
+                    placeholderTextColor="#94A3B8"
+                  />
+                </View>
+              </View>
+
+              <View style={styles.twoColRow}>
+                <View style={[styles.inputGroup, { flex: 1 }]}>
+                  <Text style={styles.inputLabel}>REVENUE SURVEY NUMBER</Text>
+                  <TextInput
+                    style={styles.textInput}
+                    accessibilityLabel="Listing survey number"
+                    value={surveyNumber}
+                    onChangeText={setSurveyNumber}
+                    placeholder="e.g. 318/2B"
+                    placeholderTextColor="#94A3B8"
+                  />
+                </View>
+                <View style={[styles.inputGroup, { flex: 1 }]}>
+                  <Text style={styles.inputLabel}>STREET / LANDMARK</Text>
+                  <TextInput
+                    style={styles.textInput}
+                    accessibilityLabel="Listing street or landmark"
+                    value={streetAddress}
+                    onChangeText={setStreetAddress}
+                    placeholder="e.g. Near Bus Stand"
+                    placeholderTextColor="#94A3B8"
+                  />
+                </View>
+              </View>
             </View>
-          </View>
 
-          {/* Section 5: Property Photos & Private Verification Documents */}
-          <View style={styles.formSection}>
-            <Text style={styles.formSectionTitle}>5. Property Photographs & Documents</Text>
-            <Text style={styles.docNotice}>
-              Photographs are shown publicly only after approval. Verification documents remain private to you and administrators. Max 10 MB per file.
-            </Text>
+            {/* Section 2: Land Extent & Usage */}
+            <View style={styles.formSection}>
+              <Text style={styles.formSectionTitle}>2. Land Extent & Usage</Text>
 
-            {mediaError && <Text accessibilityRole="alert" style={styles.sellerErrorText}>{mediaError}</Text>}
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>LAND USAGE TYPE</Text>
+                <View style={styles.usagePills}>
+                  {[LandUsageType.Residential, LandUsageType.Commercial, LandUsageType.AgriculturalWet].map((u) => (
+                    <PremiumChoice key={u} label={u === 'AgriculturalWet' ? 'Agricultural' : u} selected={landUsage === u} onPress={() => setLandUsage(u)} />
+                  ))}
+                </View>
+              </View>
 
-            <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
-              <TouchableOpacity style={[styles.draftBtn, { paddingHorizontal: 14 }]} onPress={() => void handlePickGalleryPhotos()}>
-                <Text style={styles.draftBtnText}>+ Select Photos</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={[styles.draftBtn, { paddingHorizontal: 14 }]} onPress={() => void handleCapturePhoto()}>
-                <Text style={styles.draftBtnText}>📷 Camera</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={[styles.draftBtn, { paddingHorizontal: 14 }]} onPress={() => void handlePickDocuments()}>
-                <Text style={styles.draftBtnText}>📄 Attach Document</Text>
-              </TouchableOpacity>
+              <View style={styles.twoColRow}>
+                <View style={[styles.inputGroup, { flex: 1 }]}>
+                  <Text style={styles.inputLabel}>EXTENT IN CENTS *</Text>
+                  <TextInput
+                    style={styles.textInput}
+                    accessibilityLabel="Land extent in cents"
+                    value={extentCent}
+                    onChangeText={setExtentCent}
+                    placeholder="e.g. 5.5"
+                    placeholderTextColor="#94A3B8"
+                    keyboardType="numeric"
+                  />
+                  {parsedExtent > 0 && (
+                    <Text style={styles.helperText}>≈ {computedExtentSqFt.toLocaleString()} Sq.Ft • {(parsedExtent / 100).toFixed(2)} Acres</Text>
+                  )}
+                </View>
+
+                <View style={[styles.inputGroup, { flex: 1 }]}>
+                  <Text style={styles.inputLabel}>ROAD WIDTH (FEET)</Text>
+                  <TextInput
+                    style={styles.textInput}
+                    accessibilityLabel="Road width in feet"
+                    value={roadWidthFeet}
+                    onChangeText={setRoadWidthFeet}
+                    placeholder="e.g. 30"
+                    placeholderTextColor="#94A3B8"
+                    keyboardType="numeric"
+                  />
+                </View>
+              </View>
             </View>
 
-            {queuedPhotos.length > 0 && (
-              <View style={{ gap: 8, marginBottom: 14 }}>
-                <Text style={styles.inputLabel}>SELECTED PHOTOGRAPHS ({queuedPhotos.length}/12)</Text>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-                  {queuedPhotos.map((photo) => (
-                    <View key={photo.localId} style={{ width: 136, backgroundColor: '#FAF8FC', borderRadius: 10, borderWidth: 1, borderColor: photo.isCover ? P.gold : P.border, padding: 6, gap: 4 }}>
-                      <Image source={{ uri: photo.uri }} style={{ width: '100%', height: 84, borderRadius: 6, backgroundColor: '#E2E8F0' }} />
-                      <Text numberOfLines={1} style={{ fontSize: 11, fontWeight: '600', color: P.text }}>{photo.name}</Text>
-                      <Text style={{ fontSize: 10, color: photo.status === 'failed' ? '#B91C1C' : photo.status === 'uploaded' ? '#15803D' : '#64748B' }}>
-                        {photo.isCover ? '★ Cover · ' : ''}{photo.status === 'uploading' ? 'Uploading...' : photo.status === 'uploaded' ? 'Uploaded' : photo.status === 'failed' ? 'Failed' : 'Ready'}
+            {/* Section 3: Commercial Pricing */}
+            <View style={styles.formSection}>
+              <Text style={styles.formSectionTitle}>3. Asking price</Text>
+
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>TOTAL SELLER ASKING PRICE (INR) *</Text>
+                <TextInput
+                  style={styles.textInput}
+                  accessibilityLabel="Total asking price in rupees"
+                  value={askingPriceTotal}
+                  onChangeText={setAskingPriceTotal}
+                  placeholder="e.g. 4950000 (49.5 Lakhs)"
+                  placeholderTextColor="#94A3B8"
+                  keyboardType="numeric"
+                />
+              </View>
+
+              {computedRatePerCent > 0 && (
+                <View style={styles.calculatedRateCard}>
+                  <Text style={styles.calcRateLabel}>COMPUTED ASKING RATE PER CENT</Text>
+                  <Text style={styles.calcRateValue}>₹{computedRatePerCent.toLocaleString('en-IN')} / Cent</Text>
+                  <Text style={styles.calcRateSub}>
+                    ≈ ₹{Math.round(computedRatePerCent / 435.6).toLocaleString('en-IN')} / sq.ft • {(() => {
+                      const acreVal = convertCentToAcreRate(computedRatePerCent);
+                      return acreVal >= 10000000 ? `₹${(acreVal / 10000000).toFixed(2)} Cr / Acre` : `₹${(acreVal / 100000).toFixed(2)} L / Acre`;
+                    })()}
+                  </Text>
+                </View>
+              )}
+            </View>
+
+            {/* Section 4: Title Documents Checklist */}
+            <View style={styles.formSection}>
+              <Text style={styles.formSectionTitle}>4. Title & Revenue Proof Documents</Text>
+              <Text style={styles.docNotice}>
+                Record which ownership documents are available. Document review is required before relying on them as title evidence.
+              </Text>
+
+              <View style={styles.docCheckboxList}>
+                {[
+                  { type: DocumentType.PattaChitta, label: 'Patta / Chitta Revenue Record' },
+                  { type: DocumentType.RegisteredSaleDeed, label: 'Registered Sale Deed Copy' },
+                  { type: DocumentType.FMBPlan, label: 'Field Measurement Book (FMB) Sketch' },
+                  { type: DocumentType.EncumbranceCertificate, label: 'Encumbrance Certificate (EC)' },
+                ].map((doc) => {
+                  const isSelected = !!selectedDocs[doc.type];
+                  return (
+                    <TouchableOpacity
+                      key={doc.type}
+                      accessibilityRole="checkbox" accessibilityState={{ checked: isSelected }}
+                      style={[styles.docCheckRow, isSelected && styles.docCheckRowSelected]}
+                      onPress={() => handleToggleDoc(doc.type)}
+                      activeOpacity={0.7}
+                    >
+                      <View style={[styles.checkbox, isSelected && styles.checkboxSelected]}>
+                        {isSelected && <Text style={styles.checkboxCheck}>✓</Text>}
+                      </View>
+                      <Text style={[styles.docCheckLabel, isSelected && styles.docCheckLabelSelected]}>
+                        {doc.label}
                       </Text>
-                      <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
-                        {!photo.isCover && (
-                          <TouchableOpacity onPress={() => handleSetCoverPhoto(photo.localId)}>
-                            <Text style={{ fontSize: 11, fontWeight: '700', color: P.purple }}>Set Cover</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </View>
+
+            {/* Section 5: Property Photos & Private Verification Documents */}
+            <View style={styles.formSection}>
+              <Text style={styles.formSectionTitle}>5. Property Photographs & Documents</Text>
+              <Text style={styles.docNotice}>
+                Photographs are shown publicly only after approval. Verification documents remain private to you and administrators. Max 10 MB per file.
+              </Text>
+
+              {mediaError && <Text accessibilityRole="alert" style={styles.sellerErrorText}>{mediaError}</Text>}
+
+              <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
+                <TouchableOpacity style={[styles.draftBtn, { paddingHorizontal: 14 }]} onPress={() => void handlePickGalleryPhotos()}>
+                  <Text style={styles.draftBtnText}>+ Select Photos</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={[styles.draftBtn, { paddingHorizontal: 14 }]} onPress={() => void handleCapturePhoto()}>
+                  <Text style={styles.draftBtnText}>📷 Camera</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={[styles.draftBtn, { paddingHorizontal: 14 }]} onPress={() => void handlePickDocuments()}>
+                  <Text style={styles.draftBtnText}>📄 Attach Document</Text>
+                </TouchableOpacity>
+              </View>
+
+              {queuedPhotos.length > 0 && (
+                <View style={{ gap: 8, marginBottom: 14 }}>
+                  <Text style={styles.inputLabel}>SELECTED PHOTOGRAPHS ({queuedPhotos.length}/12)</Text>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+                    {queuedPhotos.map((photo) => (
+                      <View key={photo.localId} style={{ width: 136, backgroundColor: '#FAF8FC', borderRadius: 10, borderWidth: 1, borderColor: photo.isCover ? P.gold : P.border, padding: 6, gap: 4 }}>
+                        <Image source={{ uri: photo.uri }} style={{ width: '100%', height: 84, borderRadius: 6, backgroundColor: '#E2E8F0' }} />
+                        <Text numberOfLines={1} style={{ fontSize: 11, fontWeight: '600', color: P.text }}>{photo.name}</Text>
+                        <Text style={{ fontSize: 10, color: photo.status === 'failed' ? '#B91C1C' : photo.status === 'uploaded' ? '#15803D' : '#64748B' }}>
+                          {photo.isCover ? '★ Cover · ' : ''}{photo.status === 'uploading' ? 'Uploading...' : photo.status === 'uploaded' ? 'Uploaded' : photo.status === 'failed' ? 'Failed' : 'Ready'}
+                        </Text>
+                        <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+                          {!photo.isCover && (
+                            <TouchableOpacity onPress={() => handleSetCoverPhoto(photo.localId)}>
+                              <Text style={{ fontSize: 11, fontWeight: '700', color: P.purple }}>Set Cover</Text>
+                            </TouchableOpacity>
+                          )}
+                          {photo.status === 'failed' && activeDraftId && (
+                            <TouchableOpacity onPress={() => { const t = authService.getAccessToken(); if (t) void uploadQueuedItem(activeDraftId, photo, 'Photo', t); }}>
+                              <Text style={{ fontSize: 11, fontWeight: '700', color: '#B45309' }}>Retry</Text>
+                            </TouchableOpacity>
+                          )}
+                          <TouchableOpacity onPress={() => void handleRemoveQueuedPhoto(photo)}>
+                            <Text style={{ fontSize: 11, fontWeight: '700', color: '#B91C1C' }}>Remove</Text>
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                    ))}
+                  </View>
+                </View>
+              )}
+
+              {queuedDocs.length > 0 && (
+                <View style={{ gap: 8, marginBottom: 8 }}>
+                  <Text style={styles.inputLabel}>PRIVATE VERIFICATION DOCUMENTS ({queuedDocs.length}/10)</Text>
+                  {queuedDocs.map((doc) => (
+                    <View key={doc.localId} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 10, borderRadius: 10, backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#E2E8F0', gap: 8 }}>
+                      <View style={{ flex: 1 }}>
+                        <Text numberOfLines={1} style={{ fontSize: 12, fontWeight: '700', color: P.text }}>{doc.name}</Text>
+                        <Text style={{ fontSize: 11, color: doc.status === 'failed' ? '#B91C1C' : doc.status === 'uploaded' ? '#15803D' : '#64748B' }}>
+                          {formatBytes(doc.size)}{doc.size ? ' · ' : ''}{doc.status === 'uploading' ? 'Uploading...' : doc.status === 'uploaded' ? 'Uploaded' : doc.status === 'failed' ? (doc.error || 'Failed') : 'Ready'}
+                        </Text>
+                      </View>
+                      <View style={{ flexDirection: 'row', gap: 10 }}>
+                        {doc.status === 'failed' && activeDraftId && (
+                          <TouchableOpacity onPress={() => { const t = authService.getAccessToken(); if (t) void uploadQueuedItem(activeDraftId, doc, 'VerificationDocument', t); }}>
+                            <Text style={{ fontSize: 12, fontWeight: '700', color: '#B45309' }}>Retry</Text>
                           </TouchableOpacity>
                         )}
-                        {photo.status === 'failed' && activeDraftId && (
-                          <TouchableOpacity onPress={() => { const t = authService.getAccessToken(); if (t) void uploadQueuedItem(activeDraftId, photo, 'Photo', t); }}>
-                            <Text style={{ fontSize: 11, fontWeight: '700', color: '#B45309' }}>Retry</Text>
-                          </TouchableOpacity>
-                        )}
-                        <TouchableOpacity onPress={() => void handleRemoveQueuedPhoto(photo)}>
-                          <Text style={{ fontSize: 11, fontWeight: '700', color: '#B91C1C' }}>Remove</Text>
+                        <TouchableOpacity onPress={() => void handleRemoveQueuedDoc(doc)}>
+                          <Text style={{ fontSize: 12, fontWeight: '700', color: '#B91C1C' }}>Remove</Text>
                         </TouchableOpacity>
                       </View>
                     </View>
                   ))}
                 </View>
-              </View>
-            )}
+              )}
+            </View>
 
-            {queuedDocs.length > 0 && (
-              <View style={{ gap: 8, marginBottom: 8 }}>
-                <Text style={styles.inputLabel}>PRIVATE VERIFICATION DOCUMENTS ({queuedDocs.length}/10)</Text>
-                {queuedDocs.map((doc) => (
-                  <View key={doc.localId} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 10, borderRadius: 10, backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#E2E8F0', gap: 8 }}>
-                    <View style={{ flex: 1 }}>
-                      <Text numberOfLines={1} style={{ fontSize: 12, fontWeight: '700', color: P.text }}>{doc.name}</Text>
-                      <Text style={{ fontSize: 11, color: doc.status === 'failed' ? '#B91C1C' : doc.status === 'uploaded' ? '#15803D' : '#64748B' }}>
-                        {formatBytes(doc.size)}{doc.size ? ' · ' : ''}{doc.status === 'uploading' ? 'Uploading...' : doc.status === 'uploaded' ? 'Uploaded' : doc.status === 'failed' ? (doc.error || 'Failed') : 'Ready'}
-                      </Text>
-                    </View>
-                    <View style={{ flexDirection: 'row', gap: 10 }}>
-                      {doc.status === 'failed' && activeDraftId && (
-                        <TouchableOpacity onPress={() => { const t = authService.getAccessToken(); if (t) void uploadQueuedItem(activeDraftId, doc, 'VerificationDocument', t); }}>
-                          <Text style={{ fontSize: 12, fontWeight: '700', color: '#B45309' }}>Retry</Text>
-                        </TouchableOpacity>
-                      )}
-                      <TouchableOpacity onPress={() => void handleRemoveQueuedDoc(doc)}>
-                        <Text style={{ fontSize: 12, fontWeight: '700', color: '#B91C1C' }}>Remove</Text>
-                      </TouchableOpacity>
-                    </View>
-                  </View>
-                ))}
-              </View>
-            )}
+            {/* Section 6: Description */}
+            <View style={styles.formSection}>
+              <Text style={styles.formSectionTitle}>6. Description & Highlights</Text>
+              <TextInput
+                style={[styles.textInput, styles.textArea]}
+                accessibilityLabel="Listing description"
+                value={description}
+                onChangeText={setDescription}
+                placeholder="Mention proximity to arterial roads, water source, zoning clearance..."
+                placeholderTextColor="#94A3B8"
+                multiline
+                numberOfLines={3}
+              />
+            </View>
+
+            {/* Action Buttons */}
+            <View style={styles.buttonStack}>
+              <PremiumPressable reducedMotion={reduced}
+                style={styles.submitBtn}
+                disabled={submitting}
+                onPress={() => handleSubmitListing(ListingStatus.PendingReview)}
+              >
+                <Text style={styles.submitBtnText}>{submitting ? 'Submitting…' : 'Submit for Review →'}</Text>
+              </PremiumPressable>
+
+              <PremiumPressable reducedMotion={reduced}
+                style={styles.draftBtn}
+                disabled={submitting}
+                onPress={() => handleSubmitListing(ListingStatus.Draft)}
+              >
+                <Text style={styles.draftBtnText}>Save as Private Draft</Text>
+              </PremiumPressable>
+            </View>
           </View>
-
-          {/* Section 6: Description */}
-          <View style={styles.formSection}>
-            <Text style={styles.formSectionTitle}>6. Description & Highlights</Text>
-            <TextInput
-              style={[styles.textInput, styles.textArea]}
-              accessibilityLabel="Listing description"
-              value={description}
-              onChangeText={setDescription}
-              placeholder="Mention proximity to arterial roads, water source, zoning clearance..."
-              placeholderTextColor="#94A3B8"
-              multiline
-              numberOfLines={3}
-            />
-          </View>
-
-          {/* Action Buttons */}
-          <View style={styles.buttonStack}>
-            <PremiumPressable reducedMotion={reduced}
-              style={styles.submitBtn}
-              disabled={submitting}
-              onPress={() => handleSubmitListing(ListingStatus.PendingReview)}
-            >
-              <Text style={styles.submitBtnText}>{submitting ? 'Submitting…' : 'Submit for Review →'}</Text>
-            </PremiumPressable>
-
-            <PremiumPressable reducedMotion={reduced}
-              style={styles.draftBtn}
-              disabled={submitting}
-              onPress={() => handleSubmitListing(ListingStatus.Draft)}
-            >
-              <Text style={styles.draftBtnText}>Save as Private Draft</Text>
-            </PremiumPressable>
-          </View>
-        </View>
-      )}
-    </ScreenEntrance>
-  </ScrollView>
-);
+        )}
+      </ScreenEntrance>
+    </ScrollView>
+  );
 };
 
 const styles = withScreenStyles({

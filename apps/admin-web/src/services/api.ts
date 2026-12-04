@@ -332,7 +332,27 @@ export interface PriceResearchItem {
   lowPerCent: number | null; highPerCent: number | null; brokerLowPerCent: number | null; brokerHighPerCent: number | null;
   brokerReviewedAtUtc: string | null; validUntilUtc: string | null; reviewNotes: string; reviewedBy: string;
 }
+export interface AdminSessionUser {
+  id: string;
+  email: string;
+  fullName: string;
+  role: string;
+}
+
 class ApiClient {
+  private accessToken = '';
+  private currentAdmin: AdminSessionUser | null = null;
+  private refreshPromise: Promise<AdminSessionUser | null> | null = null;
+  private unauthorizedHandler: (() => void) | null = null;
+
+  setUnauthorizedHandler(handler: (() => void) | null): void {
+    this.unauthorizedHandler = handler;
+  }
+
+  getCurrentAdmin(): AdminSessionUser | null {
+    return this.currentAdmin;
+  }
+
   priceResearch<T>(path = '', body?: unknown): Promise<T> {
     return this.request<T>(`/admin/price-research/${path}`, {
       method: body === undefined ? 'GET' : 'POST',
@@ -341,7 +361,7 @@ class ApiClient {
     });
   }
 
-  private async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+  private async request<T>(endpoint: string, options: RequestInit = {}, allowRetry = true): Promise<T> {
     const url = `${API_BASE_URL}${endpoint}`;
     const headers: Record<string, string> = {
       Accept: 'application/json',
@@ -358,7 +378,32 @@ class ApiClient {
     }
 
     try {
-      const response = await fetch(url, { ...options, headers });
+      const response = await fetch(url, { ...options, headers, credentials: 'include' });
+
+      if (
+        response.status === 401 &&
+        allowRetry &&
+        !endpoint.startsWith('/admin/auth/')
+      ) {
+        const refreshed = await this.adminRefresh();
+        if (refreshed) {
+          const retryHeaders: Record<string, string> = {
+            ...headers,
+            Authorization: `Bearer ${this.accessToken}`,
+          };
+          const retryResp = await fetch(url, { ...options, headers: retryHeaders, credentials: 'include' });
+          if (retryResp.ok) {
+            return (await retryResp.json()) as T;
+          }
+          if (retryResp.status === 401 || retryResp.status === 403) {
+            this.clearSession();
+            this.unauthorizedHandler?.();
+          }
+          throw new Error(`API Error: ${retryResp.status} ${retryResp.statusText}`);
+        }
+        this.clearSession();
+        this.unauthorizedHandler?.();
+      }
 
       if (!response.ok) {
         let errorMessage = `API Error: ${response.status} ${response.statusText}`;
@@ -431,13 +476,12 @@ class ApiClient {
     });
   }
 
-  // Admin Authentication Key Management (Stored in SessionStorage; never hardcoded in bundle)
+  // Legacy optional X-Admin-Key (never hardcoded in bundle)
   getAdminKey(): string {
     if (typeof sessionStorage !== 'undefined') {
-      const stored = sessionStorage.getItem('greenart_admin_api_key');
-      if (stored) return stored;
+      return sessionStorage.getItem('greenart_admin_api_key') || '';
     }
-    return 'greenart-admin-key-2026';
+    return '';
   }
 
   setAdminKey(key: string): void {
@@ -450,37 +494,110 @@ class ApiClient {
     }
   }
 
-  // User Authentication Token Management (Stored strictly in SessionStorage)
+  // Short-lived Access Token held strictly in memory (HttpOnly cookie manages refresh)
   getAuthToken(): string {
-    if (typeof sessionStorage !== 'undefined') {
-      return sessionStorage.getItem('greenart_auth_token') || '';
-    }
-    return '';
+    return this.accessToken;
   }
 
   setAuthToken(token: string | null): void {
+    this.accessToken = token && token.trim() ? token.trim() : '';
+  }
+
+  clearSession(): void {
+    this.accessToken = '';
+    this.currentAdmin = null;
     if (typeof sessionStorage !== 'undefined') {
-      if (token && token.trim()) {
-        sessionStorage.setItem('greenart_auth_token', token.trim());
-      } else {
-        sessionStorage.removeItem('greenart_auth_token');
-        sessionStorage.removeItem('greenart_auth_user');
-      }
+      sessionStorage.removeItem('greenart_auth_token');
+      sessionStorage.removeItem('greenart_auth_user');
     }
   }
 
-  getCurrentUser(): any {
-    if (typeof sessionStorage !== 'undefined') {
-      const userStr = sessionStorage.getItem('greenart_auth_user');
-      if (userStr) {
-        try {
-          return JSON.parse(userStr);
-        } catch {
+  getCurrentUser(): AdminSessionUser | null {
+    return this.currentAdmin;
+  }
+
+  async adminLogin(email: string, password: string): Promise<AdminSessionUser> {
+    const res = await this.request<{ accessToken: string; expiresInSeconds: number; admin: AdminSessionUser }>(
+      '/admin/auth/login',
+      {
+        method: 'POST',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        body: JSON.stringify({ email: email.trim(), password }),
+      },
+      false
+    );
+    if (!res?.accessToken || !res?.admin || res.admin.role !== 'Administrator') {
+      this.clearSession();
+      throw new Error('Invalid administrator credentials.');
+    }
+    this.accessToken = res.accessToken;
+    this.currentAdmin = res.admin;
+    return res.admin;
+  }
+
+  async adminRefresh(): Promise<AdminSessionUser | null> {
+    if (this.refreshPromise) return this.refreshPromise;
+    this.refreshPromise = (async () => {
+      try {
+        const res = await fetch(`${API_BASE_URL}/admin/auth/refresh`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+          },
+        });
+        if (!res.ok) {
+          this.clearSession();
           return null;
         }
+        const data = (await res.json()) as { accessToken?: string; admin?: AdminSessionUser };
+        if (!data?.accessToken || !data?.admin || data.admin.role !== 'Administrator') {
+          this.clearSession();
+          return null;
+        }
+        this.accessToken = data.accessToken;
+        this.currentAdmin = data.admin;
+        return data.admin;
+      } catch {
+        return null;
+      } finally {
+        this.refreshPromise = null;
+      }
+    })();
+    return this.refreshPromise;
+  }
+
+  async adminLogout(): Promise<void> {
+    try {
+      await fetch(`${API_BASE_URL}/admin/auth/logout`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          Accept: 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+          ...(this.accessToken ? { Authorization: `Bearer ${this.accessToken}` } : {}),
+        },
+      });
+    } finally {
+      this.clearSession();
+    }
+  }
+
+  async getAdminMe(): Promise<AdminSessionUser | null> {
+    if (this.accessToken) {
+      try {
+        const me = await this.request<AdminSessionUser>('/admin/auth/me', {}, false);
+        if (me?.role === 'Administrator') {
+          this.currentAdmin = me;
+          return me;
+        }
+      } catch {
+        // Fall through to refresh
       }
     }
-    return null;
+    return this.adminRefresh();
   }
 
   async login(emailOrUsername: string, password: string): Promise<any> {
@@ -668,10 +785,10 @@ class ApiClient {
     const adminKey = this.getAdminKey();
     const headers: Record<string, string> = {};
     if (adminKey) headers['X-Admin-Key'] = adminKey;
-    const token = typeof window !== 'undefined' ? window.localStorage.getItem('greenart_admin_jwt') : null;
+    const token = this.getAuthToken();
     if (token) headers['Authorization'] = `Bearer ${token}`;
 
-    const res = await fetch(fullUrl, { headers, cache: 'no-store' });
+    const res = await fetch(fullUrl, { headers, credentials: 'include', cache: 'no-store' });
     if (!res.ok) {
       throw new Error(`Unable to load protected media (HTTP ${res.status}).`);
     }

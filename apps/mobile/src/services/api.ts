@@ -60,7 +60,7 @@ export interface AreaCategoryResult {
   central: AreaRate | null;
   low: AreaRate | null;
   high: AreaRate | null;
-  sourceCategory: 'AdvertisedAskingPrice' | null;
+  sourceCategory: 'AdvertisedAskingPrice' | 'VerifiedTransactions' | 'MixedMarketEvidence' | null;
   provider?: string | null;
   researchedUtc: string | null;
   lastUpdatedUtc: string | null;
@@ -71,6 +71,14 @@ export interface AreaCategoryResult {
   reliability?: string | null;
   sources: { source: string; url: string; observationDateUtc: string | null; licenseUrl?: string | null }[] | null;
   extentValues?: ExtentValue[] | null;
+  totalCandidateCount?: number | null;
+  rejectedComparablesCount?: number | null;
+  estimateComparablesCount?: number | null;
+  rejectionReasons?: string[] | null;
+  usableComparablesCount?: number | null;
+  localityScope?: string | null;
+  evidenceType?: string | null;
+  confidenceLimitation?: string | null;
 }
 export interface DevelopmentAssessment {
   status: string;
@@ -80,6 +88,12 @@ export interface DevelopmentAssessment {
   sources?: { source: string; url: string; observationDateUtc?: string | null; licenseUrl?: string | null }[];
 }
 export interface NearbyComparison {
+  title?: string | null;
+  landCategory?: string | null;
+  evidenceType?: string | null;
+  localityScope?: string | null;
+  isValidatedEvidence?: boolean | null;
+  normalizedPricePerCentInr?: number | null;
   locality?: string | null;
   landType?: string | null;
   approximateDistance?: string | null;
@@ -156,6 +170,54 @@ import Constants from 'expo-constants';
 
 import type { MarketplaceListing, SellerStatusDto, SellerType } from '@greenart/shared-types';
 import { LandUsageType, ListingStatus, SellerType as SellerTypeEnum } from '@greenart/shared-types';
+
+const normalizeListingStatus = (raw: unknown): ListingStatus => {
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (trimmed === 'PendingReview' || trimmed === '1') return ListingStatus.PendingReview;
+    if (trimmed === 'Active' || trimmed === '2') return ListingStatus.Active;
+    if (trimmed === 'Rejected' || trimmed === '3' || trimmed === 'Suspended' || trimmed === '7') return ListingStatus.Rejected;
+    if (trimmed === 'Sold' || trimmed === '4') return ListingStatus.Sold;
+    return ListingStatus.Draft;
+  }
+  switch (raw) {
+    case 1:
+      return ListingStatus.PendingReview;
+    case 2:
+      return ListingStatus.Active;
+    case 3:
+    case 7:
+      return ListingStatus.Rejected;
+    case 4:
+      return ListingStatus.Sold;
+    default:
+      return ListingStatus.Draft;
+  }
+};
+
+const normalizeLandUsage = (raw: unknown): LandUsageType => {
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (trimmed === 'Commercial' || trimmed === '1') return LandUsageType.Commercial;
+    if (trimmed === 'AgriculturalDry' || trimmed === '2') return LandUsageType.AgriculturalDry;
+    if (trimmed === 'AgriculturalWet' || trimmed === '3') return LandUsageType.AgriculturalWet;
+    if (trimmed === 'Industrial' || trimmed === '4') return LandUsageType.Industrial;
+    if (trimmed === 'MixedUse') return LandUsageType.MixedUse;
+    return LandUsageType.Residential;
+  }
+  switch (raw) {
+    case 1:
+      return LandUsageType.Commercial;
+    case 2:
+      return LandUsageType.AgriculturalDry;
+    case 3:
+      return LandUsageType.AgriculturalWet;
+    case 4:
+      return LandUsageType.Industrial;
+    default:
+      return LandUsageType.Residential;
+  }
+};
 
 type LegacyListingResponse = Omit<MarketplaceListing,
   'coordinates' | 'createdAt' | 'updatedAt' | 'images' | 'documentsAvailable'> & {
@@ -737,7 +799,8 @@ class MobileApiClient {
       !AREA_CATEGORIES.every(category => result.categories.some(row => row?.category === category)) ||
       result.categories.some(row => (row.origin === 'Fixture') !== synthetic || (row.status === 'Available'
         ? !validRate(row.central) || (row.low != null && !validRate(row.low)) || (row.high != null && !validRate(row.high)) || !validAreaRange(row) ||
-        row.sourceCategory !== 'AdvertisedAskingPrice' || !Number.isFinite(Date.parse(row.lastUpdatedUtc ?? '')) ||
+        !['AdvertisedAskingPrice', 'VerifiedTransactions', 'MixedMarketEvidence'].includes(row.sourceCategory ?? '') ||
+        !Number.isFinite(Date.parse(row.lastUpdatedUtc ?? '')) ||
         (row.origin === 'Live' || row.origin === 'Fixture' ? row.expiresUtc != null :
           !Number.isFinite(Date.parse(row.expiresUtc ?? '')) || Date.parse(row.expiresUtc!) <= Date.now())
         : !['Queued', 'Running', 'Unavailable'].includes(row.status) || row.central != null || row.low != null || row.high != null)))
@@ -1321,7 +1384,7 @@ class MobileApiClient {
         latitude: Number(item.approximateLatitude ?? 0),
         longitude: Number(item.approximateLongitude ?? 0),
       },
-      landUsage: (item.landUsage as LandUsageType) || LandUsageType.Residential,
+      landUsage: normalizeLandUsage(item.landUsage),
       extentCent: Number(item.extentCent ?? 0),
       extentSqFt: Number(item.extentSqFt ?? 0),
       roadWidthFeet: item.roadWidthFeet ?? undefined,
@@ -1361,14 +1424,14 @@ class MobileApiClient {
       streetAddress: item.streetAddress || undefined,
       surveyNumber: item.surveyNumber || undefined,
       coordinates: { latitude: Number(item.latitude ?? 0), longitude: Number(item.longitude ?? 0) },
-      landUsage: (item.landUsage as LandUsageType) || LandUsageType.Residential,
+      landUsage: normalizeLandUsage(item.landUsage),
       extentCent: Number(item.extentCent ?? 0),
       extentSqFt: Number(item.extentSqFt ?? 0),
       roadWidthFeet: item.roadWidthFeet ?? undefined,
       askingPriceTotal: Number(item.askingPriceTotal ?? 0),
       askingRatePerCent: Number(item.askingRatePerCent ?? 0),
       askingRatePerSqFt: Number(item.askingRatePerSqFt ?? 0),
-      status: (item.status as ListingStatus) || ListingStatus.Draft,
+      status: normalizeListingStatus(item.status),
       rejectionReason: item.rejectionReason || undefined,
       moderationNotes: item.moderationNotes || undefined,
       version: Number(item.version ?? 1),

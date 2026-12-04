@@ -11,8 +11,8 @@ public sealed class AiOptions
 {
     public string Provider { get; set; } = string.Empty;
     public bool WebSearchEnabled { get; set; } = true;
-    public int TimeoutSeconds { get; set; } = 120;
-    public int MaxOutputTokens { get; set; } = 8192;
+    public int TimeoutSeconds { get; set; } = 180;
+    public int MaxOutputTokens { get; set; } = 16384;
     public int MaxWebSearches { get; set; } = 5;
     public bool ValuationStorageEnabled { get; set; } = false;
 
@@ -85,6 +85,11 @@ public sealed class AiOptions
             return (false, "ANTHROPIC_MODEL is missing for the selected Claude provider.");
         }
 
+        if (WebSearchEnabled && !Anthropic.IsWebSearchToolVersionSupported())
+        {
+            return (false, "ANTHROPIC_WEB_SEARCH_TOOL_VERSION must be web_search_20250305, web_search_20260209, or web_search_20260318.");
+        }
+
         return (true, null);
     }
 }
@@ -98,9 +103,24 @@ public sealed class OpenAiProviderOptions
 
 public sealed class AnthropicProviderOptions
 {
+    public const string BasicWebSearch = "web_search_20250305";
+    public const string FilteredWebSearch = "web_search_20260209";
+    public const string FilteredWebSearchWithResponseInclusion = "web_search_20260318";
+
     public string BaseUrl { get; set; } = "https://api.anthropic.com/v1";
     public string ApiKey { get; set; } = string.Empty;
     public string Model { get; set; } = string.Empty;
+    public string ReasoningEffort { get; set; } = "medium";
+    public string WebSearchToolVersion { get; set; } = BasicWebSearch;
+
+    public bool IsWebSearchToolVersionSupported() =>
+        WebSearchToolVersion is BasicWebSearch or FilteredWebSearch or FilteredWebSearchWithResponseInclusion;
+
+    public string GetNormalizedReasoningEffort()
+    {
+        var normalized = ReasoningEffort?.Trim().ToLowerInvariant();
+        return normalized is "low" or "medium" or "high" ? normalized : "medium";
+    }
 }
 
 public sealed class GoogleMapsOptions
@@ -146,7 +166,30 @@ public static class ConfigurationExtensions
         options.Anthropic.ApiKey = EnvOrConfig("ANTHROPIC_API_KEY", options.Anthropic.ApiKey);
         options.Anthropic.Model = EnvOrConfig("ANTHROPIC_MODEL", options.Anthropic.Model);
         options.Anthropic.BaseUrl = EnvOrConfig("ANTHROPIC_BASE_URL", options.Anthropic.BaseUrl).TrimEnd('/');
+        options.Anthropic.WebSearchToolVersion = EnvOrConfig("ANTHROPIC_WEB_SEARCH_TOOL_VERSION", options.Anthropic.WebSearchToolVersion);
+        options.Anthropic.ReasoningEffort = EnvOrConfig("AI_REASONING_EFFORT", options.Anthropic.ReasoningEffort);
 
+        return options;
+    }
+
+    public static LandResearchOptions BindLandResearchOptions(IConfiguration configuration)
+    {
+        var options = new LandResearchOptions();
+        configuration.GetSection("LandResearch").Bind(options);
+        options.Provider = EnvOrConfig("LAND_RESEARCH_PROVIDER", options.Provider);
+        options.IncludeNearbyAmenities = EnvBoolOrDefault("TAVILY_INCLUDE_NEARBY_AMENITIES", options.IncludeNearbyAmenities);
+        var tavily = options.Tavily;
+        tavily.ApiKey = EnvOrConfig("TAVILY_API_KEY", tavily.ApiKey);
+        tavily.ApprovedSourceHosts = BindHosts("TAVILY_APPROVED_SOURCE_HOSTS", tavily.ApprovedSourceHosts);
+        tavily.DiscoverySourceHosts = BindHosts("TAVILY_DISCOVERY_SOURCE_HOSTS", tavily.DiscoverySourceHosts);
+        tavily.ContextSourceHosts = BindHosts("TAVILY_CONTEXT_SOURCE_HOSTS", tavily.ContextSourceHosts);
+        tavily.SearchDepth = EnvOrConfig("TAVILY_SEARCH_DEPTH", tavily.SearchDepth);
+        tavily.ExtractDepth = EnvOrConfig("TAVILY_EXTRACT_DEPTH", tavily.ExtractDepth);
+        tavily.MaxSearches = EnvIntOrDefault("TAVILY_MAX_SEARCHES", tavily.MaxSearches, 1, 5);
+        tavily.MaxResultsPerSearch = EnvIntOrDefault("TAVILY_MAX_RESULTS_PER_SEARCH", tavily.MaxResultsPerSearch, 1, 5);
+        tavily.MaxExtractUrls = EnvIntOrDefault("TAVILY_MAX_EXTRACT_URLS", tavily.MaxExtractUrls, 1, 10);
+        tavily.MaxConcurrency = EnvIntOrDefault("TAVILY_MAX_CONCURRENCY", tavily.MaxConcurrency, 1, 3);
+        tavily.TimeoutSeconds = EnvIntOrDefault("TAVILY_TIMEOUT_SECONDS", tavily.TimeoutSeconds, 1, 45);
         return options;
     }
 
@@ -232,6 +275,11 @@ public static class ConfigurationExtensions
 
         return $"Host={uri.Host};Port={port};Database={database};Username={username};Password={password};{sslPart}";
     }
+
+    private static string[] BindHosts(string key, string[] defaults) =>
+        (Environment.GetEnvironmentVariable(key) ?? string.Join(',', defaults))
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(host => host.ToLowerInvariant()).Distinct().ToArray();
 
     private static string EnvOrConfig(string envKey, string fallback)
     {

@@ -199,7 +199,7 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
       addSource(s.source, s.url, s.observationDateUtc, 'Development');
     }
     for (const comp of estimate?.nearbyComparisons ?? []) {
-      if (comp.sourceUrl) {
+      if (comp.sourceUrl && comp.isValidatedEvidence !== false) {
         addSource(comp.locality ? `${comp.locality} (${comp.landType ?? 'Listing'})` : 'Nearby comparison', comp.sourceUrl, comp.listingDate, 'Comparable');
       }
     }
@@ -508,6 +508,10 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
                       <Text style={styles.nearbySectionTitle}>Land Extent Calculator</Text>
                     </View>
                     <Text style={styles.cardSubtitle}>Select a category and plot extent to calculate indicative total value.</Text>
+                    {activeCalcCategory.localityScope === 'BroaderMarket' &&
+                      <Text style={styles.cardSubtitle}>This calculation uses a broader-market reference rate.</Text>}
+                    {activeCalcCategory.localityScope === 'NearbyMarket' &&
+                      <Text style={styles.cardSubtitle}>This calculation uses a nearby-market rate.</Text>}
 
                     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 4 }}>
                       {availableCategories.map((cat) => {
@@ -679,7 +683,9 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
 
                     <View style={styles.researchMetaRow}>
                       <Text style={styles.researchMetaText}>
-                        Basis: {estimate.priceBasis === 'VerifiedTransactions' ? 'Verified transaction evidence' : 'Advertised asking prices'}
+                        Basis: {estimate.priceBasis === 'VerifiedTransactions' ? 'Verified transaction evidence'
+                          : estimate.priceBasis === 'MixedMarketEvidence' ? 'Transaction evidence and advertised asking prices'
+                          : 'Advertised asking prices'}
                       </Text>
                       {!!estimate.researchDate && (
                         <Text style={styles.researchMetaText}>Research date: {estimate.researchDate}</Text>
@@ -737,6 +743,26 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
             )}
 
             {/* NEARBY PROPERTY ASKING PRICES (Section 11 Requirement) */}
+            {!synthetic && !!estimate?.nearbyComparisons?.some(comp => comp.isValidatedEvidence && comp.normalizedPricePerCentInr) && (
+              <View style={styles.nearbySectionCard}>
+                <Text style={styles.nearbySectionTitle}>Research Comparable Rates</Text>
+                {estimate.nearbyComparisons.filter(comp => comp.isValidatedEvidence && comp.normalizedPricePerCentInr).map((comp, index) => (
+                  <View key={index} style={styles.nearbyListingCard}>
+                    <Text style={styles.nearbyListingTitle}>{comp.title || comp.locality}</Text>
+                    <Text style={styles.nearbyListingLocality}>{[
+                      comp.locality, comp.landType,
+                      comp.localityScope === 'BroaderMarket' ? 'Regional listing'
+                        : comp.localityScope === 'NearbyMarket' ? 'Nearby listing' : 'Local listing',
+                    ].filter(Boolean).join(' · ')}</Text>
+                    <Text style={styles.nearbyPriceHighlight}>{formatCurrency(comp.normalizedPricePerCentInr!)} / cent</Text>
+                    <Text style={styles.nearbyNoticeText}>
+                      {comp.evidenceType === 'VerifiedTransaction' ? 'Reported transaction' : 'Advertised asking rate'}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            )}
+
             {!synthetic && <View style={[styles.nearbySectionCard, isCompact && { padding: 14 }]}>
               <View style={styles.nearbySectionHeader}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 }}>

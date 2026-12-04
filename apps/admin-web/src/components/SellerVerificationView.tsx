@@ -3,8 +3,13 @@ import {
   api,
   SellerApplicationDetailResponse,
   SellerApplicationQueueItem,
-  SellerApplicationStatus,
 } from '../services/api';
+import {
+  formatSellerType,
+  formatStatusLabel,
+  getStatusBadgeClass,
+  normalizeSellerStatus,
+} from '../utils/enumLabels';
 
 export const SellerVerificationView: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState<string>('PendingReview');
@@ -104,13 +109,6 @@ export const SellerVerificationView: React.FC = () => {
     }
   };
 
-  const badgeStyle = (status: SellerApplicationStatus): React.CSSProperties => {
-    if (status === 'Approved') return { background: '#DCFCE7', color: '#166534' };
-    if (status === 'PendingReview') return { background: '#FEF3C7', color: '#92400E' };
-    if (status === 'Rejected' || status === 'Suspended') return { background: '#FEE2E2', color: '#991B1B' };
-    return { background: '#E2E8F0', color: '#334155' };
-  };
-
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
       <div className="workspace-intro">
@@ -151,7 +149,7 @@ export const SellerVerificationView: React.FC = () => {
         </div>
       ) : (
         <div className="card" style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+          <table className="enterprise-table">
             <thead>
               <tr style={{ borderBottom: '1px solid #E2E8F0', fontSize: '0.8rem', color: '#64748B' }}>
                 <th style={{ padding: '12px 14px' }}>Applicant</th>
@@ -162,43 +160,38 @@ export const SellerVerificationView: React.FC = () => {
               </tr>
             </thead>
             <tbody>
-              {items.map((item) => (
-                <tr key={item.id} style={{ borderBottom: '1px solid #F1F5F9' }}>
-                  <td style={{ padding: '12px 14px', fontWeight: 600 }}>{item.applicantName}</td>
-                  <td style={{ padding: '12px 14px' }}>{item.sellerType}</td>
-                  <td style={{ padding: '12px 14px', fontSize: '0.85rem', color: '#64748B' }}>
-                    {new Date(item.submittedAtUtc).toLocaleString('en-IN')}
-                  </td>
-                  <td style={{ padding: '12px 14px' }}>
-                    <span
-                      style={{
-                        ...badgeStyle(item.status),
-                        padding: '3px 10px',
-                        borderRadius: '999px',
-                        fontSize: '0.78rem',
-                        fontWeight: 700,
-                      }}
-                    >
-                      {item.status}
-                    </span>
-                  </td>
-                  <td style={{ padding: '12px 14px', display: 'flex', gap: '0.5rem' }}>
-                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => void openDetail(item.id)}>
-                      Inspect
-                    </button>
-                    {item.status === 'Approved' && (
-                      <button type="button" className="btn btn-sm" onClick={() => void handleSuspend(item.userId)}>
-                        Suspend
+              {items.map((item) => {
+                const normalizedStatus = normalizeSellerStatus(item.status);
+                return (
+                  <tr key={item.id} style={{ borderBottom: '1px solid #F1F5F9' }}>
+                    <td style={{ padding: '12px 14px', fontWeight: 600 }}>{item.applicantName}</td>
+                    <td style={{ padding: '12px 14px' }}>{formatSellerType(item.sellerType)}</td>
+                    <td style={{ padding: '12px 14px', fontSize: '0.85rem', color: '#64748B' }}>
+                      {new Date(item.submittedAtUtc).toLocaleString('en-IN')}
+                    </td>
+                    <td style={{ padding: '12px 14px' }}>
+                      <span className={getStatusBadgeClass(normalizedStatus)}>
+                        {formatStatusLabel(normalizedStatus)}
+                      </span>
+                    </td>
+                    <td style={{ padding: '12px 14px', display: 'flex', gap: '0.5rem' }}>
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => void openDetail(item.id)}>
+                        Inspect
                       </button>
-                    )}
-                    {item.status === 'Suspended' && (
-                      <button type="button" className="btn btn-primary btn-sm" onClick={() => void handleReinstate(item.userId)}>
-                        Reinstate
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
+                      {normalizedStatus === 'Approved' && (
+                        <button type="button" className="btn btn-sm" onClick={() => void handleSuspend(item.userId)}>
+                          Suspend
+                        </button>
+                      )}
+                      {normalizedStatus === 'Suspended' && (
+                        <button type="button" className="btn btn-primary btn-sm" onClick={() => void handleReinstate(item.userId)}>
+                          Reinstate
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -213,7 +206,7 @@ export const SellerVerificationView: React.FC = () => {
             </button>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.75rem', fontSize: '0.9rem' }}>
-            <div><strong>Seller Type:</strong> {selectedDetail.application.details.sellerType}</div>
+            <div><strong>Seller Type:</strong> {formatSellerType(selectedDetail.application.details.sellerType)}</div>
             <div><strong>Contact:</strong> {selectedDetail.application.details.contactInformation}</div>
             <div><strong>District:</strong> {selectedDetail.application.details.operatingDistrict}</div>
             <div><strong>Locality:</strong> {selectedDetail.application.details.operatingLocality || '—'}</div>

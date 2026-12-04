@@ -48,6 +48,10 @@ public static class EnvLoader
                 value = value[1..^1];
             }
 
+            // .NET 8 removes environment variables set to an empty string. Preserve explicit Tavily list overrides.
+            if (value.Length == 0 && key is "TAVILY_APPROVED_SOURCE_HOSTS" or "TAVILY_DISCOVERY_SOURCE_HOSTS" or "TAVILY_CONTEXT_SOURCE_HOSTS")
+                value = " ";
+
             Environment.SetEnvironmentVariable(key, value);
         }
     }

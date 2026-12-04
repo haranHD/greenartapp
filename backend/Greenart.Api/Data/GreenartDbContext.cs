@@ -138,8 +138,9 @@ public sealed class GreenartDbContext(DbContextOptions<GreenartDbContext> option
             entity.Property(l => l.SellerRelationship).HasColumnName("seller_relationship").HasMaxLength(100);
             entity.Property(l => l.EnteredArea).HasColumnName("entered_area").HasPrecision(18, 4);
             entity.Property(l => l.EnteredAreaUnit).HasColumnName("entered_area_unit").HasConversion(
-                v => v == PropertyAreaUnit.Cents ? "Cent" : v == PropertyAreaUnit.Acres ? "Acre" : "SqFt",
-                s => s == "Acre" || s == "Acres" ? PropertyAreaUnit.Acres
+                v => v.HasValue ? (v.Value == PropertyAreaUnit.Cents ? "Cent" : v.Value == PropertyAreaUnit.Acres ? "Acre" : "SqFt") : null,
+                s => s == null ? (PropertyAreaUnit?)PropertyAreaUnit.Cents
+                    : s == "Acre" || s == "Acres" ? PropertyAreaUnit.Acres
                     : s == "SqFt" || s == "SquareFeet" ? PropertyAreaUnit.SquareFeet
                     : PropertyAreaUnit.Cents
             ).HasMaxLength(20);

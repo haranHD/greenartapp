@@ -27,9 +27,12 @@ public sealed class AiProviderSelector(
         var (isValid, errorMessage) = aiOptions.ValidateSelectedProvider();
         if (!isValid)
         {
-            var kind = aiOptions.GetSelectedProvider() == SelectedAiProvider.None
-                ? AiFailureKind.ProviderNotConfigured
-                : AiFailureKind.MissingApiKey;
+            var kind = aiOptions.GetSelectedProvider() switch
+            {
+                SelectedAiProvider.OpenAI when string.IsNullOrWhiteSpace(aiOptions.OpenAI.ApiKey) => AiFailureKind.MissingApiKey,
+                SelectedAiProvider.Claude when string.IsNullOrWhiteSpace(aiOptions.Anthropic.ApiKey) => AiFailureKind.MissingApiKey,
+                _ => AiFailureKind.ProviderNotConfigured
+            };
             return (null, kind, errorMessage);
         }
 
@@ -65,7 +68,7 @@ public static class AiValuationJsonNormalizer
         {
             ProviderName = providerName,
             Diagnostics = diagnostics,
-            Citations = DeduplicateSources(toolCitations)
+            Citations = DeduplicateSources(toolCitations, preserveExcerpts: true)
         };
 
         var jsonText = ExtractJsonObject(rawText);
@@ -114,14 +117,27 @@ public static class AiValuationJsonNormalizer
             result.NearbyComparisons = (payload.NearbyComparisons ?? [])
                 .Select(n => new AiNearbyComparison
                 {
+                    Title = n.Title,
+                    LandCategory = n.LandCategory,
                     Locality = n.Locality,
+                    Taluk = n.Taluk,
+                    District = n.District,
                     LandType = n.LandType,
                     ApproximateDistance = n.ApproximateDistance,
                     PropertyExtent = n.PropertyExtent,
+                    OriginalExtentUnit = n.OriginalExtentUnit,
                     TotalAskingPriceInr = n.TotalAskingPriceInr,
+                    QuotedUnitPriceInr = n.QuotedUnitPriceInr,
                     OriginalPriceUnit = n.OriginalPriceUnit,
                     SourceUrl = n.SourceUrl,
-                    ListingDate = n.ListingDate
+                    SourceWebsite = n.SourceWebsite,
+                    EvidenceType = n.EvidenceType,
+                    AmenitiesOrAccess = n.AmenitiesOrAccess,
+                    IsVerifiedCoordinates = n.IsVerifiedCoordinates,
+                    ListingDate = n.ListingDate,
+                    SourceEvidenceId = n.SourceEvidenceId,
+                    ListingId = n.ListingId,
+                    EvidenceExcerpt = n.EvidenceExcerpt
                 })
                 .ToList();
 
@@ -179,7 +195,7 @@ public static class AiValuationJsonNormalizer
         ObservationDate = dto.ObservationDate
     };
 
-    private static List<AiSourceReference> DeduplicateSources(IEnumerable<AiSourceReference> sources)
+    private static List<AiSourceReference> DeduplicateSources(IEnumerable<AiSourceReference> sources, bool preserveExcerpts = false)
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var list = new List<AiSourceReference>();
@@ -193,7 +209,7 @@ public static class AiValuationJsonNormalizer
             }
 
             var normalizedUrl = uri.ToString();
-            if (!seen.Add(normalizedUrl))
+            if (!seen.Add(preserveExcerpts ? $"{normalizedUrl}\n{src.CitedText}" : normalizedUrl))
             {
                 continue;
             }
@@ -203,7 +219,8 @@ public static class AiValuationJsonNormalizer
                 Title = string.IsNullOrWhiteSpace(src.Title) ? uri.Host : src.Title.Trim(),
                 Url = normalizedUrl,
                 Portal = string.IsNullOrWhiteSpace(src.Portal) ? uri.Host : src.Portal.Trim(),
-                ObservationDate = src.ObservationDate
+                ObservationDate = src.ObservationDate,
+                CitedText = preserveExcerpts ? src.CitedText : null
             });
         }
 
@@ -289,14 +306,27 @@ public static class AiValuationJsonNormalizer
 
     private sealed class AiNearbyDto
     {
+        public string? SourceEvidenceId { get; set; }
+        public string? ListingId { get; set; }
+        public string? Title { get; set; }
+        public string? LandCategory { get; set; }
         public string? Locality { get; set; }
+        public string? Taluk { get; set; }
+        public string? District { get; set; }
         public string? LandType { get; set; }
         public string? ApproximateDistance { get; set; }
         public string? PropertyExtent { get; set; }
+        public string? OriginalExtentUnit { get; set; }
         public decimal? TotalAskingPriceInr { get; set; }
+        public decimal? QuotedUnitPriceInr { get; set; }
         public string? OriginalPriceUnit { get; set; }
         public string? SourceUrl { get; set; }
+        public string? SourceWebsite { get; set; }
+        public string? EvidenceType { get; set; }
+        public string? AmenitiesOrAccess { get; set; }
+        public bool? IsVerifiedCoordinates { get; set; }
         public string? ListingDate { get; set; }
+        public string? EvidenceExcerpt { get; set; }
     }
 
     private sealed class AiMarketConsiderationsDto

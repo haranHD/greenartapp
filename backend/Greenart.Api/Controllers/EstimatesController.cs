@@ -38,7 +38,8 @@ public sealed class EstimatesController(
         {
             error = outcome.ErrorMessage ?? "Area valuation could not be completed.",
             code = outcome.ErrorCode ?? "ValuationFailed",
-            environment = environment.EnvironmentName
+            environment = environment.EnvironmentName,
+            diagnostics = outcome.Diagnostics
         });
     }
 }

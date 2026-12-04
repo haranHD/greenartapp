@@ -1,10 +1,13 @@
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Diagnostics;
+using Greenart.Api.Configuration;
 using Greenart.Api.Contracts.Requests;
 using Greenart.Api.Contracts.Responses;
 using Greenart.Api.Models;
 using Greenart.Api.Services.AI;
 using Greenart.Api.Services.Location;
+using Greenart.Api.Services.Research;
 
 namespace Greenart.Api.Services.Valuation;
 
@@ -13,7 +16,10 @@ public sealed record ValuationExecutionOutcome(
     int HttpStatusCode,
     AreaMarketEstimateResponse? Response,
     string? ErrorCode,
-    string? ErrorMessage);
+    string? ErrorMessage)
+{
+    public ValuationDiagnosticsDto? Diagnostics { get; init; }
+}
 
 public interface IValuationService
 {
@@ -27,6 +33,9 @@ public sealed class ValuationService(
     IAreaContextService areaContextService,
     IValuationPromptService promptService,
     IAiProviderSelector providerSelector,
+    AiOptions aiOptions,
+    LandResearchOptions researchOptions,
+    ILandResearchProvider researchProvider,
     ILogger<ValuationService> logger) : IValuationService
 {
     private static readonly HashSet<string> ValidConfidences = new(StringComparer.OrdinalIgnoreCase)
@@ -35,12 +44,23 @@ public sealed class ValuationService(
     };
 
     private static readonly ConcurrentDictionary<string, byte> _inFlightCoordinates = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<string, (DateTime ExpiresUtc, AreaMarketEstimateResponse Response)> _inMemoryNativeCache = new(StringComparer.Ordinal);
+    private static readonly TimeSpan NativeCacheTtl = TimeSpan.FromMinutes(30);
 
     public async Task<ValuationExecutionOutcome> EstimateAreaMarketAsync(
         AreaMarketEstimateRequest request,
         CancellationToken cancellationToken)
     {
         var flightKey = $"{Math.Round(request.Latitude, 4).ToString("F4", CultureInfo.InvariantCulture)}:{Math.Round(request.Longitude, 4).ToString("F4", CultureInfo.InvariantCulture)}";
+        var cacheKey = $"{flightKey}:{request.IncludeIndustrial}:{request.Category?.Trim().ToLowerInvariant() ?? ""}";
+
+        if (!researchOptions.UsesTavily &&
+            _inMemoryNativeCache.TryGetValue(cacheKey, out var cached) &&
+            cached.ExpiresUtc > DateTime.UtcNow)
+        {
+            return new ValuationExecutionOutcome(true, StatusCodes.Status200OK, cached.Response, null, null);
+        }
+
         if (!_inFlightCoordinates.TryAdd(flightKey, 0))
         {
             return new ValuationExecutionOutcome(
@@ -51,8 +71,23 @@ public sealed class ValuationService(
                 "A valuation request for this location is already in progress. Please wait for it to complete.");
         }
 
+        var clock = Stopwatch.StartNew();
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        // Stay within the existing mobile request timeout of 185 seconds.
+        if (researchOptions.UsesTavily)
+            deadline.CancelAfter(TimeSpan.FromSeconds(175));
+        var workToken = deadline.Token;
+        LandResearchResult? research = null;
         try
         {
+            var researchError = researchOptions.Validate(aiOptions);
+            if (researchError is not null)
+            {
+                logger.LogWarning("Land research configuration unavailable: {Reason}", researchError);
+                return new ValuationExecutionOutcome(false, StatusCodes.Status503ServiceUnavailable, null,
+                    "ResearchNotConfigured", "Land market research is temporarily unavailable.");
+            }
+
             // Check provider configuration BEFORE calling external paid APIs where possible,
             // but resolve location first or check provider early so we don't waste API calls if AI is unconfigured.
             var (provider, failureKind, configError) = providerSelector.SelectConfiguredProvider();
@@ -71,27 +106,63 @@ public sealed class ValuationService(
                 request.Latitude,
                 request.Longitude,
                 request.Location,
-                cancellationToken);
+                workToken);
 
             // Step 3: Collect optional surrounding area context via Google Places
-            var areaContext = await areaContextService.CollectAsync(location, cancellationToken);
+            var areaContext = !researchOptions.UsesTavily || researchOptions.IncludeNearbyAmenities
+                ? await areaContextService.CollectAsync(location, workToken)
+                : new AreaContextInfo();
 
             // Step 4: Build dynamic master prompt
             var researchDate = DateTime.UtcNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-            var masterPrompt = promptService.BuildPrompt(location, areaContext, researchDate);
+            if (researchOptions.UsesTavily)
+            {
+                research = await researchProvider.ResearchAsync(location, workToken);
+                workToken.ThrowIfCancellationRequested();
+                if (research.FailureKind != AiFailureKind.None)
+                    return FailedResearch(research.FailureKind, research.Diagnostics, request.IncludeDiagnostics, clock.ElapsedMilliseconds);
+            }
 
             var valuationContext = new ValuationContext
             {
                 Location = location,
                 AreaContext = areaContext,
-                MasterPrompt = masterPrompt,
+                MasterPrompt = research is null ? promptService.BuildPrompt(location, areaContext, researchDate) : "",
                 ResearchDate = researchDate,
-                IncludeIndustrial = request.IncludeIndustrial ||
+                ResearchEvidence = research?.Evidence,
+                IncludeIndustrial = research is not null || request.IncludeIndustrial ||
                                     string.Equals(request.Category, LandCategories.Industrial, StringComparison.OrdinalIgnoreCase)
             };
 
             // Step 5-6: Execute ONLY the selected AI provider
-            var aiResult = await provider.GenerateValuationAsync(valuationContext, cancellationToken);
+            var aiResult = research is { Evidence.Count: 0 }
+                ? new AiValuationResult
+                {
+                    IsSuccess = true,
+                    ProviderName = "Tavily",
+                    Diagnostics = new AiProviderDiagnostics { Provider = "Tavily", CompletionStatus = "NoQualifyingEvidence" },
+                    Categories = LandCategories.All.Select(category => new AiCategoryEstimate
+                    {
+                        LandCategory = category,
+                        EstimationBasis = "Search did not return enough permitted listing evidence to support a price."
+                    }).ToList()
+                }
+                : await provider.GenerateValuationAsync(valuationContext, workToken);
+            workToken.ThrowIfCancellationRequested();
+            aiResult.Diagnostics.TotalElapsedMilliseconds = clock.ElapsedMilliseconds;
+            if (research is not null)
+            {
+                aiResult.ResearchEvidence = research.Evidence;
+                aiResult.Citations = [];
+                aiResult.Diagnostics.Research = research.Diagnostics;
+                // Only corroborated property results and category gaps are relevant in evidence-only mode.
+                aiResult.DevelopmentAssessment = new();
+                aiResult.LocationAdvantages = [];
+                aiResult.MarketConsiderations = null;
+                aiResult.NearbyComparisons = aiResult.NearbyComparisons.Take(8).ToList();
+                foreach (var category in aiResult.Categories)
+                    category.EstimationBasis = "The retrieved listings did not support a reliable estimate for this category.";
+            }
             if (!aiResult.IsSuccess)
             {
                 var d = aiResult.Diagnostics;
@@ -118,11 +189,30 @@ public sealed class ValuationService(
                     statusCode,
                     null,
                     aiResult.FailureKind.ToString(),
-                    aiResult.ErrorMessage ?? "AI valuation failed.");
+                    research is not null ? "Land market analysis is temporarily unavailable." :
+                        aiResult.ErrorMessage ?? "AI valuation failed.")
+                {
+                    Diagnostics = request.IncludeDiagnostics ? ToDiagnosticsDto(d) : null
+                };
             }
 
             // Step 7-9: Normalize, validate categories independently, and convert units deterministically
             var response = BuildValidatedResponse(request, location, areaContext, aiResult, researchDate);
+            if (!researchOptions.UsesTavily)
+            {
+                if (_inMemoryNativeCache.Count >= 200)
+                {
+                    _inMemoryNativeCache.Clear();
+                }
+                _inMemoryNativeCache[cacheKey] = (DateTime.UtcNow.Add(NativeCacheTtl), response);
+            }
+            if (response.Diagnostics is not null)
+                response.Diagnostics.TotalElapsedMilliseconds = clock.ElapsedMilliseconds;
+            if (research is not null)
+                logger.LogInformation("Tavily research completed: Searches={Searches}, Extracted={Extracted}, Credits={Credits}, EstimatedCostUsd={Cost}, ElapsedMs={Elapsed}, EvidenceBlocks={Blocks}",
+                    research.Diagnostics.Searches, research.Diagnostics.ExtractionSuccesses,
+                    research.Diagnostics.SearchCredits + research.Diagnostics.ExtractionCredits,
+                    research.Diagnostics.EstimatedCostUsd, research.Diagnostics.ElapsedMilliseconds, research.Diagnostics.EvidenceBlocks);
             logger.LogInformation(
                 "Valuation completed via {Provider} (WebSearch={WebSearch}, SearchCount={SearchCount}, ElapsedMs={ElapsedMs})",
                 aiResult.Diagnostics.Provider,
@@ -132,10 +222,37 @@ public sealed class ValuationService(
 
             return new ValuationExecutionOutcome(true, StatusCodes.Status200OK, response, null, null);
         }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && deadline.IsCancellationRequested)
+        {
+            return FailedResearch(AiFailureKind.Timeout, research?.Diagnostics, request.IncludeDiagnostics, clock.ElapsedMilliseconds);
+        }
         finally
         {
             _inFlightCoordinates.TryRemove(flightKey, out _);
         }
+    }
+
+    private static ValuationExecutionOutcome FailedResearch(
+        AiFailureKind failure, LandResearchDiagnostics? research, bool includeDiagnostics, long elapsedMilliseconds)
+    {
+        var code = failure switch
+        {
+            AiFailureKind.Timeout => StatusCodes.Status504GatewayTimeout,
+            AiFailureKind.RateLimitExceeded => StatusCodes.Status429TooManyRequests,
+            AiFailureKind.BillingExhausted => StatusCodes.Status402PaymentRequired,
+            _ => StatusCodes.Status502BadGateway
+        };
+        return new ValuationExecutionOutcome(false, code, null, failure.ToString(),
+            "Land market research is temporarily unavailable.")
+        {
+            Diagnostics = includeDiagnostics ? ToDiagnosticsDto(new AiProviderDiagnostics
+            {
+                Provider = "Tavily",
+                Research = research,
+                CompletionStatus = failure.ToString(),
+                TotalElapsedMilliseconds = elapsedMilliseconds
+            }) : null
+        };
     }
 
     internal static AreaMarketEstimateResponse BuildValidatedResponse(
@@ -152,18 +269,37 @@ public sealed class ValuationService(
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
 
         var categories = new List<AreaCategoryResultDto>(LandCategories.All.Count);
+        var validatedComparables = new Dictionary<AiNearbyComparison, ValidatedComparable>();
         foreach (var categoryName in LandCategories.All)
         {
             if (string.Equals(categoryName, LandCategories.Industrial, StringComparison.Ordinal) &&
-                !request.IncludeIndustrial &&
+                !request.IncludeIndustrial && aiResult.ResearchEvidence is null &&
                 !string.Equals(request.Category, LandCategories.Industrial, StringComparison.OrdinalIgnoreCase))
             {
-                categories.Add(UnavailableCategory(categoryName, "Industrial land was not requested for this valuation."));
+                categories.Add(ValidateAndConvertCategory(categoryName, null, aiResult.ProviderName, researchDate, nowIso,
+                    ComparableEvidenceValidator.ValidateCategoryComparables(categoryName, [], location, [], DateTime.UtcNow),
+                    "Industrial land was not requested for this valuation."));
                 continue;
             }
 
             byCategory.TryGetValue(categoryName, out var raw);
-            categories.Add(ValidateAndConvertCategory(categoryName, raw, aiResult.ProviderName, researchDate, nowIso));
+            var compValidation = ComparableEvidenceValidator.ValidateCategoryComparables(
+                categoryName,
+                aiResult.NearbyComparisons,
+                location,
+                aiResult.Citations,
+                DateTime.UtcNow,
+                aiResult.ResearchEvidence);
+            foreach (var comparable in compValidation.Validated)
+                validatedComparables[comparable.Raw] = comparable;
+
+            categories.Add(ValidateAndConvertCategory(
+                categoryName,
+                raw,
+                aiResult.ProviderName,
+                researchDate,
+                nowIso,
+                compValidation, citations: aiResult.Citations, rawComparables: aiResult.NearbyComparisons));
         }
 
         return new AreaMarketEstimateResponse
@@ -183,7 +319,10 @@ public sealed class ValuationService(
             LandLens = null,
             ResearchDate = researchDate,
             Currency = "INR",
-            PriceBasis = "AdvertisedAskingPrices",
+            PriceBasis = categories.Any(c => c.Status == "Available" && c.EvidenceType is ("VerifiedTransaction" or "MixedVerifiedAndAsking"))
+                ? categories.Where(c => c.Status == "Available").All(c => c.EvidenceType == "VerifiedTransaction")
+                    ? "VerifiedTransactions" : "MixedMarketEvidence"
+                : "AdvertisedAskingPrices",
             DevelopmentAssessment = new DevelopmentAssessmentDto
             {
                 Status = aiResult.DevelopmentAssessment.Status,
@@ -192,25 +331,50 @@ public sealed class ValuationService(
                 GrowthIndicators = aiResult.DevelopmentAssessment.GrowthIndicators,
                 Sources = aiResult.DevelopmentAssessment.Sources.Select(ToSourceDto).ToList()
             },
-            NearbyComparisons = aiResult.NearbyComparisons.Select(n => new NearbyComparisonDto
-            {
-                Locality = n.Locality,
-                LandType = n.LandType,
-                ApproximateDistance = n.ApproximateDistance,
-                PropertyExtent = n.PropertyExtent,
-                TotalAskingPriceInr = n.TotalAskingPriceInr,
-                OriginalPriceUnit = n.OriginalPriceUnit,
-                SourceUrl = n.SourceUrl,
-                ListingDate = n.ListingDate
-            }).ToList(),
+            NearbyComparisons = aiResult.NearbyComparisons
+                .Where(n => aiResult.ResearchEvidence is not null
+                    ? validatedComparables.ContainsKey(n) : ComparableEvidenceValidator.IsDistrictCompatible(n.District, location.District))
+                .Select(n =>
+                {
+                    validatedComparables.TryGetValue(n, out var validated);
+                    var perCent = validated?.PricePerCent ?? ComparableEvidenceValidator.NormalizePricePerCent(
+                        n.TotalAskingPriceInr, n.PropertyExtent, n.OriginalExtentUnit);
+                    return new NearbyComparisonDto
+                    {
+                        Title = n.Title,
+                        LandCategory = n.LandCategory,
+                        Locality = n.Locality,
+                        Taluk = n.Taluk,
+                        District = n.District,
+                        LandType = n.LandType,
+                        ApproximateDistance = n.ApproximateDistance,
+                        PropertyExtent = n.PropertyExtent,
+                        OriginalExtentUnit = n.OriginalExtentUnit,
+                        TotalAskingPriceInr = n.TotalAskingPriceInr,
+                        QuotedUnitPriceInr = n.QuotedUnitPriceInr,
+                        NormalizedPricePerCentInr = perCent,
+                        IsValidatedEvidence = validated is not null,
+                        LocalityScope = validated?.GeographyRank switch
+                        {
+                            0 => "LocalitySpecific",
+                            1 or 2 or 3 => "NearbyMarket",
+                            4 => "BroaderMarket",
+                            _ => null
+                        },
+                        OriginalPriceUnit = n.OriginalPriceUnit,
+                        SourceUrl = n.SourceUrl,
+                        SourceWebsite = n.SourceWebsite,
+                        EvidenceType = n.EvidenceType,
+                        AmenitiesOrAccess = n.AmenitiesOrAccess,
+                        IsVerifiedCoordinates = n.IsVerifiedCoordinates,
+                        ListingDate = n.ListingDate
+                    };
+                }).ToList(),
             LocationAdvantages = aiResult.LocationAdvantages,
             MarketConsiderations = aiResult.MarketConsiderations is null
                 ? null
                 : new MarketConsiderationsDto
                 {
-                    AskingPriceSummary = aiResult.MarketConsiderations.AskingPriceSummary,
-                    IndicativeMarketValue = aiResult.MarketConsiderations.IndicativeMarketValue,
-                    ExpectedSellingPrice = aiResult.MarketConsiderations.ExpectedSellingPrice,
                     BuyerNegotiation = aiResult.MarketConsiderations.BuyerNegotiation,
                     SellerPricing = aiResult.MarketConsiderations.SellerPricing
                 },
@@ -220,123 +384,115 @@ public sealed class ValuationService(
                 SummaryText = areaContext.IsAvailable ? areaContext.PromptSummary : null,
                 Highlights = areaContext.Highlights
             },
-            Diagnostics = request.IncludeDiagnostics
-                ? new ValuationDiagnosticsDto
-                {
-                    Provider = aiResult.Diagnostics.Provider,
-                    Model = aiResult.Diagnostics.Model,
-                    CompletionStatus = aiResult.Diagnostics.CompletionStatus,
-                    WebSearchExecuted = aiResult.Diagnostics.WebSearchExecuted,
-                    WebSearchCount = aiResult.Diagnostics.WebSearchCount,
-                    ElapsedMilliseconds = aiResult.Diagnostics.ElapsedMilliseconds,
-                    InputTokens = aiResult.Diagnostics.InputTokens,
-                    OutputTokens = aiResult.Diagnostics.OutputTokens
-                }
-                : null
+            Diagnostics = request.IncludeDiagnostics ? ToDiagnosticsDto(aiResult.Diagnostics) : null
         };
     }
 
-    internal static AreaCategoryResultDto ValidateAndConvertCategory(
+    private static ValuationDiagnosticsDto ToDiagnosticsDto(AiProviderDiagnostics diagnostics) => new()
+    {
+        Provider = diagnostics.Provider,
+        Model = diagnostics.Model,
+        CompletionStatus = diagnostics.CompletionStatus,
+        WebSearchExecuted = diagnostics.WebSearchExecuted,
+        WebSearchCount = diagnostics.WebSearchCount,
+        WebSearchToolVersion = diagnostics.WebSearchToolVersion,
+        WebSearchQueries = diagnostics.WebSearchQueries,
+        NativeCitationExcerptCount = diagnostics.NativeCitationExcerptCount,
+        RetrievedSearchResultCount = diagnostics.RetrievedSearchResultCount,
+        BilledWebSearchCount = diagnostics.BilledWebSearchCount,
+        TotalInputTokens = diagnostics.TotalInputTokens,
+        ThinkingOutputTokens = diagnostics.ThinkingOutputTokens,
+        RequestedMaxOutputTokens = diagnostics.RequestedMaxOutputTokens,
+        CacheCreationOneHourInputTokens = diagnostics.CacheCreationOneHourInputTokens,
+        CacheCreationInputTokens = diagnostics.CacheCreationInputTokens,
+        CacheReadInputTokens = diagnostics.CacheReadInputTokens,
+        EstimatedCostUsd = diagnostics.EstimatedCostUsd,
+        Research = diagnostics.Research,
+        TotalElapsedMilliseconds = diagnostics.TotalElapsedMilliseconds,
+        TotalEstimatedCostUsd = diagnostics.Research is null ? diagnostics.EstimatedCostUsd :
+            diagnostics.EstimatedCostUsd.HasValue || diagnostics.CompletionStatus == "NoQualifyingEvidence"
+                ? diagnostics.Research.EstimatedCostUsd + (diagnostics.EstimatedCostUsd ?? 0)
+                : null,
+        ElapsedMilliseconds = diagnostics.ElapsedMilliseconds,
+        InputTokens = diagnostics.InputTokens,
+        OutputTokens = diagnostics.OutputTokens
+    };
+
+    private static AreaCategoryResultDto ValidateAndConvertCategory(
         string categoryName,
         AiCategoryEstimate? estimate,
         string providerName,
         string researchDate,
-        string nowIso)
+        string nowIso,
+        ComparableValidationSummary summary,
+        string? unavailableReason = null,
+        IReadOnlyList<AiSourceReference>? citations = null,
+        IReadOnlyList<AiNearbyComparison>? rawComparables = null)
     {
-        if (estimate is null || !string.Equals(estimate.Status, "Available", StringComparison.OrdinalIgnoreCase))
+        var central = summary.ComputedCentralPerCent;
+        var low = summary.ComputedLowPerCent;
+        var high = summary.ComputedHighPerCent;
+        var available = central.HasValue;
+        var hasRange = low.HasValue && high.HasValue && low < high;
+        var sourceComparables = available ? summary.EstimateSample : summary.Validated;
+        var sources = sourceComparables.Select(c => new AreaSourceDto
         {
-            return UnavailableCategory(
-                categoryName,
-                estimate?.EstimationBasis ?? "There is insufficient validated asking-price evidence.");
-        }
+            Source = c.Raw.SourceWebsite ?? c.Raw.Title ?? "Listing evidence",
+            Url = c.Raw.SourceUrl!,
+            ObservationDateUtc = c.IsFresh ? c.Raw.ListingDate : null
+        }).DistinctBy(source => source.Url, StringComparer.OrdinalIgnoreCase).ToList();
 
-        if (!estimate.LowPerCent.HasValue || !estimate.CentralPerCent.HasValue || !estimate.HighPerCent.HasValue)
+        if (!available && citations is { Count: > 0 } && rawComparables is not null)
         {
-            return UnavailableCategory(categoryName, "Incomplete INR price range returned for this category.");
+            var knownUrls = sources.Select(source => source.Url).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var raw in rawComparables.Where(c =>
+                (ComparableEvidenceValidator.NormalizeCategoryName(c.LandCategory) ??
+                    ComparableEvidenceValidator.NormalizeCategoryName(c.LandType)) == categoryName))
+            {
+                if (raw.SourceUrl is { } url &&
+                    ComparableEvidenceValidator.IsUrlVerifiedAgainstCitations(url, citations) && knownUrls.Add(url))
+                    sources.Add(new AreaSourceDto { Source = "Research context · " + (raw.SourceWebsite ?? raw.Locality ?? "Listing"), Url = url });
+            }
         }
-
-        var low = estimate.LowPerCent.Value;
-        var central = estimate.CentralPerCent.Value;
-        var high = estimate.HighPerCent.Value;
-
-        if (low <= 0 || central <= 0 || high <= 0)
-        {
-            return UnavailableCategory(categoryName, "Returned price values must be positive INR amounts.");
-        }
-
-        if (low > high || central < low || central > high)
-        {
-            return UnavailableCategory(categoryName, "Returned price range was inconsistent (low <= central <= high required).");
-        }
-
-        var validSources = estimate.Sources
-            .Where(s => Uri.TryCreate(s.Url, UriKind.Absolute, out var uri) &&
-                        (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
-            .Select(ToSourceDto)
-            .ToList();
-
-        if (validSources.Count == 0)
-        {
-            return UnavailableCategory(categoryName, "Available estimates require at least one supporting research source.");
-        }
-
-        var reliability = NormalizeConfidence(estimate.Confidence) ?? "Low";
-        var lowRate = PriceConverter.ConvertFromPerCent(low);
-        var centralRate = PriceConverter.ConvertFromPerCent(central);
-        var highRate = PriceConverter.ConvertFromPerCent(high);
-
-        // Mobile validation requires low.perCent < high.perCent when policy is AreaLevelAskingRates
-        var coveragePolicy = lowRate.PerCent < highRate.PerCent
-            ? "AreaLevelAskingRates"
-            : "AreaLevelIndicativeRate";
 
         return new AreaCategoryResultDto
         {
             Category = categoryName,
-            Status = "Available",
-            Low = lowRate,
-            Central = centralRate,
-            High = highRate,
-            SourceCategory = "AdvertisedAskingPrice",
+            Status = available ? "Available" : "Unavailable",
+            Central = central is decimal centralValue ? PriceConverter.ConvertFromPerCent(centralValue) : null,
+            Low = hasRange ? PriceConverter.ConvertFromPerCent(low!.Value) : null,
+            High = hasRange ? PriceConverter.ConvertFromPerCent(high!.Value) : null,
+            SourceCategory = available ? summary.PrimaryEvidenceType switch
+            {
+                "VerifiedTransaction" => "VerifiedTransactions",
+                "MixedVerifiedAndAsking" => "MixedMarketEvidence",
+                _ => "AdvertisedAskingPrice"
+            } : null,
             Provider = providerName,
             ResearchedUtc = nowIso,
-            LastUpdatedUtc = nowIso,
-            ExpiresUtc = null,
-            Coverage = new AreaCoverageDto
+            LastUpdatedUtc = available ? nowIso : null,
+            Coverage = available ? new AreaCoverageDto
             {
-                Policy = coveragePolicy,
+                Policy = hasRange ? "AreaLevelAskingRates" : "AreaLevelIndicativeRate",
                 ResearchDate = researchDate,
                 TwoKeyVerified = false
-            },
-            Sources = validSources,
-            Reliability = reliability,
-            Limitation = string.IsNullOrWhiteSpace(estimate.EstimationBasis)
-                ? "Indicative area-level asking-price range from web research."
-                : estimate.EstimationBasis.Trim(),
+            } : null,
+            Sources = sources,
+            Reliability = available ? summary.RecommendedConfidence : null,
+            Limitation = available ? summary.ConfidenceReason :
+                unavailableReason ?? estimate?.EstimationBasis ?? summary.ConfidenceReason,
             Origin = "Live",
-            ExtentValues = PriceConverter.BuildExtentValues(low, central, high)
+            ExtentValues = available ? PriceConverter.BuildExtentValues(hasRange ? low : null, central, hasRange ? high : null) : null,
+            TotalCandidateCount = summary.CandidateCount,
+            RejectedComparablesCount = summary.RejectedCount,
+            EstimateComparablesCount = summary.EstimateSample.Count,
+            RejectionReasons = summary.RejectionReasons,
+            UsableComparablesCount = summary.Validated.Count,
+            LocalityScope = summary.LocalityScope,
+            EvidenceType = summary.PrimaryEvidenceType,
+            ConfidenceLimitation = summary.ConfidenceReason
         };
     }
-
-    private static AreaCategoryResultDto UnavailableCategory(string categoryName, string reason) => new()
-    {
-        Category = categoryName,
-        Status = "Unavailable",
-        Central = null,
-        Low = null,
-        High = null,
-        SourceCategory = null,
-        Provider = null,
-        ResearchedUtc = null,
-        LastUpdatedUtc = null,
-        ExpiresUtc = null,
-        Coverage = null,
-        Sources = null,
-        Reliability = null,
-        Limitation = reason,
-        Origin = null,
-        ExtentValues = null
-    };
 
     private static AreaSourceDto ToSourceDto(AiSourceReference src) => new()
     {

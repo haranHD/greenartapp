@@ -122,7 +122,7 @@ export const EnquiryManagementView: React.FC = () => {
         </div>
       ) : (
         <div className="card" style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+          <table className="enterprise-table">
             <thead>
               <tr style={{ borderBottom: '1px solid #E2E8F0', fontSize: '0.8rem', color: '#64748B' }}>
                 <th style={{ padding: '12px 14px' }}>Property</th>

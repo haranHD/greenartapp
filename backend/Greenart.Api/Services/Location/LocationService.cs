@@ -115,11 +115,14 @@ public sealed class LocationService(
 
         string? locality = null;
         string? sublocality = null;
+        string? townOrMunicipality = null;
         string? taluk = null;
         string? district = null;
         string? state = null;
         string? country = null;
         string? postalCode = null;
+        var nearbyLocalities = new List<string>();
+        var seenNearby = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var result in results.EnumerateArray())
         {
@@ -153,6 +156,17 @@ public sealed class LocationService(
                     sublocality = longName;
                 }
 
+                if (townOrMunicipality is null && (types.Contains("locality") || types.Contains("administrative_area_level_3")))
+                {
+                    townOrMunicipality = longName;
+                }
+
+                if ((types.Contains("sublocality_level_1") || types.Contains("neighborhood") || types.Contains("locality")) &&
+                    seenNearby.Add(longName))
+                {
+                    nearbyLocalities.Add(longName);
+                }
+
                 if (taluk is null && types.Contains("administrative_area_level_3"))
                 {
                     taluk = longName;
@@ -180,21 +194,46 @@ public sealed class LocationService(
             }
         }
 
+        var resolvedLocality = sublocality ?? locality ?? NullIfBlank(hint?.Locality);
+        var resolvedTown = townOrMunicipality ?? locality ?? taluk;
+        if (string.Equals(resolvedTown, resolvedLocality, StringComparison.OrdinalIgnoreCase))
+        {
+            resolvedTown = taluk;
+        }
+
         return new ResolvedLocation
         {
             Latitude = latitude,
             Longitude = longitude,
             FormattedAddress = formattedAddress,
-            Locality = locality ?? sublocality ?? NullIfBlank(hint?.Locality),
+            Locality = resolvedLocality,
+            TownOrMunicipality = resolvedTown,
             Taluk = taluk ?? NullIfBlank(hint?.Taluk),
             District = district ?? NullIfBlank(hint?.District),
             State = state ?? NullIfBlank(hint?.State),
             Country = country,
             PostalCode = postalCode,
+            NearbyLocalities = nearbyLocalities
+                .Where(n => !string.Equals(n, resolvedLocality, StringComparison.OrdinalIgnoreCase))
+                .Take(4)
+                .ToList(),
             IsResolved = true
         };
     }
 
-    private static string? NullIfBlank(string? value) =>
-        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    private static string? NullIfBlank(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        var trimmed = value.Trim();
+        if (trimmed.Equals("[no name]", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("unnamed road", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("unnamed", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("null", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("undefined", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("n/a", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+        return trimmed;
+    }
 }

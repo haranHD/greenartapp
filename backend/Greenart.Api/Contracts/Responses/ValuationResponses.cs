@@ -1,3 +1,4 @@
+using Greenart.Api.Models;
 using Greenart.Api.Contracts.Requests;
 
 namespace Greenart.Api.Contracts.Responses;
@@ -73,6 +74,14 @@ public sealed class AreaCategoryResultDto
     public string? Limitation { get; set; }
     public string? Origin { get; set; }
     public List<ExtentValueDto>? ExtentValues { get; set; }
+    public int? TotalCandidateCount { get; set; }
+    public int? RejectedComparablesCount { get; set; }
+    public int? EstimateComparablesCount { get; set; }
+    public List<string>? RejectionReasons { get; set; }
+    public int? UsableComparablesCount { get; set; }
+    public string? LocalityScope { get; set; }
+    public string? EvidenceType { get; set; }
+    public string? ConfidenceLimitation { get; set; }
 }
 
 public sealed class DevelopmentAssessmentDto
@@ -86,13 +95,26 @@ public sealed class DevelopmentAssessmentDto
 
 public sealed class NearbyComparisonDto
 {
+    public string? Title { get; set; }
+    public string? LandCategory { get; set; }
     public string? Locality { get; set; }
+    public string? Taluk { get; set; }
+    public string? District { get; set; }
     public string? LandType { get; set; }
     public string? ApproximateDistance { get; set; }
     public string? PropertyExtent { get; set; }
+    public string? OriginalExtentUnit { get; set; }
     public decimal? TotalAskingPriceInr { get; set; }
+    public decimal? QuotedUnitPriceInr { get; set; }
+    public bool? IsValidatedEvidence { get; set; }
+    public string? LocalityScope { get; set; }
+    public decimal? NormalizedPricePerCentInr { get; set; }
     public string? OriginalPriceUnit { get; set; }
     public string? SourceUrl { get; set; }
+    public string? SourceWebsite { get; set; }
+    public string? EvidenceType { get; set; }
+    public string? AmenitiesOrAccess { get; set; }
+    public bool? IsVerifiedCoordinates { get; set; }
     public string? ListingDate { get; set; }
 }
 
@@ -119,8 +141,23 @@ public sealed class ValuationDiagnosticsDto
     public string CompletionStatus { get; set; } = string.Empty;
     public bool WebSearchExecuted { get; set; }
     public int WebSearchCount { get; set; }
+    public string? WebSearchToolVersion { get; set; }
+    public List<string>? WebSearchQueries { get; set; }
+    public int? NativeCitationExcerptCount { get; set; }
+    public int? RetrievedSearchResultCount { get; set; }
+    public int? BilledWebSearchCount { get; set; }
+    public long? TotalInputTokens { get; set; }
+    public int? ThinkingOutputTokens { get; set; }
+    public int? RequestedMaxOutputTokens { get; set; }
+    public int? CacheCreationOneHourInputTokens { get; set; }
     public long ElapsedMilliseconds { get; set; }
     public int? InputTokens { get; set; }
+    public int? CacheCreationInputTokens { get; set; }
+    public int? CacheReadInputTokens { get; set; }
+    public decimal? EstimatedCostUsd { get; set; }
+    public LandResearchDiagnostics? Research { get; set; }
+    public long? TotalElapsedMilliseconds { get; set; }
+    public decimal? TotalEstimatedCostUsd { get; set; }
     public int? OutputTokens { get; set; }
 }
 

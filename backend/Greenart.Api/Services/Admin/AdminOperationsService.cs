@@ -30,7 +30,9 @@ public interface IAdminOperationsService
         Guid adminId, string? entityType, int page, int pageSize, CancellationToken ct);
 }
 
-public sealed class AdminOperationsService(GreenartDbContext db) : IAdminOperationsService
+public sealed class AdminOperationsService(
+    GreenartDbContext db,
+    IAdminSecurityAuditStore? securityAuditStore = null) : IAdminOperationsService
 {
     public async Task<AdminServiceResult<AdminDashboardSummaryResponse>> GetDashboardSummaryAsync(Guid adminId, CancellationToken ct)
     {
@@ -289,6 +291,12 @@ public sealed class AdminOperationsService(GreenartDbContext db) : IAdminOperati
 
         await db.SaveChangesAsync(ct);
 
+        securityAuditStore?.Record(
+            "UserAccountStatusChanged",
+            $"Account status updated to {target.AccountStatus}: {request.Reason.Trim()}",
+            actorUserId: adminId,
+            entityId: targetUserId);
+
         var propCount = await db.MarketplaceListings.AsNoTracking().CountAsync(l => l.SellerId == targetUserId, ct);
         var enqCount = await db.ListingEnquiries.AsNoTracking().CountAsync(e => e.BuyerUserId == targetUserId, ct);
 
@@ -328,6 +336,14 @@ public sealed class AdminOperationsService(GreenartDbContext db) : IAdminOperati
         pageSize = Math.Clamp(pageSize, 1, 100);
 
         var entries = new List<AdminAuditEntryDto>();
+
+        if (string.IsNullOrWhiteSpace(entityType) || entityType.Equals("Security", StringComparison.OrdinalIgnoreCase))
+        {
+            if (securityAuditStore is not null)
+            {
+                entries.AddRange(securityAuditStore.GetRecent(100));
+            }
+        }
 
         if (string.IsNullOrWhiteSpace(entityType) || entityType.Equals("Property", StringComparison.OrdinalIgnoreCase))
         {

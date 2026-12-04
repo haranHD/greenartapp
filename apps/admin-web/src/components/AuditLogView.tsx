@@ -35,7 +35,7 @@ export const AuditLogView: React.FC = () => {
       </div>
 
       <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-        {(['', 'Property', 'Seller', 'Enquiry'] as const).map((type) => (
+        {(['', 'Security', 'Property', 'Seller', 'Enquiry'] as const).map((type) => (
           <button
             key={type || 'ALL'}
             type="button"
@@ -64,7 +64,7 @@ export const AuditLogView: React.FC = () => {
         </div>
       ) : (
         <div className="card" style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+          <table className="enterprise-table">
             <thead>
               <tr style={{ borderBottom: '1px solid #E2E8F0', fontSize: '0.8rem', color: '#64748B' }}>
                 <th style={{ padding: '12px 14px' }}>Timestamp</th>

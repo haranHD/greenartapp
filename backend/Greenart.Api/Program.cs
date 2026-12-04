@@ -1,18 +1,23 @@
+using System.Security.Claims;
 using System.Text;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
+using Greenart.Api.Authorization;
 using Greenart.Api.Configuration;
 using Greenart.Api.Data;
 using Greenart.Api.Middleware;
+using Greenart.Api.Models;
 using Greenart.Api.Services.Admin;
 using Greenart.Api.Services.AI;
 using Greenart.Api.Services.Auth;
 using Greenart.Api.Services.Location;
 using Greenart.Api.Services.Marketplace;
 using Greenart.Api.Services.Properties;
+using Greenart.Api.Services.Research;
 using Greenart.Api.Services.Sellers;
 using Greenart.Api.Services.Valuation;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -32,11 +37,15 @@ if (string.IsNullOrWhiteSpace(urlsEnv))
 }
 
 var aiOptions = Greenart.Api.Configuration.ConfigurationExtensions.BindAiOptions(builder.Configuration);
+var landResearchOptions = Greenart.Api.Configuration.ConfigurationExtensions.BindLandResearchOptions(builder.Configuration);
+if (landResearchOptions.UsesTavily)
+    aiOptions.WebSearchEnabled = false;
 var googleMapsOptions = Greenart.Api.Configuration.ConfigurationExtensions.BindGoogleMapsOptions(builder.Configuration);
 var authOptions = Greenart.Api.Configuration.ConfigurationExtensions.BindAuthOptions(builder.Configuration);
 var postgresConnectionString = Greenart.Api.Configuration.ConfigurationExtensions.BuildPostgresConnectionString(builder.Configuration);
 
 builder.Services.AddSingleton(aiOptions);
+builder.Services.AddSingleton(landResearchOptions);
 builder.Services.AddSingleton(Microsoft.Extensions.Options.Options.Create(googleMapsOptions));
 builder.Services.AddSingleton(authOptions);
 
@@ -57,7 +66,17 @@ builder.Services.AddHttpClient<ILocationService, LocationService>();
 builder.Services.AddHttpClient<ILocalityService, LocalityService>();
 builder.Services.AddHttpClient<IAreaContextService, AreaContextService>();
 builder.Services.AddHttpClient<OpenAiValuationProvider>(c => c.Timeout = Timeout.InfiniteTimeSpan);
-builder.Services.AddHttpClient<ClaudeValuationProvider>(c => c.Timeout = Timeout.InfiniteTimeSpan);
+builder.Services.AddHttpClient<ClaudeValuationProvider>(c =>
+{
+    c.Timeout = Timeout.InfiniteTimeSpan;
+    c.MaxResponseContentBufferSize = 2 * 1024 * 1024;
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+builder.Services.AddHttpClient<ILandResearchProvider, TavilyLandResearchProvider>(c =>
+{
+    c.BaseAddress = new Uri("https://api.tavily.com/");
+    c.Timeout = Timeout.InfiniteTimeSpan;
+    c.MaxResponseContentBufferSize = 1024 * 1024;
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 
 builder.Services.AddSingleton<IValuationPromptService, ValuationPromptService>();
 builder.Services.AddScoped<IAiProviderSelector, AiProviderSelector>();
@@ -67,7 +86,9 @@ builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<ISellerService, SellerService>();
 builder.Services.AddScoped<IPropertyService, PropertyService>();
 builder.Services.AddScoped<IMarketplaceInteractionService, MarketplaceInteractionService>();
+builder.Services.AddSingleton<IAdminSecurityAuditStore, AdminSecurityAuditStore>();
 builder.Services.AddScoped<IAdminOperationsService, AdminOperationsService>();
+builder.Services.AddSingleton<IAuthorizationHandler, ActiveAdministratorHandler>();
 
 // Authentication & Authorization (Production requires valid JWT; Development allows isolated local testing)
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -89,10 +110,10 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 
 builder.Services.AddAuthorizationBuilder()
     .AddPolicy("CustomerPolicy", policy => policy.RequireAuthenticatedUser())
-    .AddPolicy("AdministratorPolicy", policy => policy.RequireRole("Administrator"))
+    .AddPolicy("AdministratorPolicy", policy => policy.Requirements.Add(new ActiveAdministratorRequirement()))
     .AddPolicy("ValuationAccessPolicy", policy =>
     {
-        if (builder.Environment.IsDevelopment())
+        if (builder.Environment.IsDevelopment() && !landResearchOptions.UsesTavily)
         {
             policy.RequireAssertion(_ => true);
         }
@@ -106,11 +127,26 @@ builder.Services.AddAuthorizationBuilder()
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    options.AddFixedWindowLimiter("EstimatesRateLimit", limiter =>
+    options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
+        context.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName == "EstimatesRateLimit"
+            ? RateLimitPartition.GetFixedWindowLimiter("valuations", _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 20,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            })
+            : RateLimitPartition.GetNoLimiter("other-endpoints"));
+    options.AddPolicy("EstimatesRateLimit", context =>
     {
-        limiter.PermitLimit = 20;
-        limiter.Window = TimeSpan.FromMinutes(1);
-        limiter.QueueLimit = 0;
+        var subject = context.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? context.User.FindFirstValue("sub");
+        return RateLimitPartition.GetFixedWindowLimiter(
+            subject is null ? $"ip:{context.Connection.RemoteIpAddress}" : $"user:{subject}",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 5,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            });
     });
     options.AddFixedWindowLimiter("AuthRateLimit", limiter =>
     {
@@ -129,7 +165,18 @@ builder.Services.AddCors(options =>
         {
             policy.WithOrigins(authOptions.AllowedCorsOrigins)
                 .AllowAnyHeader()
-                .AllowAnyMethod();
+                .AllowAnyMethod()
+                .AllowCredentials();
+        }
+        else if (builder.Environment.IsDevelopment())
+        {
+            policy.SetIsOriginAllowed(origin =>
+                    Uri.TryCreate(origin, UriKind.Absolute, out var uri) &&
+                    (uri.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||
+                     uri.Host.Equals("127.0.0.1", StringComparison.OrdinalIgnoreCase)))
+                .AllowAnyHeader()
+                .AllowAnyMethod()
+                .AllowCredentials();
         }
         else
         {
@@ -185,10 +232,19 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseCors();
-app.UseRateLimiter();
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
 app.MapControllers();
+
+if (await LandSourceCommand.TryRunAsync(args, app.Services, app.Lifetime.ApplicationStopping))
+    return;
+
+if (args.Contains("--provision-admin", StringComparer.OrdinalIgnoreCase))
+{
+    await ProvisionAdminFromCliAsync(app.Services, args);
+    return;
+}
 
 try
 {
@@ -199,6 +255,55 @@ catch (IOException ex) when (ex.Message.Contains("address already in use", Strin
 {
     app.Logger.LogCritical("Configured port is already in use. Stop the existing process or choose another PORT.");
     Environment.ExitCode = 1;
+}
+
+static async Task ProvisionAdminFromCliAsync(IServiceProvider services, string[] cliArgs)
+{
+    string? email = null;
+    string? fullName = null;
+    for (var i = 0; i < cliArgs.Length - 1; i++)
+    {
+        if (cliArgs[i].Equals("--email", StringComparison.OrdinalIgnoreCase)) email = cliArgs[i + 1];
+        if (cliArgs[i].Equals("--name", StringComparison.OrdinalIgnoreCase)) fullName = cliArgs[i + 1];
+    }
+
+    var password = Environment.GetEnvironmentVariable("GREENART_ADMIN_PASSWORD");
+    if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(password))
+    {
+        Console.Error.WriteLine("Usage: GREENART_ADMIN_PASSWORD=<strong-password> dotnet run -- --provision-admin --email <admin@domain> [--name \"Admin Name\"]");
+        Environment.ExitCode = 1;
+        return;
+    }
+
+    var normalizedEmail = email.Trim().ToLowerInvariant();
+    using var scope = services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<GreenartDbContext>();
+    if (await db.Users.AnyAsync(u => u.Email.ToLower() == normalizedEmail))
+    {
+        Console.Error.WriteLine("An account with this email already exists. Aborting duplicate provisioning.");
+        Environment.ExitCode = 1;
+        return;
+    }
+
+    var (hash, salt) = AuthService.HashPassword(password);
+    var admin = new UserEntity
+    {
+        Id = Guid.NewGuid(),
+        Email = normalizedEmail,
+        FullName = string.IsNullOrWhiteSpace(fullName) ? "GreenArt Administrator" : fullName.Trim(),
+        GoogleSubjectId = $"local:{Guid.NewGuid():N}",
+        Role = UserRole.Administrator,
+        AccountStatus = AccountStatus.Active,
+        IsEmailVerified = true,
+        IsSellerVerified = false,
+        SellerType = SellerType.IndividualOwner,
+        PasswordHash = hash,
+        PasswordSalt = salt,
+        CreatedAtUtc = DateTime.UtcNow
+    };
+    db.Users.Add(admin);
+    await db.SaveChangesAsync();
+    Console.WriteLine($"Provisioned active administrator account ({admin.Id}).");
 }
 
 public partial class Program { }

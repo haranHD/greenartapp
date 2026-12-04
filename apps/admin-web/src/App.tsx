@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   api,
+  AdminSessionUser,
   ApiLandRecord,
   LocalityReference,
   EstimateApiResponse,
@@ -18,6 +19,7 @@ import { SellerVerificationView } from './components/SellerVerificationView';
 import { EnquiryManagementView } from './components/EnquiryManagementView';
 import { AdminOverviewView } from './components/AdminOverviewView';
 import { AuditLogView } from './components/AuditLogView';
+import { AdminLoginPage } from './components/AdminLoginPage';
 import { DocumentReviewQueueView } from './components/DocumentReviewQueueView';
 import { ProviderHealthView } from './components/ProviderHealthView';
 import { GoogleMapsExplorer } from './components/GoogleMapsExplorer';
@@ -153,20 +155,78 @@ type TabView =
   | 'import'
   | 'statewide'
   | 'providers'
-  | 'methodology';
+  | 'methodology'
+  | 'settings';
 
 export const App = () => {
+  const [authStatus, setAuthStatus] = useState<'checking' | 'unauthenticated' | 'authenticated'>('checking');
+  const [adminUser, setAdminUser] = useState<AdminSessionUser | null>(null);
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+
   const [activeTab, setActiveTab] = useState<TabView>(() => {
-    const hash = typeof window !== 'undefined' ? window.location.hash.replace('#', '') : '';
-    const allowed: TabView[] = ['dashboard', 'users', 'surveys', 'price-research', 'marketplace', 'sellers', 'enquiries', 'audit', 'documents', 'records', 'import', 'statewide', 'providers'];
-    return allowed.includes(hash as TabView) ? (hash as TabView) : 'dashboard';
+    if (typeof window !== 'undefined') {
+      const pathSlug = window.location.pathname.replace(/^\/+/, '').split('/')[0];
+      const hash = window.location.hash.replace('#', '');
+      const candidate = (hash || pathSlug) as TabView;
+      const allowed: TabView[] = ['dashboard', 'users', 'surveys', 'price-research', 'marketplace', 'sellers', 'enquiries', 'audit', 'documents', 'records', 'import', 'statewide', 'providers', 'methodology', 'settings'];
+      if (allowed.includes(candidate)) return candidate;
+    }
+    return 'dashboard';
   });
 
   useEffect(() => {
-    if (typeof window !== 'undefined') {
+    let cancelled = false;
+    api.setUnauthorizedHandler(() => {
+      if (cancelled) return;
+      setAdminUser(null);
+      setAuthStatus('unauthenticated');
+      setSessionNotice('Your administrator session has expired or was revoked. Please sign in again.');
+      setAdminListings([]);
+      setRecords([]);
+      if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
+        window.history.replaceState(null, '', '/login');
+      }
+    });
+
+    api.getAdminMe()
+      .then((me) => {
+        if (cancelled) return;
+        if (me && me.role === 'Administrator') {
+          setAdminUser(me);
+          setAuthStatus('authenticated');
+          if (typeof window !== 'undefined' && window.location.pathname === '/login') {
+            window.history.replaceState(null, '', '/dashboard');
+          }
+        } else {
+          setAdminUser(null);
+          setAuthStatus('unauthenticated');
+          if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
+            window.history.replaceState(null, '', '/login');
+          }
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setAdminUser(null);
+        setAuthStatus('unauthenticated');
+        if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
+          window.history.replaceState(null, '', '/login');
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      api.setUnauthorizedHandler(null);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined' && authStatus === 'authenticated') {
       window.location.hash = activeTab;
     }
-  }, [activeTab]);
+  }, [activeTab, authStatus]);
   const [navigationOpen, setNavigationOpen] = useState(false);
   const navigationToggleRef = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
@@ -370,8 +430,9 @@ export const App = () => {
     }
   }
 
-  // 1. Initial Health Check & Reference Data Loading
+  // 1. Initial Health Check & Reference Data Loading (only when authenticated)
   useEffect(() => {
+    if (authStatus !== 'authenticated') return;
     const checkHealth = async () => {
       try {
         const h = await api.getHealth();
@@ -393,7 +454,7 @@ export const App = () => {
 
     checkHealth();
     loadLocalities();
-  }, []);
+  }, [authStatus]);
 
   // 2. Fetch Land Records from PostgreSQL
   const fetchRecords = React.useCallback(async () => {
@@ -448,16 +509,18 @@ export const App = () => {
   }, []);
 
   useEffect(() => {
+    if (authStatus !== 'authenticated') return;
     fetchRecords();
-  }, [fetchRecords]);
+  }, [authStatus, fetchRecords]);
 
   useEffect(() => {
+    if (authStatus !== 'authenticated') return;
     if (activeTab === 'import') {
       fetchImportHistory();
     } else if (activeTab === 'statewide' || activeTab === 'dashboard') {
       fetchStatewideData();
     }
-  }, [activeTab, fetchImportHistory, fetchStatewideData]);
+  }, [authStatus, activeTab, fetchImportHistory, fetchStatewideData]);
 
   // 3. Fetch Spatial Valuation from PostGIS Backend
   const fetchEstimate = React.useCallback(async (lat: number, lng: number, usage: string) => {
@@ -873,7 +936,7 @@ export const App = () => {
   }, [filteredPreviews, previewPage, previewPageSize]);
 
   useEffect(() => {
-    if (activeTab !== 'marketplace') return;
+    if (authStatus !== 'authenticated' || activeTab !== 'marketplace') return;
     let cancelled = false;
     setLoadingListings(true);
     setListingsError(null);
@@ -882,7 +945,76 @@ export const App = () => {
       .catch((error) => { if (!cancelled) setListingsError(error.message || 'Could not load the review queue. Please try again.'); })
       .finally(() => { if (!cancelled) setLoadingListings(false); });
     return () => { cancelled = true; };
-  }, [activeTab, adminKey, listingRefresh]);
+  }, [authStatus, activeTab, adminKey, listingRefresh]);
+
+  const handleLoginSuccess = (admin: AdminSessionUser) => {
+    setAdminUser(admin);
+    setAuthStatus('authenticated');
+    setSessionNotice(null);
+    setProfileMenuOpen(false);
+    if (typeof window !== 'undefined' && window.location.pathname === '/login') {
+      window.history.replaceState(null, '', '/dashboard');
+    }
+  };
+
+  const handleLogout = async () => {
+    setProfileMenuOpen(false);
+    await api.adminLogout();
+    setAdminUser(null);
+    setAuthStatus('unauthenticated');
+    setAdminListings([]);
+    setRecords([]);
+    setLocalities([]);
+    setSessionNotice('You have signed out securely.');
+    if (typeof window !== 'undefined') {
+      window.history.replaceState(null, '', '/login');
+    }
+  };
+
+  if (authStatus === 'checking') {
+    return (
+      <div className="admin-auth-checking" role="status" aria-live="polite">
+        <div className="admin-auth-checking-card">
+          <div className="admin-auth-spinner" />
+          <p className="admin-auth-checking-title">GreenArt Administration</p>
+          <p className="admin-auth-checking-sub">Verifying administrator session...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (authStatus !== 'authenticated' || !adminUser) {
+    return <AdminLoginPage onLoginSuccess={handleLoginSuccess} sessionMessage={sessionNotice} />;
+  }
+
+  const activePageTitle =
+    activeTab === 'dashboard' ? 'Dashboard Overview' :
+      activeTab === 'users' ? 'Customer Management' :
+        activeTab === 'sellers' ? 'Seller Verification' :
+          activeTab === 'marketplace' ? 'Listing Moderation' :
+            activeTab === 'enquiries' ? 'Enquiries' :
+              activeTab === 'audit' ? 'Audit & Activity' :
+                activeTab === 'settings' ? 'Settings & Security' :
+                  activeTab === 'surveys' ? 'Location Surveys' :
+                    activeTab === 'price-research' ? 'Price Research' :
+                      activeTab === 'documents' ? 'Document Review' :
+                        activeTab === 'explorer' ? 'Land Price Explorer' :
+                          activeTab === 'records' ? 'Land Records' :
+                            activeTab === 'import' ? 'Import Records' :
+                              activeTab === 'statewide' ? 'Statewide Coverage' :
+                                activeTab === 'providers' ? 'Provider Health' :
+                                  activeTab === 'methodology' ? 'Valuation Rules' : 'Dashboard Overview';
+
+  const activeSectionGroup =
+    activeTab === 'price-research' || activeTab === 'surveys' || activeTab === 'explorer' || activeTab === 'records' || activeTab === 'import'
+      ? 'Market Intelligence'
+      : activeTab === 'audit' || activeTab === 'statewide' || activeTab === 'providers' || activeTab === 'methodology' || activeTab === 'settings'
+        ? 'System'
+        : 'Workspace';
+
+  const pendingListingsCount = adminListings.filter((l) => l.status === ListingStatus.PendingReview).length;
+  const pendingDocumentsCount = adminDocuments.filter((d) => d.status === DocumentStatus.Pending).length;
+  const totalPendingCount = pendingListingsCount + pendingDocumentsCount;
 
   return (
     <div className="workspace-layout">
@@ -890,150 +1022,210 @@ export const App = () => {
       {/* =========================================================================
           SIDEBAR NAVIGATION
           ========================================================================= */}
-      <aside className="app-sidebar" data-open={navigationOpen}>
+      <aside className="app-sidebar" data-open={navigationOpen} data-collapsed={sidebarCollapsed}>
         <div className="sidebar-brand-card">
-          <div className="logo-container">
-            <span className="neutral-workspace-title">Property insights</span>
+          <div className="logo-container" style={{ gap: '10px', justifyContent: sidebarCollapsed ? 'center' : 'flex-start' }}>
+            <svg width="28" height="28" viewBox="0 0 32 32" fill="none" aria-hidden="true" style={{ flexShrink: 0 }}>
+              <rect x="1.5" y="1.5" width="29" height="29" rx="8" fill="#49216B" stroke="#C9A227" strokeWidth="1.5" />
+              <path d="M9 21V13.5L16 8.5L23 13.5V21" stroke="#FFFFFF" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+              <path d="M13 21V16.5H19V21" stroke="#C9A227" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            <span className="neutral-workspace-title sidebar-brand-text">GreenArt</span>
           </div>
-          <p className="sidebar-caption">Operations workspace</p>
+          <p className="sidebar-caption sidebar-brand-text">Administration Portal</p>
           <button ref={navigationToggleRef} className="admin-menu-toggle" type="button" aria-expanded={navigationOpen} aria-controls="admin-navigation" onClick={() => setNavigationOpen(value => !value)}><span aria-hidden="true">{navigationOpen ? '×' : '☰'}</span>{navigationOpen ? 'Close menu' : 'Menu'}</button>
         </div>
 
         <nav id="admin-navigation" className="sidebar-nav" aria-label="Administration" onClick={(event) => { if ((event.target as HTMLElement).closest('button')) setNavigationOpen(false); }}>
           <span className="nav-section-label">Workspace</span>
-          <button className={`nav-item ${activeTab === 'price-research' ? 'active' : ''}`} aria-current={activeTab === 'price-research' ? 'page' : undefined} onClick={() => setActiveTab('price-research')}><span className="nav-icon"><Icons.Marketplace /></span><span>Price Research</span></button>
-          <button
-            className={`nav-item ${activeTab === 'surveys' ? 'active' : ''}`}
-            aria-current={activeTab === 'surveys' ? 'page' : undefined}
-            onClick={() => setActiveTab('surveys')}
-          >
-            <span className="nav-icon"><Icons.Map /></span>
-            <span>Location Surveys</span>
-          </button>
           <button
             className={`nav-item ${activeTab === 'dashboard' ? 'active' : ''}`}
             aria-current={activeTab === 'dashboard' ? 'page' : undefined}
+            title="Dashboard Overview"
             onClick={() => setActiveTab('dashboard')}
           >
             <span className="nav-icon"><Icons.Dashboard /></span>
-            <span>Dashboard</span>
-          </button>
-
-          <button
-            className={`nav-item ${activeTab === 'marketplace' ? 'active' : ''}`}
-            aria-current={activeTab === 'marketplace' ? 'page' : undefined}
-            onClick={() => setActiveTab('marketplace')}
-          >
-            <span className="nav-icon"><Icons.Marketplace /></span>
-            <span>Listing Moderation</span>
-            <span className="nav-badge" style={{ background: '#FEF3C7', color: '#B45309' }}>
-              {adminListings.filter((l) => l.status === ListingStatus.PendingReview).length}
-            </span>
-          </button>
-
-          <button
-            className={`nav-item ${activeTab === 'sellers' ? 'active' : ''}`}
-            aria-current={activeTab === 'sellers' ? 'page' : undefined}
-            onClick={() => setActiveTab('sellers')}
-          >
-            <span className="nav-icon"><Icons.Users /></span>
-            <span>Seller Verification</span>
-          </button>
-
-          <button
-            className={`nav-item ${activeTab === 'enquiries' ? 'active' : ''}`}
-            aria-current={activeTab === 'enquiries' ? 'page' : undefined}
-            onClick={() => setActiveTab('enquiries')}
-          >
-            <span className="nav-icon"><Icons.Marketplace /></span>
-            <span>Enquiries</span>
-          </button>
-
-          <button
-            className={`nav-item ${activeTab === 'audit' ? 'active' : ''}`}
-            aria-current={activeTab === 'audit' ? 'page' : undefined}
-            onClick={() => setActiveTab('audit')}
-          >
-            <span className="nav-icon"><Icons.Document /></span>
-            <span>Audit & Activity</span>
-          </button>
-
-          <button
-            className={`nav-item ${activeTab === 'documents' ? 'active' : ''}`}
-            aria-current={activeTab === 'documents' ? 'page' : undefined}
-            onClick={() => setActiveTab('documents')}
-          >
-            <span className="nav-icon"><Icons.Document /></span>
-            <span>Document Review</span>
-            <span className="nav-badge" style={{ background: '#FEF3C7', color: '#B45309' }}>
-              {adminDocuments.filter((d) => d.status === DocumentStatus.Pending).length}
-            </span>
+            <span className="nav-label">Dashboard Overview</span>
           </button>
 
           <button
             className={`nav-item ${activeTab === 'users' ? 'active' : ''}`}
             aria-current={activeTab === 'users' ? 'page' : undefined}
+            title="Customer Management"
             onClick={() => setActiveTab('users')}
           >
             <span className="nav-icon"><Icons.Users /></span>
-            <span>User Accounts</span>
+            <span className="nav-label">Customer Management</span>
           </button>
 
-          <div className="nav-divider"></div>
+          <button
+            className={`nav-item ${activeTab === 'sellers' ? 'active' : ''}`}
+            aria-current={activeTab === 'sellers' ? 'page' : undefined}
+            title="Seller Verification"
+            onClick={() => setActiveTab('sellers')}
+          >
+            <span className="nav-icon"><Icons.Users /></span>
+            <span className="nav-label">Seller Verification</span>
+          </button>
+
+          <button
+            className={`nav-item ${activeTab === 'marketplace' ? 'active' : ''}`}
+            aria-current={activeTab === 'marketplace' ? 'page' : undefined}
+            title="Listing Moderation"
+            onClick={() => setActiveTab('marketplace')}
+          >
+            <span className="nav-icon"><Icons.Marketplace /></span>
+            <span className="nav-label">Listing Moderation</span>
+            {pendingListingsCount > 0 && (
+              <span className="nav-badge" style={{ background: '#FEF3C7', color: '#92400E' }}>
+                {pendingListingsCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            className={`nav-item ${activeTab === 'documents' ? 'active' : ''}`}
+            aria-current={activeTab === 'documents' ? 'page' : undefined}
+            title="Document Review"
+            onClick={() => setActiveTab('documents')}
+          >
+            <span className="nav-icon"><Icons.Document /></span>
+            <span className="nav-label">Document Review</span>
+            {pendingDocumentsCount > 0 && (
+              <span className="nav-badge" style={{ background: '#FEF3C7', color: '#92400E' }}>
+                {pendingDocumentsCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            className={`nav-item ${activeTab === 'enquiries' ? 'active' : ''}`}
+            aria-current={activeTab === 'enquiries' ? 'page' : undefined}
+            title="Enquiries"
+            onClick={() => setActiveTab('enquiries')}
+          >
+            <span className="nav-icon"><Icons.Marketplace /></span>
+            <span className="nav-label">Enquiries</span>
+          </button>
+
+          <span className="nav-section-label">Market Intelligence</span>
+          <button
+            className={`nav-item ${activeTab === 'price-research' ? 'active' : ''}`}
+            aria-current={activeTab === 'price-research' ? 'page' : undefined}
+            title="Price Research"
+            onClick={() => setActiveTab('price-research')}
+          >
+            <span className="nav-icon"><Icons.Marketplace /></span>
+            <span className="nav-label">Price Research</span>
+          </button>
+
+          <button
+            className={`nav-item ${activeTab === 'surveys' ? 'active' : ''}`}
+            aria-current={activeTab === 'surveys' ? 'page' : undefined}
+            title="Location Surveys"
+            onClick={() => setActiveTab('surveys')}
+          >
+            <span className="nav-icon"><Icons.Map /></span>
+            <span className="nav-label">Location Surveys</span>
+          </button>
 
           <button
             className={`nav-item ${activeTab === 'explorer' ? 'active' : ''}`}
             aria-current={activeTab === 'explorer' ? 'page' : undefined}
+            title="Land Price Explorer"
             onClick={() => setActiveTab('explorer')}
           >
             <span className="nav-icon"><Icons.Map /></span>
-            <span>Land Price Explorer</span>
+            <span className="nav-label">Land Price Explorer</span>
           </button>
 
           <button
             className={`nav-item ${activeTab === 'records' ? 'active' : ''}`}
             aria-current={activeTab === 'records' ? 'page' : undefined}
+            title="Land Records"
             onClick={() => setActiveTab('records')}
           >
             <span className="nav-icon"><Icons.Records /></span>
-            <span>Land Records</span>
+            <span className="nav-label">Land Records</span>
             <span className="nav-badge">{records.length}</span>
           </button>
 
-          <div className="nav-divider"></div>
+          <span className="nav-section-label">System</span>
+          <button
+            className={`nav-item ${activeTab === 'audit' ? 'active' : ''}`}
+            aria-current={activeTab === 'audit' ? 'page' : undefined}
+            title="Audit & Activity"
+            onClick={() => setActiveTab('audit')}
+          >
+            <span className="nav-icon"><Icons.Document /></span>
+            <span className="nav-label">Audit & Activity</span>
+          </button>
 
           <button
             className={`nav-item ${activeTab === 'statewide' ? 'active' : ''}`}
             aria-current={activeTab === 'statewide' ? 'page' : undefined}
+            title="Statewide Coverage"
             onClick={() => setActiveTab('statewide')}
           >
             <span className="nav-icon"><Icons.Globe /></span>
-            <span>Statewide Coverage</span>
+            <span className="nav-label">Statewide Coverage</span>
           </button>
 
           <button
             className={`nav-item ${activeTab === 'providers' ? 'active' : ''}`}
             aria-current={activeTab === 'providers' ? 'page' : undefined}
+            title="Provider Health"
             onClick={() => setActiveTab('providers')}
           >
             <span className="nav-icon"><Icons.Providers /></span>
-            <span>Provider Health</span>
+            <span className="nav-label">Provider Health</span>
           </button>
 
           <button
             className={`nav-item ${activeTab === 'methodology' ? 'active' : ''}`}
             aria-current={activeTab === 'methodology' ? 'page' : undefined}
+            title="Valuation Rules"
             onClick={() => setActiveTab('methodology')}
           >
             <span className="nav-icon"><Icons.Book /></span>
-            <span>Valuation Rules</span>
+            <span className="nav-label">Valuation Rules</span>
+          </button>
+
+          <button
+            className={`nav-item ${activeTab === 'settings' ? 'active' : ''}`}
+            aria-current={activeTab === 'settings' ? 'page' : undefined}
+            title="Settings"
+            onClick={() => setActiveTab('settings')}
+          >
+            <span className="nav-icon"><Icons.Key /></span>
+            <span className="nav-label">Settings</span>
           </button>
         </nav>
 
         <div className="sidebar-footer">
-          <div className="system-status-indicator">
+          <div className="sidebar-admin-card" title={`${adminUser.fullName} (${adminUser.role})`}>
+            <div className="sidebar-admin-avatar">{adminUser.fullName.charAt(0).toUpperCase() || 'A'}</div>
+            <div className="sidebar-admin-meta">
+              <span className="sidebar-admin-name">{adminUser.fullName}</span>
+              <span className="sidebar-admin-role">{adminUser.role}</span>
+            </div>
+            <button
+              type="button"
+              className="sidebar-signout-icon-btn"
+              title="Sign Out"
+              aria-label="Sign Out"
+              onClick={() => void handleLogout()}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                <polyline points="16 17 21 12 16 7" />
+                <line x1="21" y1="12" x2="9" y2="12" />
+              </svg>
+            </button>
+          </div>
+          <div className="system-status-indicator" style={{ paddingLeft: '4px' }}>
             <span className={isApiConnected ? 'status-dot-pulse' : 'status-dot-offline'}></span>
-            <span>{isApiConnected ? 'System Online' : 'Service Offline'}</span>
+            <span className="sidebar-status-text">{isApiConnected ? 'System Online' : 'Service Offline'}</span>
           </div>
         </div>
       </aside>
@@ -1044,22 +1236,24 @@ export const App = () => {
       <div className="app-main">
         {/* Top App Bar */}
         <header className="app-topbar">
-          <div className="topbar-left">
-            <span className="workspace-eyebrow">ADMINISTRATION</span>
-            <span className="page-title">
-              {activeTab === 'dashboard' && 'Overview'}
-              {activeTab === 'users' && 'User accounts'}
-              {activeTab === 'surveys' && 'Location Surveys & Broker Verification'}
-              {activeTab === 'price-research' && 'Price research & broker review'}
-              {activeTab === 'marketplace' && 'Listing moderation'}
-              {activeTab === 'documents' && 'Document review'}
-              {activeTab === 'explorer' && 'Land price explorer'}
-              {activeTab === 'records' && 'Land Records Registry'}
-              {activeTab === 'import' && 'Import records'}
-              {activeTab === 'statewide' && 'Coverage & data quality'}
-              {activeTab === 'providers' && 'Provider status'}
-              {activeTab === 'methodology' && 'Valuation methodology'}
-            </span>
+          <div className="topbar-left" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: '12px' }}>
+            <button
+              type="button"
+              className="topbar-collapse-btn"
+              aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              aria-expanded={!sidebarCollapsed}
+              onClick={() => setSidebarCollapsed((c) => !c)}
+              title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            >
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="3" y="3" width="18" height="18" rx="2" />
+                <line x1="9" y1="3" x2="9" y2="21" />
+              </svg>
+            </button>
+            <div style={{ display: 'flex', flexDirection: 'column' }}>
+              <span className="workspace-eyebrow">{activeSectionGroup.toUpperCase()} / {activePageTitle.toUpperCase()}</span>
+              <span className="page-title">{activePageTitle}</span>
+            </div>
           </div>
 
           <div className="topbar-right">
@@ -1076,36 +1270,68 @@ export const App = () => {
               />
             </div>
 
+            {totalPendingCount > 0 && (
+              <button
+                type="button"
+                className="topbar-pending-pill"
+                onClick={() => setActiveTab(pendingListingsCount > 0 ? 'marketplace' : 'documents')}
+                title="Open pending review queue"
+              >
+                <span>{totalPendingCount} Pending Review</span>
+              </button>
+            )}
+
             <button
-              className="btn btn-sm"
+              type="button"
+              className="btn btn-sm topbar-refresh-btn"
               onClick={() => {
-                setAdminKeyInput(adminKey);
-                setIsAdminKeyModalOpen(true);
+                setListingRefresh((n) => n + 1);
+                void fetchRecords();
               }}
-              style={{
-                background: adminKey ? '#f0fdf4' : '#fef2f2',
-                color: adminKey ? '#166534' : '#991b1b',
-                border: adminKey ? '1px solid #bbf7d0' : '1px solid #fecaca',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.4rem',
-                fontSize: '0.75rem',
-                padding: '4px 8px',
-                cursor: 'pointer',
-                borderRadius: '4px',
-              }}
-              title="Configure Administrative API Key for Ingestion & Verification"
+              title="Refresh workspace data"
             >
-              <Icons.Key />
-              <span>{adminKey ? 'Admin Key Set' : 'Set Admin Key'}</span>
+              <Icons.Refresh />
+              <span>Refresh</span>
             </button>
 
-            <div className="user-profile-badge">
-              <div className="user-avatar">A</div>
-              <div className="user-info">
-                <span className="user-name">Administration</span>
-                <span className="user-role">{adminKey ? 'Access key configured' : 'Access key required'}</span>
-              </div>
+            <div className="admin-profile-menu-wrap">
+              <button
+                type="button"
+                className="user-profile-badge admin-profile-trigger"
+                onClick={() => setProfileMenuOpen((open) => !open)}
+                aria-expanded={profileMenuOpen}
+                aria-haspopup="menu"
+              >
+                <div className="user-avatar">{adminUser.fullName.charAt(0).toUpperCase() || 'A'}</div>
+                <div className="user-info">
+                  <span className="user-name">{adminUser.fullName}</span>
+                  <span className="user-role">{adminUser.role}</span>
+                </div>
+              </button>
+
+              {profileMenuOpen && (
+                <div className="admin-profile-dropdown" role="menu">
+                  <div className="admin-profile-dropdown-meta">
+                    <strong>{adminUser.fullName}</strong>
+                    <span>{adminUser.email}</span>
+                    <span className="admin-profile-role-pill">{adminUser.role}</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="admin-profile-dropdown-item"
+                    onClick={() => { setProfileMenuOpen(false); setActiveTab('settings'); }}
+                  >
+                    Session &amp; Security Settings
+                  </button>
+                  <button
+                    type="button"
+                    className="admin-profile-dropdown-item admin-profile-signout"
+                    onClick={() => void handleLogout()}
+                  >
+                    Sign Out
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </header>
@@ -1131,7 +1357,13 @@ export const App = () => {
               VIEW 1: EXECUTIVE DASHBOARD
               ===================================================================== */}
           {activeTab === 'dashboard' && (
-            <AdminOverviewView onNavigate={(tab) => setActiveTab(tab)} />
+            <AdminOverviewView
+              adminName={adminUser.fullName}
+              isApiConnected={isApiConnected}
+              pendingDocumentsCount={pendingDocumentsCount}
+              refreshKey={listingRefresh}
+              onNavigate={(tab) => setActiveTab(tab)}
+            />
           )}
 
           {false && activeTab === 'dashboard' && (
@@ -2768,6 +3000,46 @@ export const App = () => {
               ===================================================================== */}
           {activeTab === 'providers' && (
             <ProviderHealthView />
+          )}
+
+          {activeTab === 'settings' && (
+            <div className="panel-card">
+              <div className="panel-card-header">
+                <div>
+                  <h3>Administrator Session &amp; Security Settings</h3>
+                  <div className="panel-card-subtitle">
+                    Active session identity, token posture, and production readiness controls
+                  </div>
+                </div>
+              </div>
+              <div className="panel-card-body" style={{ display: 'grid', gap: '1rem' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: '1rem' }}>
+                  <div style={{ padding: '1rem', background: '#F7F5FA', borderRadius: '10px', border: '1px solid #E8E0EF' }}>
+                    <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#74677F', textTransform: 'uppercase' }}>Signed-In Administrator</div>
+                    <div style={{ fontSize: '1rem', fontWeight: 700, color: '#240046', marginTop: '0.35rem' }}>{adminUser.fullName}</div>
+                    <div style={{ fontSize: '0.85rem', color: '#475569' }}>{adminUser.email}</div>
+                    <div style={{ fontSize: '0.75rem', fontWeight: 600, color: '#C9A227', marginTop: '0.35rem' }}>Role: {adminUser.role}</div>
+                  </div>
+                  <div style={{ padding: '1rem', background: '#F7F5FA', borderRadius: '10px', border: '1px solid #E8E0EF' }}>
+                    <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#74677F', textTransform: 'uppercase' }}>Session Security</div>
+                    <div style={{ fontSize: '0.85rem', color: '#240046', marginTop: '0.35rem', lineHeight: 1.5 }}>
+                      Short-lived JWT access token held in memory only; refresh token rotated via HttpOnly cookie with CSRF header protection.
+                    </div>
+                  </div>
+                  <div style={{ padding: '1rem', background: '#FFFBEB', borderRadius: '10px', border: '1px solid #FDE68A' }}>
+                    <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#92400E', textTransform: 'uppercase' }}>Production MFA Notice</div>
+                    <div style={{ fontSize: '0.85rem', color: '#78350F', marginTop: '0.35rem', lineHeight: 1.5 }}>
+                      Multi-factor authentication (MFA) is required before enabling unrestricted public production access to this portal.
+                    </div>
+                  </div>
+                </div>
+                <div>
+                  <button type="button" className="btn btn-secondary" onClick={() => void handleLogout()}>
+                    Sign Out &amp; Revoke Session
+                  </button>
+                </div>
+              </div>
+            </div>
           )}
 
           {/* =====================================================================

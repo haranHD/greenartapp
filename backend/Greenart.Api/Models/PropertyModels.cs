@@ -86,7 +86,7 @@ public sealed class MarketplaceListingEntity
 
     public LandUsage LandUsage { get; set; } = LandUsage.Residential;
     public decimal? EnteredArea { get; set; }
-    public PropertyAreaUnit EnteredAreaUnit { get; set; } = PropertyAreaUnit.Cents;
+    public PropertyAreaUnit? EnteredAreaUnit { get; set; } = PropertyAreaUnit.Cents;
     public decimal ExtentCent { get; set; }
     public decimal ExtentSqFt { get; set; }
 

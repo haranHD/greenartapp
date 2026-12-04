@@ -119,7 +119,7 @@ export const DocumentReviewQueueView: React.FC<DocumentReviewQueueViewProps> = (
 
       {/* Document Queue Table */}
       <div role="region" aria-label="DocumentReviewQueue table" tabIndex={0} style={{ background: '#FFFFFF', borderRadius: 14, border: '1px solid #E2E8F0', overflowX: 'auto' }}>
-        <table style={{ minWidth: 760, width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 12 }}>
+        <table className="enterprise-table" style={{ minWidth: 760 }}>
           <thead>
             <tr style={{ background: '#F8FAFC', borderBottom: '1px solid #E2E8F0', color: '#475569', fontWeight: 700 }}>
               <th style={{ padding: '12px 14px' }}>Document Details</th>

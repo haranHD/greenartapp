@@ -9,7 +9,8 @@ namespace Greenart.Api.Controllers;
 [AllowAnonymous]
 public sealed class HealthController(
     DatabaseHealthService databaseHealthService,
-    AiOptions aiOptions) : ControllerBase
+    AiOptions aiOptions,
+    LandResearchOptions researchOptions) : ControllerBase
 {
     [HttpGet("/health")]
     [HttpGet("/api/v1/health")]
@@ -18,6 +19,7 @@ public sealed class HealthController(
     {
         var db = await databaseHealthService.CheckStatusAsync(cancellationToken);
         var (providerValid, providerMessage) = aiOptions.ValidateSelectedProvider();
+        var researchError = researchOptions.Validate(aiOptions);
         var selectedProvider = aiOptions.GetSelectedProvider().ToString();
 
         return Ok(new
@@ -33,10 +35,11 @@ public sealed class HealthController(
             ai = new
             {
                 selectedProvider,
-                configured = providerValid,
+                configured = providerValid && researchError is null,
+                landResearchProvider = researchOptions.Provider,
                 webSearchEnabled = aiOptions.WebSearchEnabled,
                 valuationStorageEnabled = aiOptions.ValuationStorageEnabled,
-                statusMessage = providerValid ? "Ready" : providerMessage
+                statusMessage = providerMessage ?? researchError ?? "Ready"
             }
         });
     }

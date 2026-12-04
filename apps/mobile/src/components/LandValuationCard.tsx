@@ -63,6 +63,14 @@ export const LandValuationCard: React.FC<LandValuationCardProps> = ({
 }) => {
   const [insightsOpen, setInsightsOpen] = useState(false);
 
+  const scopeLabel = row.localityScope === 'LocalitySpecific' ? 'Local market estimate'
+    : row.localityScope === 'NearbyMarket' ? 'Nearby-market estimate'
+    : row.localityScope === 'BroaderMarket' ? 'Broader-market reference' : 'Indicative market estimate';
+  const counts = [
+    row.totalCandidateCount != null ? `${row.totalCandidateCount} candidate(s)` : null,
+    row.usableComparablesCount != null ? `${row.usableComparablesCount} usable comparable(s)` : null,
+    row.rejectedComparablesCount != null ? `${row.rejectedComparablesCount} rejected` : null,
+  ].filter(Boolean).join(' · ');
   const iconName = CATEGORY_ICONS[row.category] ?? 'map-pin';
   const title = CATEGORY_DISPLAY_NAMES[row.category] ?? AREA_CATEGORY_LABELS[row.category] ?? row.category;
 
@@ -98,6 +106,19 @@ export const LandValuationCard: React.FC<LandValuationCardProps> = ({
         </View>
         <Text style={styles.unavailableStatus}>{statusText}</Text>
         {!!row.limitation && <Text style={styles.unavailableReason}>{row.limitation}</Text>}
+        {!!counts && <Text style={styles.unavailableReason}>{counts}</Text>}
+        {row.localityScope === 'BroaderMarket' && <Text style={styles.unavailableReason}>Broader-market evidence</Text>}
+        {!!row.confidenceLimitation && row.confidenceLimitation !== row.limitation &&
+          <Text style={styles.unavailableReason}>{row.confidenceLimitation}</Text>}
+        {row.rejectionReasons?.map((reason, index) =>
+          <Text key={index} style={styles.unavailableReason}>{reason}</Text>)}
+        {!synthetic && row.sources?.map(source => (
+          <TouchableOpacity key={source.url} accessibilityRole="link"
+            disabled={!source.url.startsWith('https://')}
+            onPress={() => void Linking.openURL(source.url).catch(() => {})}>
+            <Text style={styles.sourceTitle}>{source.source}</Text>
+          </TouchableOpacity>
+        ))}
       </View>
     );
   }
@@ -109,9 +130,10 @@ export const LandValuationCard: React.FC<LandValuationCardProps> = ({
   const markerPct = computeRangeMarkerPercent(low?.perCent, central.perCent, high?.perCent);
   const conf = getConfidenceStyle(row.reliability);
   const hasInsights = !!row.limitation || (row.sources?.length ?? 0) > 0;
-  const disclaimer =
-    (row.sourceCategory as string | null) === 'VerifiedTransactions'
-      ? 'Based on verified transaction evidence; indicative area-level estimate.'
+  const disclaimer = row.evidenceType === 'VerifiedTransaction'
+    ? 'Based on verified transaction evidence.'
+    : row.evidenceType === 'MixedVerifiedAndAsking'
+      ? 'Based on transaction evidence and advertised asking prices.'
       : 'Based on advertised asking prices, not confirmed sale transactions.';
 
   const sqFtText = hasRange
@@ -134,7 +156,7 @@ export const LandValuationCard: React.FC<LandValuationCardProps> = ({
               {title}
             </Text>
             <Text style={styles.categorySub}>
-              {synthetic ? 'Development fixture estimate' : 'Indicative market estimate'}
+              {synthetic ? 'Development fixture estimate' : scopeLabel}
             </Text>
           </View>
         </View>
@@ -150,7 +172,7 @@ export const LandValuationCard: React.FC<LandValuationCardProps> = ({
       <View style={styles.heroPanel}>
         <View style={styles.heroTopRow}>
           <View style={styles.heroGoldAccent} />
-          <Text style={styles.heroEyebrow}>CENTRAL ESTIMATE</Text>
+          <Text style={styles.heroEyebrow}>{row.localityScope === 'BroaderMarket' ? 'REGIONAL REFERENCE' : 'CENTRAL ESTIMATE'}</Text>
         </View>
         <View style={styles.heroPriceRow}>
           <Text
@@ -276,6 +298,33 @@ export const LandValuationCard: React.FC<LandValuationCardProps> = ({
 
           {insightsOpen && (
             <View style={styles.insightsBody}>
+              {(typeof row.usableComparablesCount === 'number' || row.localityScope || row.evidenceType || row.confidenceLimitation) && (
+                <View style={styles.evidenceBox}>
+                  <Text style={styles.evidenceLabel}>COMPARABLE EVIDENCE SUMMARY</Text>
+                  <Text style={styles.evidenceText}>
+                    {[
+                      typeof row.usableComparablesCount === 'number'
+                        ? `${row.usableComparablesCount} usable comparable${row.usableComparablesCount === 1 ? '' : 's'}`
+                        : null,
+                      row.localityScope === 'LocalitySpecific'
+                        ? 'Locality-specific'
+                        : row.localityScope === 'BroaderMarket'
+                          ? 'Broader market reference'
+                          : null,
+                      row.localityScope === 'NearbyMarket' ? 'Nearby market' : null,
+                      row.evidenceType ? row.evidenceType.replace(/([a-z])([A-Z])/g, '$1 $2') : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </Text>
+                  {!!row.confidenceLimitation && (
+                    <Text style={[styles.evidenceText, { marginTop: 4, color: SECONDARY_TEXT }]}>
+                      {row.confidenceLimitation}
+                    </Text>
+                  )}
+                </View>
+              )}
+
               {!!row.limitation && (
                 <View style={styles.evidenceBox}>
                   <Text style={styles.evidenceLabel}>EVIDENCE & LIMITATIONS</Text>

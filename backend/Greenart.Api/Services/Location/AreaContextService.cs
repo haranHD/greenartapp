@@ -99,6 +99,7 @@ public sealed class AreaContextService(
                 IsAvailable = true,
                 Highlights = highlights,
                 PromptSummary = string.Join("\n", highlights.Select(h => $"- {h}"))
+                    + "\n(Note: Nearby Google Places establishments indicate amenity and connectivity context only; they do not prove land market prices.)"
             };
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
@@ -163,7 +164,16 @@ public sealed class AreaContextService(
                 : null;
             if (!string.IsNullOrWhiteSpace(name))
             {
-                names.Add(name.Trim());
+                var trimmed = name.Trim();
+                if (!trimmed.Equals("[no name]", StringComparison.OrdinalIgnoreCase) &&
+                    !trimmed.Equals("unnamed", StringComparison.OrdinalIgnoreCase) &&
+                    !trimmed.Equals("unnamed road", StringComparison.OrdinalIgnoreCase) &&
+                    !trimmed.Equals("null", StringComparison.OrdinalIgnoreCase) &&
+                    !trimmed.Equals("undefined", StringComparison.OrdinalIgnoreCase) &&
+                    !trimmed.Equals("n/a", StringComparison.OrdinalIgnoreCase))
+                {
+                    names.Add(trimmed);
+                }
             }
         }
 
