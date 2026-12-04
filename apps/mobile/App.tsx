@@ -229,9 +229,22 @@ function GreenartMobileApp() {
     try {
       const res = await locationService.requestForegroundLocation();
       if (res.success && res.location) {
-        setUserDeviceLocation({ latitude: res.location.latitude, longitude: res.location.longitude });
-        handleSelectCoordinates(res.location.latitude, res.location.longitude, 'My Current Location');
-        setLocationStatusMessage(`Centered map on current location (lat: ${res.location.latitude.toFixed(4)}, lng: ${res.location.longitude.toFixed(4)})`);
+        const { latitude, longitude } = res.location;
+        setUserDeviceLocation({ latitude, longitude });
+        handleSelectCoordinates(latitude, longitude, 'My Current Location');
+        setLocationStatusMessage(`Centered map on current location (lat: ${latitude.toFixed(4)}, lng: ${longitude.toFixed(4)})`);
+        const resolved = await mobileApi.resolveLocation(latitude, longitude);
+        if (resolved?.locality || resolved?.district) {
+          const label = [resolved.locality, resolved.district].filter(Boolean).join(', ');
+          handleSelectCoordinates(latitude, longitude, label || 'My Current Location', {
+            locality: resolved.locality,
+            district: resolved.district,
+            state: resolved.state,
+          });
+          setSearchTabQuery('');
+          setHomeSearchQuery('');
+          setLocationStatusMessage(`Centered map on ${label} (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`);
+        }
       } else {
         setLocationStatusMessage(res.errorMessage || 'Location permission was declined. Manual search is active.');
       }
@@ -669,8 +682,16 @@ function GreenartMobileApp() {
     setLatInput(lat.toFixed(4));
     setLngInput(lng.toFixed(4));
     setActiveLocality(localityName);
-    setHomeSearchQuery(localityName === 'Map Pin' || localityName === 'Custom Coordinates' ? '' : localityName);
-    setSearchTabQuery(localityName === 'Map Pin' || localityName === 'Custom Coordinates' ? '' : localityName);
+    setHomeSearchQuery(
+      localityName === 'Map Pin' || localityName === 'Custom Coordinates' || localityName === 'My Current Location'
+        ? ''
+        : localityName
+    );
+    setSearchTabQuery(
+      localityName === 'Map Pin' || localityName === 'Custom Coordinates' || localityName === 'My Current Location'
+        ? ''
+        : localityName
+    );
   };
 
   const [isLocatingAddress, setIsLocatingAddress] = useState<boolean>(false);

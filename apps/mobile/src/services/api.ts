@@ -169,7 +169,112 @@ import { Platform, NativeModules } from 'react-native';
 import Constants from 'expo-constants';
 
 import type { MarketplaceListing, SellerStatusDto, SellerType } from '@greenart/shared-types';
-import { LandUsageType, ListingStatus, SellerType as SellerTypeEnum } from '@greenart/shared-types';
+import { LandUsageType, ListingStatus, SellerStatus, SellerType as SellerTypeEnum } from '@greenart/shared-types';
+
+const toBackendSellerType = (value: SellerType | string | number): number => {
+  if (typeof value === 'number') return value;
+  switch (value) {
+    case SellerTypeEnum.Promoter:
+    case 'Promoter':
+      return 1;
+    case SellerTypeEnum.LicensedAgent:
+    case 'LicensedAgent':
+      return 2;
+    default:
+      return 0;
+  }
+};
+
+const normalizeSellerTypeValue = (raw: unknown): SellerType => {
+  if (raw === 1 || raw === '1' || raw === 'Promoter') return SellerTypeEnum.Promoter;
+  if (raw === 2 || raw === '2' || raw === 'LicensedAgent') return SellerTypeEnum.LicensedAgent;
+  return SellerTypeEnum.IndividualOwner;
+};
+
+const normalizeSellerStatusValue = (raw: unknown): SellerStatus => {
+  if (typeof raw === 'string') {
+    const t = raw.trim();
+    if (t === 'PendingReview' || t === '1') return SellerStatus.PendingReview;
+    if (t === 'NeedsInformation' || t === '2') return SellerStatus.NeedsInformation;
+    if (t === 'Approved' || t === '3') return SellerStatus.Approved;
+    if (t === 'Rejected' || t === '4') return SellerStatus.Rejected;
+    if (t === 'Suspended' || t === '5') return SellerStatus.Suspended;
+    return SellerStatus.NotApplied;
+  }
+  switch (raw) {
+    case 1: return SellerStatus.PendingReview;
+    case 2: return SellerStatus.NeedsInformation;
+    case 3: return SellerStatus.Approved;
+    case 4: return SellerStatus.Rejected;
+    case 5: return SellerStatus.Suspended;
+    default: return SellerStatus.NotApplied;
+  }
+};
+
+const normalizeSellerStatusDto = (dto: any): SellerStatusDto => {
+  if (!dto || typeof dto !== 'object') {
+    return { status: SellerStatus.NotApplied };
+  }
+  const app = dto.application && typeof dto.application === 'object'
+    ? {
+      ...dto.application,
+      status: normalizeSellerStatusValue(dto.application.status),
+      details: dto.application.details
+        ? { ...dto.application.details, sellerType: normalizeSellerTypeValue(dto.application.details.sellerType) }
+        : dto.application.details,
+    }
+    : dto.application;
+  return {
+    ...dto,
+    status: normalizeSellerStatusValue(dto.status),
+    application: app,
+  };
+};
+
+const toBackendLandUsage = (value: string | number): number => {
+  if (typeof value === 'number') return value;
+  switch (value) {
+    case LandUsageType.Commercial:
+    case 'Commercial':
+      return 1;
+    case LandUsageType.AgriculturalDry:
+    case 'AgriculturalDry':
+      return 2;
+    case LandUsageType.AgriculturalWet:
+    case 'AgriculturalWet':
+      return 3;
+    case LandUsageType.Industrial:
+    case 'Industrial':
+      return 4;
+    default:
+      return 0;
+  }
+};
+
+const toBackendAreaUnit = (value?: string | number): number => {
+  if (typeof value === 'number') return value;
+  switch (value) {
+    case 'Acres':
+    case 'Acre':
+      return 1;
+    case 'SquareFeet':
+    case 'SqFt':
+      return 2;
+    default:
+      return 0;
+  }
+};
+
+const extractApiErrorMessage = (body: any, fallback: string): string => {
+  if (typeof body?.error === 'string' && body.error.trim()) return body.error;
+  if (typeof body?.title === 'string' && body.title.trim()) return body.title;
+  if (body?.errors && typeof body.errors === 'object') {
+    const firstKey = Object.keys(body.errors)[0];
+    const firstList = firstKey ? body.errors[firstKey] : null;
+    if (Array.isArray(firstList) && typeof firstList[0] === 'string') return firstList[0];
+  }
+  return fallback;
+};
 
 const normalizeListingStatus = (raw: unknown): ListingStatus => {
   if (typeof raw === 'string') {
@@ -678,9 +783,26 @@ class MobileApiClient {
     }, 10000);
     const body = await response.json().catch(() => null);
     if (!response.ok) {
-      throw new ApiUnavailableError(body?.error || 'Unable to load seller verification status.');
+      throw new ApiUnavailableError(extractApiErrorMessage(body, 'Unable to load seller verification status.'));
     }
-    return body as SellerStatusDto;
+    return normalizeSellerStatusDto(body);
+  }
+
+  async resolveLocation(
+    latitude: number,
+    longitude: number
+  ): Promise<{ locality?: string; taluk?: string; district?: string; state?: string; formattedAddress?: string } | null> {
+    try {
+      const response = await this.fetchWithTimeout('/location/resolve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ latitude, longitude }),
+      }, 6000);
+      if (!response.ok) return null;
+      return await response.json();
+    } catch {
+      return null;
+    }
   }
 
   async applyAsSeller(
@@ -700,13 +822,16 @@ class MobileApiClient {
     const response = await this.fetchWithTimeout('/sellers/apply', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({
+        ...payload,
+        sellerType: toBackendSellerType(payload.sellerType),
+      }),
     }, 12000);
     const body = await response.json().catch(() => null);
     if (!response.ok) {
-      throw new ApiUnavailableError(body?.error || 'Unable to submit seller application.');
+      throw new ApiUnavailableError(extractApiErrorMessage(body, 'Unable to submit seller application.'));
     }
-    return body as SellerStatusDto;
+    return normalizeSellerStatusDto(body);
   }
 
   async correctSellerApplication(
@@ -726,13 +851,16 @@ class MobileApiClient {
     const response = await this.fetchWithTimeout('/sellers/me/application', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({
+        ...payload,
+        sellerType: toBackendSellerType(payload.sellerType),
+      }),
     }, 12000);
     const body = await response.json().catch(() => null);
     if (!response.ok) {
-      throw new ApiUnavailableError(body?.error || 'Unable to resubmit seller application.');
+      throw new ApiUnavailableError(extractApiErrorMessage(body, 'Unable to resubmit seller application.'));
     }
-    return body as SellerStatusDto;
+    return normalizeSellerStatusDto(body);
   }
 
   async getAreaValuation(pin: ConfirmedPin, token: string, signal?: AbortSignal): Promise<AreaValuationResponse> {
@@ -1474,11 +1602,15 @@ class MobileApiClient {
         Accept: 'application/json',
         Authorization: `Bearer ${accessToken}`,
       },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({
+        ...payload,
+        landUsage: toBackendLandUsage(payload.landUsage),
+        areaUnit: toBackendAreaUnit(payload.areaUnit),
+      }),
     }, 12000);
     const body = await response.json().catch(() => null);
     if (!response.ok) {
-      throw new ApiUnavailableError(body?.error || 'Unable to create property draft.');
+      throw new ApiUnavailableError(extractApiErrorMessage(body, 'Unable to create property draft.'));
     }
     return body;
   }
@@ -1490,7 +1622,7 @@ class MobileApiClient {
     }, 12000);
     const body = await response.json().catch(() => null);
     if (!response.ok) {
-      throw new ApiUnavailableError(body?.error || 'Unable to submit property for review.');
+      throw new ApiUnavailableError(extractApiErrorMessage(body, 'Unable to submit property for review.'));
     }
     return body;
   }

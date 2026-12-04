@@ -105,20 +105,6 @@ export const LandValuationCard: React.FC<LandValuationCardProps> = ({
           </View>
         </View>
         <Text style={styles.unavailableStatus}>{statusText}</Text>
-        {!!row.limitation && <Text style={styles.unavailableReason}>{row.limitation}</Text>}
-        {!!counts && <Text style={styles.unavailableReason}>{counts}</Text>}
-        {row.localityScope === 'BroaderMarket' && <Text style={styles.unavailableReason}>Broader-market evidence</Text>}
-        {!!row.confidenceLimitation && row.confidenceLimitation !== row.limitation &&
-          <Text style={styles.unavailableReason}>{row.confidenceLimitation}</Text>}
-        {row.rejectionReasons?.map((reason, index) =>
-          <Text key={index} style={styles.unavailableReason}>{reason}</Text>)}
-        {!synthetic && row.sources?.map(source => (
-          <TouchableOpacity key={source.url} accessibilityRole="link"
-            disabled={!source.url.startsWith('https://')}
-            onPress={() => void Linking.openURL(source.url).catch(() => {})}>
-            <Text style={styles.sourceTitle}>{source.source}</Text>
-          </TouchableOpacity>
-        ))}
       </View>
     );
   }
@@ -154,9 +140,6 @@ export const LandValuationCard: React.FC<LandValuationCardProps> = ({
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={styles.categoryName} numberOfLines={1}>
               {title}
-            </Text>
-            <Text style={styles.categorySub}>
-              {synthetic ? 'Development fixture estimate' : scopeLabel}
             </Text>
           </View>
         </View>
@@ -263,12 +246,6 @@ export const LandValuationCard: React.FC<LandValuationCardProps> = ({
             {acreText}
           </Text>
         </View>
-      </View>
-
-      {/* Evidence Disclaimer (Always Visible) */}
-      <View style={styles.disclaimerRow}>
-        <Feather accessible={false} name="info" size={12} color={SECONDARY_TEXT} style={{ marginTop: 2 }} />
-        <Text style={styles.disclaimerText}>{disclaimer}</Text>
       </View>
 
       {/* Collapsible Market Insights & Sources */}

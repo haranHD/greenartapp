@@ -491,24 +491,28 @@ export const AuthGatewayScreen: React.FC<AuthGatewayScreenProps> = ({
               )}
             </TouchableOpacity>
 
-            <View style={styles.dividerRow}>
-              <View style={styles.dividerLine} />
-              <Text style={styles.dividerText}>or continue with</Text>
-              <View style={styles.dividerLine} />
-            </View>
+            {Platform.OS === 'web' && (
+              <>
+                <View style={styles.dividerRow}>
+                  <View style={styles.dividerLine} />
+                  <Text style={styles.dividerText}>or continue with</Text>
+                  <View style={styles.dividerLine} />
+                </View>
 
-            {/* Google OAuth Alternative */}
-            <TouchableOpacity
-              style={styles.googleBtn}
-              onPress={handleGoogleLogin}
-              disabled={loading}
-              activeOpacity={0.85}
-            >
-              <View style={styles.googleIconBox}>
-                <Text style={styles.googleIconLetter}>G</Text>
-              </View>
-              <Text style={styles.googleBtnText}>Continue with Google</Text>
-            </TouchableOpacity>
+                {/* Google OAuth Alternative (Web) */}
+                <TouchableOpacity
+                  style={styles.googleBtn}
+                  onPress={handleGoogleLogin}
+                  disabled={loading}
+                  activeOpacity={0.85}
+                >
+                  <View style={styles.googleIconBox}>
+                    <Text style={styles.googleIconLetter}>G</Text>
+                  </View>
+                  <Text style={styles.googleBtnText}>Continue with Google</Text>
+                </TouchableOpacity>
+              </>
+            )}
 
             <View style={styles.switchHintWrap}>
               <Text style={styles.switchHintText}>First time using the app? </Text>

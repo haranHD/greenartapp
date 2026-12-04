@@ -17,6 +17,13 @@
     },
     "android": {
       "package": "group.greenart.mobile",
+      "permissions": [
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.CAMERA"
+      ],
       "config": {
         "googleMaps": {
           "apiKey": "AIzaSyB8mXEv9un7VEaew89x8VFO5qDAdK1CrW4"
@@ -25,7 +32,20 @@
     },
     "web": {},
     "plugins": [
-      "./plugins/withMonorepoPaths"
+      "./plugins/withMonorepoPaths",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow GreenArt to access your photos to upload property images.",
+          "cameraPermission": "Allow GreenArt to use your camera to capture property photographs."
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow GreenArt to access your live GPS location to center the map on your land."
+        }
+      ]
     ],
     "extra": {
       "eas": {

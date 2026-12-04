@@ -17,6 +17,7 @@ import {
   Alert,
   ActivityIndicator,
   Image,
+  Linking,
 } from 'react-native';
 import * as RN from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
@@ -239,9 +240,28 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
 
   const handlePickGalleryPhotos = async () => {
     setMediaError(null);
-    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) {
-      setMediaError('Photo library permission is required to select property photographs.');
+    let perm = await ImagePicker.getMediaLibraryPermissionsAsync();
+    const isPermitted = (p: ImagePicker.MediaLibraryPermissionResponse) =>
+      p.granted || (p as any).accessPrivileges === 'limited';
+
+    if (!isPermitted(perm)) {
+      perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    }
+
+    if (!isPermitted(perm)) {
+      if (perm.canAskAgain === false) {
+        setMediaError('Photo library access is disabled in system settings. Enable Photos permission in App Settings, or use Attach Document.');
+        Alert.alert(
+          'Photo Permission Needed',
+          'Please allow Photos access in your device settings to select property images.',
+          [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Open Settings', onPress: () => { void (Linking as any).openSettings?.(); } },
+          ]
+        );
+      } else {
+        setMediaError('Photo library permission is required to select property photographs.');
+      }
       return;
     }
     const result = await ImagePicker.launchImageLibraryAsync({
@@ -603,13 +623,26 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
                   <View>
                     <Text style={styles.inputLabel}>SELLER TYPE *</Text>
                     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                      {[SellerType.IndividualOwner, SellerType.Promoter, SellerType.LicensedAgent].map((t) => (
+                      {[
+                        { value: SellerType.IndividualOwner, label: 'Individual Owner' },
+                        { value: SellerType.Promoter, label: 'Promoter' },
+                        { value: SellerType.LicensedAgent, label: 'Licensed Agent' },
+                      ].map((t) => (
                         <TouchableOpacity
-                          key={t}
-                          style={[styles.usagePill, sellerTypeInput === t && styles.usagePillActive]}
-                          onPress={() => setSellerTypeInput(t)}
+                          key={t.value}
+                          style={[
+                            styles.usagePill,
+                            { flex: 0, flexGrow: 1, minWidth: '30%', paddingHorizontal: 10 },
+                            sellerTypeInput === t.value && styles.usagePillActive,
+                          ]}
+                          onPress={() => setSellerTypeInput(t.value)}
                         >
-                          <Text style={[styles.usagePillText, sellerTypeInput === t && styles.usagePillTextActive]}>{t}</Text>
+                          <Text
+                            style={[styles.usagePillText, sellerTypeInput === t.value && styles.usagePillTextActive]}
+                            numberOfLines={1}
+                          >
+                            {t.label}
+                          </Text>
                         </TouchableOpacity>
                       ))}
                     </View>
@@ -901,7 +934,7 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
 
               <View style={styles.twoColRow}>
                 <View style={[styles.inputGroup, { flex: 1 }]}>
-                  <Text style={styles.inputLabel}>REVENUE SURVEY NUMBER</Text>
+                  <Text style={styles.inputLabel} numberOfLines={1}>SURVEY NUMBER</Text>
                   <TextInput
                     style={styles.textInput}
                     accessibilityLabel="Listing survey number"
@@ -912,7 +945,7 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
                   />
                 </View>
                 <View style={[styles.inputGroup, { flex: 1 }]}>
-                  <Text style={styles.inputLabel}>STREET / LANDMARK</Text>
+                  <Text style={styles.inputLabel} numberOfLines={1}>STREET / LANDMARK</Text>
                   <TextInput
                     style={styles.textInput}
                     accessibilityLabel="Listing street or landmark"
@@ -1427,21 +1460,23 @@ const styles = withScreenStyles({
     letterSpacing: 0.3,
   },
   textInput: {
-    backgroundColor: '#FAF5FF',
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#E9D5FF',
-    borderRadius: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    fontSize: 13,
-    color: '#0F172A',
+    borderColor: '#E2D9EC',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    minHeight: 44,
+    fontSize: 14,
+    color: '#191225',
   },
   textArea: {
-    height: 70,
+    height: 78,
     textAlignVertical: 'top',
   },
   twoColRow: {
     flexDirection: 'row',
+    alignItems: 'flex-end',
     gap: 10,
   },
   helperText: {
