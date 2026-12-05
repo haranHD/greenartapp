@@ -1,0 +1,7 @@
+<Project>
+  <PropertyGroup>
+    <EnableProjectDataOnBuild>false</EnableProjectDataOnBuild>
+    <_ProjectDataCanWriteOutput>false</_ProjectDataCanWriteOutput>
+    <_ProjectDataBuildActive>false</_ProjectDataBuildActive>
+  </PropertyGroup>
+</Project>

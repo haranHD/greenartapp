@@ -45,7 +45,8 @@
         {
           "locationWhenInUsePermission": "Allow GreenArt to access your live GPS location to center the map on your land."
         }
-      ]
+      ],
+      "@react-native-google-signin/google-signin"
     ],
     "extra": {
       "eas": {

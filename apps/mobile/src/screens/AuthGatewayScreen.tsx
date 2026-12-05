@@ -250,8 +250,41 @@ export const AuthGatewayScreen: React.FC<AuthGatewayScreenProps> = ({
       }
 
       if (Platform.OS !== 'web') {
-        setErrorMessage('Google Sign-In on native mobile builds requires a native OAuth setup. Please sign in with email and password.');
-        return;
+        // Native Android/iOS APK flow via @react-native-google-signin/google-signin
+        let GoogleSignin: any;
+        let statusCodes: any;
+        try {
+          ({ GoogleSignin, statusCodes } = require('@react-native-google-signin/google-signin'));
+        } catch {
+          setErrorMessage('Google Sign-In native module is not available in Expo Go. Build the APK or dev client to use Google Sign-In.');
+          return;
+        }
+
+        try {
+          GoogleSignin.configure({
+            webClientId,
+            offlineAccess: false,
+          });
+          await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+          const signInResult = await GoogleSignin.signIn();
+          const nativeIdToken = signInResult?.data?.idToken ?? signInResult?.idToken;
+          if (!nativeIdToken) {
+            setErrorMessage('Google Sign-In did not return an ID token. Check your Web Client ID and Android SHA-1 in Google Cloud Console.');
+            return;
+          }
+          await authService.loginWithGoogle(nativeIdToken);
+          onSuccess();
+          return;
+        } catch (nativeErr: any) {
+          if (nativeErr?.code === statusCodes?.SIGN_IN_CANCELLED) {
+            return;
+          }
+          if (nativeErr?.code === statusCodes?.PLAY_SERVICES_NOT_AVAILABLE) {
+            setErrorMessage('Google Play Services are required for Google Sign-In on this device.');
+            return;
+          }
+          throw nativeErr;
+        }
       }
 
       const googleIdToken = await obtainWebGoogleIdToken(webClientId);
@@ -491,28 +524,24 @@ export const AuthGatewayScreen: React.FC<AuthGatewayScreenProps> = ({
               )}
             </TouchableOpacity>
 
-            {Platform.OS === 'web' && (
-              <>
-                <View style={styles.dividerRow}>
-                  <View style={styles.dividerLine} />
-                  <Text style={styles.dividerText}>or continue with</Text>
-                  <View style={styles.dividerLine} />
-                </View>
+            <View style={styles.dividerRow}>
+              <View style={styles.dividerLine} />
+              <Text style={styles.dividerText}>or continue with</Text>
+              <View style={styles.dividerLine} />
+            </View>
 
-                {/* Google OAuth Alternative (Web) */}
-                <TouchableOpacity
-                  style={styles.googleBtn}
-                  onPress={handleGoogleLogin}
-                  disabled={loading}
-                  activeOpacity={0.85}
-                >
-                  <View style={styles.googleIconBox}>
-                    <Text style={styles.googleIconLetter}>G</Text>
-                  </View>
-                  <Text style={styles.googleBtnText}>Continue with Google</Text>
-                </TouchableOpacity>
-              </>
-            )}
+            {/* Google OAuth Alternative */}
+            <TouchableOpacity
+              style={styles.googleBtn}
+              onPress={handleGoogleLogin}
+              disabled={loading}
+              activeOpacity={0.85}
+            >
+              <View style={styles.googleIconBox}>
+                <Text style={styles.googleIconLetter}>G</Text>
+              </View>
+              <Text style={styles.googleBtnText}>Continue with Google</Text>
+            </TouchableOpacity>
 
             <View style={styles.switchHintWrap}>
               <Text style={styles.switchHintText}>First time using the app? </Text>

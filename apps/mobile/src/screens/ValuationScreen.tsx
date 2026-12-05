@@ -483,23 +483,6 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
                   </TouchableOpacity>
                 )}
 
-                {/* UNAVAILABLE CATEGORIES (when partial availability exists) */}
-                {!estimateError && availableCategories.length > 0 && (estimate?.categories ?? []).some(row => row.status !== 'Available') && (
-                  <View style={{ gap: 10, marginTop: 2 }}>
-                    <Text style={styles.cardSectionLabel}>OTHER LAND CATEGORIES</Text>
-                    {(estimate?.categories ?? [])
-                      .filter((row) => row.status !== 'Available')
-                      .map((row) => (
-                        <LandValuationCard
-                          key={row.category}
-                          row={row}
-                          synthetic={synthetic}
-                          reducedMotion={reduced}
-                        />
-                      ))}
-                  </View>
-                )}
-
                 {/* INTERACTIVE LAND EXTENT CALCULATOR */}
                 {!estimateError && availableCategories.length > 0 && activeCalcCategory && calculatedTotals && (
                   <View style={styles.analyticsCard}>
@@ -508,10 +491,6 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
                       <Text style={styles.nearbySectionTitle}>Land Extent Calculator</Text>
                     </View>
                     <Text style={styles.cardSubtitle}>Select a category and plot extent to calculate indicative total value.</Text>
-                    {activeCalcCategory.localityScope === 'BroaderMarket' &&
-                      <Text style={styles.cardSubtitle}>This calculation uses a broader-market reference rate.</Text>}
-                    {activeCalcCategory.localityScope === 'NearbyMarket' &&
-                      <Text style={styles.cardSubtitle}>This calculation uses a nearby-market rate.</Text>}
 
                     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 4 }}>
                       {availableCategories.map((cat) => {
@@ -662,81 +641,6 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
                         {!!estimate.marketConsiderations.sellerPricing && <Text style={styles.cardSubtitle}>Seller notes: {estimate.marketConsiderations.sellerPricing}</Text>}
                       </View>
                     )}
-                  </View>
-                )}
-
-                {/* SUBTLE RESEARCH METADATA & EXPANDABLE MARKET INSIGHTS & SOURCES */}
-                {!estimateError && estimate && (
-                  <View style={styles.analyticsCard}>
-                    <TouchableOpacity
-                      style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}
-                      onPress={() => setSourcesExpanded((prev) => !prev)}
-                      accessibilityRole="button"
-                      accessibilityState={{ expanded: sourcesExpanded }}
-                    >
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                        <Feather accessible={false} name="book-open" size={16} color={P.violet} />
-                        <Text style={styles.nearbySectionTitle}>Market Insights & Sources ({aggregatedSources.length})</Text>
-                      </View>
-                      <Feather accessible={false} name={sourcesExpanded ? 'chevron-up' : 'chevron-down'} size={18} color="#74677F" />
-                    </TouchableOpacity>
-
-                    <View style={styles.researchMetaRow}>
-                      <Text style={styles.researchMetaText}>
-                        Basis: {estimate.priceBasis === 'VerifiedTransactions' ? 'Verified transaction evidence'
-                          : estimate.priceBasis === 'MixedMarketEvidence' ? 'Transaction evidence and advertised asking prices'
-                          : 'Advertised asking prices'}
-                      </Text>
-                      {!!estimate.researchDate && (
-                        <Text style={styles.researchMetaText}>Research date: {estimate.researchDate}</Text>
-                      )}
-                      {!!primaryProvider && (
-                        <Text style={styles.researchMetaText}>
-                          Research provider: {synthetic ? 'Synthetic fixture' : primaryProvider}
-                        </Text>
-                      )}
-                    </View>
-
-                    {sourcesExpanded && (
-                      <View style={{ gap: 8, marginTop: 4 }}>
-                        {aggregatedSources.length > 0 ? (
-                          aggregatedSources.map((src, idx) => {
-                            const host = extractHostname(src.url);
-                            const canOpen = !!src.url && src.url.startsWith('https://');
-                            return (
-                              <TouchableOpacity
-                                key={`${src.url}-${idx}`}
-                                style={styles.sourceItemRow}
-                                disabled={!canOpen}
-                                activeOpacity={0.75}
-                                accessibilityRole={canOpen ? 'link' : 'text'}
-                                onPress={() => {
-                                  if (canOpen) {
-                                    void Linking.openURL(src.url).catch(() => { });
-                                  }
-                                }}
-                              >
-                                <View style={{ flex: 1, minWidth: 0 }}>
-                                  <Text style={styles.unavailableCategoryTitle} numberOfLines={2}>{src.source}</Text>
-                                  <Text style={styles.cardSubtitle}>
-                                    {[host, src.category, src.observationDate ? `Date: ${src.observationDate}` : null].filter(Boolean).join(' · ')}
-                                  </Text>
-                                </View>
-                                {canOpen && (
-                                  <Feather accessible={false} name="external-link" size={14} color={P.violet} />
-                                )}
-                              </TouchableOpacity>
-                            );
-                          })
-                        ) : (
-                          <Text style={styles.cardSubtitle}>No external source links were returned for this query.</Text>
-                        )}
-                      </View>
-                    )}
-
-                    <Text style={styles.disclaimerText}>
-                      Indicative AI-assisted market estimates based on advertised asking prices, not certified property valuations.
-                    </Text>
                   </View>
                 )}
               </View>
