@@ -10,7 +10,9 @@
       "env": {
         "NODE_PATH": "/home/expo/workingdir/build/apps/mobile/node_modules:/home/expo/workingdir/build/node_modules",
         "REACT_NATIVE_NODE_MODULES_DIR": "/home/expo/workingdir/build/node_modules/react-native",
-        "EXPO_PUBLIC_GOOGLE_MAPS_API_KEY": "AIzaSyB8mXEv9un7VEaew89x8VFO5qDAdK1CrW4"
+        "EXPO_PUBLIC_GOOGLE_MAPS_API_KEY": "AIzaSyB8mXEv9un7VEaew89x8VFO5qDAdK1CrW4",
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "336212526910-8lfshu66vf1v0a54b80538arrkp51sjs.apps.googleusercontent.com",
+        "EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID": "336212526910-v9m1h6r9giu1ro780ec6e1qmsngd1eqb.apps.googleusercontent.com"
       }
     },
     "preview": {
@@ -18,7 +20,9 @@
       "env": {
         "NODE_PATH": "/home/expo/workingdir/build/apps/mobile/node_modules:/home/expo/workingdir/build/node_modules",
         "REACT_NATIVE_NODE_MODULES_DIR": "/home/expo/workingdir/build/node_modules/react-native",
-        "EXPO_PUBLIC_GOOGLE_MAPS_API_KEY": "AIzaSyB8mXEv9un7VEaew89x8VFO5qDAdK1CrW4"
+        "EXPO_PUBLIC_GOOGLE_MAPS_API_KEY": "AIzaSyB8mXEv9un7VEaew89x8VFO5qDAdK1CrW4",
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "336212526910-8lfshu66vf1v0a54b80538arrkp51sjs.apps.googleusercontent.com",
+        "EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID": "336212526910-v9m1h6r9giu1ro780ec6e1qmsngd1eqb.apps.googleusercontent.com"
       },
       "android": {
         "buildType": "apk"
@@ -39,7 +43,9 @@
       "env": {
         "NODE_PATH": "/home/expo/workingdir/build/apps/mobile/node_modules:/home/expo/workingdir/build/node_modules",
         "REACT_NATIVE_NODE_MODULES_DIR": "/home/expo/workingdir/build/node_modules/react-native",
-        "EXPO_PUBLIC_GOOGLE_MAPS_API_KEY": "AIzaSyB8mXEv9un7VEaew89x8VFO5qDAdK1CrW4"
+        "EXPO_PUBLIC_GOOGLE_MAPS_API_KEY": "AIzaSyB8mXEv9un7VEaew89x8VFO5qDAdK1CrW4",
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "336212526910-8lfshu66vf1v0a54b80538arrkp51sjs.apps.googleusercontent.com",
+        "EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID": "336212526910-v9m1h6r9giu1ro780ec6e1qmsngd1eqb.apps.googleusercontent.com"
       },
       "android": {
         "buildType": "apk"
