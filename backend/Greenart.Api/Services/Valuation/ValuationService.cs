@@ -45,6 +45,7 @@ public sealed class ValuationService(
 
     private static readonly ConcurrentDictionary<string, byte> _inFlightCoordinates = new(StringComparer.Ordinal);
     private static readonly ConcurrentDictionary<string, (DateTime ExpiresUtc, AreaMarketEstimateResponse Response)> _inMemoryNativeCache = new(StringComparer.Ordinal);
+    private static readonly TimeZoneInfo MarketTimeZone = TimeZoneInfo.FindSystemTimeZoneById("Asia/Kolkata");
     private static readonly TimeSpan NativeCacheTtl = TimeSpan.FromMinutes(30);
 
     public async Task<ValuationExecutionOutcome> EstimateAreaMarketAsync(
@@ -54,7 +55,7 @@ public sealed class ValuationService(
         var flightKey = $"{Math.Round(request.Latitude, 4).ToString("F4", CultureInfo.InvariantCulture)}:{Math.Round(request.Longitude, 4).ToString("F4", CultureInfo.InvariantCulture)}";
         var cacheKey = $"{flightKey}:{request.IncludeIndustrial}:{request.Category?.Trim().ToLowerInvariant() ?? ""}";
 
-        if (!researchOptions.UsesTavily &&
+        if (!request.Refresh && !request.IncludeDiagnostics && !researchOptions.UsesTavily &&
             _inMemoryNativeCache.TryGetValue(cacheKey, out var cached) &&
             cached.ExpiresUtc > DateTime.UtcNow)
         {
@@ -114,7 +115,7 @@ public sealed class ValuationService(
                 : new AreaContextInfo();
 
             // Step 4: Build dynamic master prompt
-            var researchDate = DateTime.UtcNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            var researchDate = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, MarketTimeZone).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             if (researchOptions.UsesTavily)
             {
                 research = await researchProvider.ResearchAsync(location, workToken);
@@ -161,7 +162,9 @@ public sealed class ValuationService(
                 aiResult.MarketConsiderations = null;
                 aiResult.NearbyComparisons = aiResult.NearbyComparisons.Take(8).ToList();
                 foreach (var category in aiResult.Categories)
-                    category.EstimationBasis = "The retrieved listings did not support a reliable estimate for this category.";
+                    category.EstimationBasis = research.Evidence.Count == 0
+                        ? "Search found no usable listing evidence from the configured sources."
+                        : "The retrieved listings did not support a reliable estimate for this category.";
             }
             if (!aiResult.IsSuccess)
             {
@@ -198,7 +201,10 @@ public sealed class ValuationService(
 
             // Step 7-9: Normalize, validate categories independently, and convert units deterministically
             var response = BuildValidatedResponse(request, location, areaContext, aiResult, researchDate);
-            if (!researchOptions.UsesTavily)
+            if (request.Refresh && !researchOptions.UsesTavily)
+                _inMemoryNativeCache.TryRemove(cacheKey, out _);
+            if (!researchOptions.UsesTavily && !request.IncludeDiagnostics &&
+                response.Categories.Any(category => category.Status == "Available"))
             {
                 if (_inMemoryNativeCache.Count >= 200)
                 {
@@ -214,10 +220,13 @@ public sealed class ValuationService(
                     research.Diagnostics.SearchCredits + research.Diagnostics.ExtractionCredits,
                     research.Diagnostics.EstimatedCostUsd, research.Diagnostics.ElapsedMilliseconds, research.Diagnostics.EvidenceBlocks);
             logger.LogInformation(
-                "Valuation completed via {Provider} (WebSearch={WebSearch}, SearchCount={SearchCount}, ElapsedMs={ElapsedMs})",
+                "Valuation completed via {Provider} (WebSearch={WebSearch}, SearchCount={SearchCount}, CandidateListings={CandidateListings}, ValidatedListings={ValidatedListings}, AvailableCategories={AvailableCategories}, ElapsedMs={ElapsedMs})",
                 aiResult.Diagnostics.Provider,
                 aiResult.Diagnostics.WebSearchExecuted,
                 aiResult.Diagnostics.WebSearchCount,
+                response.Categories.Sum(category => category.TotalCandidateCount),
+                response.Categories.Sum(category => category.UsableComparablesCount),
+                response.Categories.Count(category => category.Status == "Available"),
                 aiResult.Diagnostics.ElapsedMilliseconds);
 
             return new ValuationExecutionOutcome(true, StatusCodes.Status200OK, response, null, null);
@@ -480,7 +489,8 @@ public sealed class ValuationService(
             Sources = sources,
             Reliability = available ? summary.RecommendedConfidence : null,
             Limitation = available ? summary.ConfidenceReason :
-                unavailableReason ?? estimate?.EstimationBasis ?? summary.ConfidenceReason,
+                unavailableReason ?? (summary.CandidateCount > 0 ? summary.ConfidenceReason :
+                    estimate?.EstimationBasis ?? summary.ConfidenceReason),
             Origin = "Live",
             ExtentValues = available ? PriceConverter.BuildExtentValues(hasRange ? low : null, central, hasRange ? high : null) : null,
             TotalCandidateCount = summary.CandidateCount,

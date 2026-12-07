@@ -30,5 +30,6 @@ public sealed class AreaMarketEstimateRequest
     public string? Category { get; set; }
     public bool IncludeIndustrial { get; set; }
     public bool IncludeDiagnostics { get; set; }
+    public bool Refresh { get; set; }
     public LocationHintDto? Location { get; set; }
 }

@@ -115,9 +115,7 @@ public sealed class AuthService(
         await db.SaveChangesAsync(cancellationToken);
 
         var sent = await emailSender.SendOtpEmailAsync(email, fullName, otpCode, cancellationToken);
-        var devHint = !sent && environment.IsDevelopment() ? otpCode : null;
-
-        if (!sent && !environment.IsDevelopment())
+        if (!sent)
         {
             return new AuthServiceResult<RequestOtpResponse>(
                 false,
@@ -131,11 +129,8 @@ public sealed class AuthService(
             StatusCodes.Status200OK,
             new RequestOtpResponse
             {
-                Message = sent
-                    ? "Verification code sent to your email."
-                    : "Development mode: SMTP not configured; use the development verification code.",
-                Email = email,
-                DevOtpHint = devHint
+                Message = "Verification code sent to your email.",
+                Email = email
             },
             null);
     }

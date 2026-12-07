@@ -81,7 +81,22 @@ builder.Services.AddHttpClient<ILandResearchProvider, TavilyLandResearchProvider
 builder.Services.AddSingleton<IValuationPromptService, ValuationPromptService>();
 builder.Services.AddScoped<IAiProviderSelector, AiProviderSelector>();
 builder.Services.AddScoped<IValuationService, ValuationService>();
-builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
+var emailProvider = builder.Configuration["EMAIL_PROVIDER"]?.Trim().ToLowerInvariant();
+switch (emailProvider)
+{
+    case "resend":
+        builder.Services.AddHttpClient<IEmailSender, ResendEmailSender>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(10);
+            client.MaxResponseContentBufferSize = 64 * 1024;
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+        break;
+    case null or "" or "smtp" or "gmail":
+        builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
+        break;
+    default:
+        throw new InvalidOperationException("EMAIL_PROVIDER must be SMTP or Resend.");
+}
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<ISellerService, SellerService>();
 builder.Services.AddScoped<IPropertyService, PropertyService>();

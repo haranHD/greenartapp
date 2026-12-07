@@ -119,11 +119,11 @@ public static class ComparableEvidenceValidator
         {
             return LandCategories.Industrial;
         }
-        if (s == "agriculturalwet" || Regex.IsMatch(s, @"(wet|nanjai)"))
+        if (s == "agriculturalwet" || Regex.IsMatch(s, @"\b(wet|nanjai)\b"))
         {
             return LandCategories.AgriculturalWet;
         }
-        if (s == "agriculturaldry" || Regex.IsMatch(s, @"(dry|punjai)"))
+        if (s == "agriculturaldry" || Regex.IsMatch(s, @"\b(dry|punjai)\b"))
         {
             return LandCategories.AgriculturalDry;
         }
@@ -206,7 +206,7 @@ public static class ComparableEvidenceValidator
             var geography = GeographyRank(comp, targetLocation);
             var extent = TryParseExtentInCents(comp.PropertyExtent, comp.OriginalExtentUnit);
             var sourceEvidence = researchEvidence?.FirstOrDefault(source => source.Id == comp.SourceEvidenceId);
-            var total = comp.TotalAskingPriceInr ?? (sourceEvidence is not null ? TotalFromUnitQuote(comp, extent) : null);
+            var total = comp.TotalAskingPriceInr ?? TotalFromUnitQuote(comp, extent);
             var pricePerCent = NormalizePricePerCent(total, comp.PropertyExtent, comp.OriginalExtentUnit);
             var evidenceType = comp.EvidenceType ?? "AdvertisedAskingPrice";
 
@@ -379,14 +379,22 @@ public static class ComparableEvidenceValidator
                 return false;
 
             if (string.IsNullOrWhiteSpace(excerpt))
-                return true;
+                return comp.TotalAskingPriceInr.HasValue;
         }
 
         if (string.IsNullOrWhiteSpace(excerpt))
             return false;
 
         var text = Regex.Replace(excerpt, @"\s+", " ");
-        var hasOnlyUnitQuote = researchEvidence is not null && comp.TotalAskingPriceInr is null;
+        var hasOnlyUnitQuote = comp.TotalAskingPriceInr is null && comp.QuotedUnitPriceInr is > 0;
+        if (hasOnlyUnitQuote && researchEvidence is null &&
+            (ListingIdRegex.Matches(text).Count > 1 ||
+             !ContainsField(text, comp.District) || !ContainsField(text, comp.Taluk) ||
+             !citations.Any(citation => Uri.TryCreate(citation.Url, UriKind.Absolute, out var citedUrl) &&
+                 source.Equals(citedUrl) &&
+                 !string.IsNullOrWhiteSpace(citation.CitedText) &&
+                 Regex.Replace(citation.CitedText.Trim(), @"\s+", " ").Contains(text, StringComparison.OrdinalIgnoreCase))))
+            return false;
         if (researchEvidence is not null)
         {
             if ((comp.SourceUrl is not null && comp.SourceUrl != researchEvidence.Url) ||
@@ -401,9 +409,7 @@ public static class ComparableEvidenceValidator
                 return false;
         }
 
-        var localityMatches = researchEvidence is null
-            ? true
-            : ContainsField(text, comp.Locality);
+        var localityMatches = (researchEvidence is null && !hasOnlyUnitQuote) || ContainsField(text, comp.Locality);
         var forbiddenPrice = @"\b(call for price|guideline (?:value|rate|price)|circle rate|government benchmark)\b";
         if (!hasOnlyUnitQuote &&
             Regex.IsMatch(text, @"(?:\bper\s+|/\s*)(cent|acre|sq\.?\s*ft)", RegexOptions.IgnoreCase))
@@ -416,8 +422,8 @@ public static class ComparableEvidenceValidator
             LandCategories.Residential => @"\bresidential\b|\bhouse site\b",
             LandCategories.Commercial => @"\bcommercial\b",
             LandCategories.Industrial => @"\bindustrial\s+(land|plots?)\b",
-            LandCategories.AgriculturalDry => @"\bdry\s+(land|agricultural)|\bpunjai\b",
-            LandCategories.AgriculturalWet => @"\bwet\s+(land|agricultural)|\bnanjai\b",
+            LandCategories.AgriculturalDry => @"\bdry\s+(land|agricultural)|\bpunjai\b|புஞ்சை",
+            LandCategories.AgriculturalWet => @"\bwet\s+(land|agricultural)|\bnanjai\b|நஞ்சை",
             _ => "(?!)"
         };
         var salePattern = researchEvidence is null ? @"\b(registered sale|sale deed|completed sale)\b"

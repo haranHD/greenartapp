@@ -8,7 +8,15 @@ public interface IEmailSender
     Task<bool> SendOtpEmailAsync(string toEmail, string fullName, string otpCode, CancellationToken cancellationToken);
 }
 
-public sealed class SmtpEmailSender(ILogger<SmtpEmailSender> logger) : IEmailSender
+internal static class OtpEmail
+{
+    internal const string Subject = "GreenArt Properties — Verification Code";
+
+    internal static string BuildBody(string fullName, string otpCode) =>
+        $"Hello {fullName},\n\nYour GreenArt verification code is: {otpCode}\n\nThis code expires in 5 minutes.\n\nRegards,\nGreenArt Properties";
+}
+
+public sealed class SmtpEmailSender(IConfiguration configuration, ILogger<SmtpEmailSender> logger) : IEmailSender
 {
     public async Task<bool> SendOtpEmailAsync(
         string toEmail,
@@ -16,19 +24,20 @@ public sealed class SmtpEmailSender(ILogger<SmtpEmailSender> logger) : IEmailSen
         string otpCode,
         CancellationToken cancellationToken)
     {
-        var host = Environment.GetEnvironmentVariable("SMTP_HOST")?.Trim();
-        var portRaw = Environment.GetEnvironmentVariable("SMTP_PORT")?.Trim();
-        var sslRaw = Environment.GetEnvironmentVariable("SMTP_ENABLE_SSL")?.Trim();
-        var username = Environment.GetEnvironmentVariable("SMTP_USERNAME")?.Trim();
-        var password = Environment.GetEnvironmentVariable("SMTP_PASSWORD")?.Trim();
-        var fromEmail = Environment.GetEnvironmentVariable("SMTP_FROM_EMAIL")?.Trim();
-        var fromName = Environment.GetEnvironmentVariable("SMTP_FROM_NAME")?.Trim() ?? "Greenart Properties";
+        var host = configuration["SMTP_HOST"]?.Trim();
+        var portRaw = configuration["SMTP_PORT"]?.Trim();
+        var sslRaw = configuration["SMTP_ENABLE_SSL"]?.Trim();
+        var username = configuration["SMTP_USERNAME"]?.Trim();
+        var password = configuration["SMTP_PASSWORD"]?.Trim();
+        var fromEmail = configuration["SMTP_FROM_EMAIL"]?.Trim();
+        var fromName = configuration["SMTP_FROM_NAME"]?.Trim() ?? "Greenart Properties";
 
         if (string.IsNullOrWhiteSpace(host) ||
             string.IsNullOrWhiteSpace(username) ||
             string.IsNullOrWhiteSpace(password) ||
             string.IsNullOrWhiteSpace(fromEmail))
         {
+            logger.LogWarning("SMTP OTP delivery requires a host, credentials and sender address.");
             return false;
         }
 
@@ -40,8 +49,8 @@ public sealed class SmtpEmailSender(ILogger<SmtpEmailSender> logger) : IEmailSen
             using var message = new MailMessage
             {
                 From = new MailAddress(fromEmail, fromName),
-                Subject = "GreenArt Properties — Verification Code",
-                Body = $"Hello {fullName},\n\nYour GreenArt verification code is: {otpCode}\n\nThis code expires in 5 minutes.\n\nRegards,\nGreenArt Properties",
+                Subject = OtpEmail.Subject,
+                Body = OtpEmail.BuildBody(fullName, otpCode),
                 IsBodyHtml = false
             };
             message.To.Add(toEmail);
@@ -49,18 +58,28 @@ public sealed class SmtpEmailSender(ILogger<SmtpEmailSender> logger) : IEmailSen
             using var client = new SmtpClient(host, port)
             {
                 EnableSsl = enableSsl,
-                Credentials = new NetworkCredential(username, password),
-                Timeout = 10000
+                Credentials = new NetworkCredential(username, password)
             };
 
-            cancellationToken.ThrowIfCancellationRequested();
-            await client.SendMailAsync(message, cancellationToken);
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            deadline.CancelAfter(TimeSpan.FromSeconds(10));
+            await client.SendMailAsync(message, deadline.Token);
             return true;
         }
-        catch (Exception ex)
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            logger.LogWarning(ex, "SMTP OTP email delivery failed for {Email}.", toEmail);
-            return false;
+            logger.LogWarning("SMTP OTP email request timed out.");
         }
+        catch (SmtpException ex)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            logger.LogWarning("SMTP OTP email request failed with status {StatusCode}.", ex.StatusCode);
+        }
+        catch (FormatException)
+        {
+            logger.LogWarning("SMTP OTP email request contains an invalid address.");
+        }
+
+        return false;
     }
 }

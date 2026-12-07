@@ -306,6 +306,33 @@ public sealed class ValuationQualityAndEvidenceTests
     }
 
     [Theory]
+    [InlineData("Modachur residential land, 1200 sq ft, ₹1500 per sq ft", "SqFt", 1500, 653400)]
+    [InlineData("Modachur residential land, 1200 sq ft, ₹1500 per sq ft", "SqFt", 2000, null)]
+    [InlineData("Modachur residential land, 1200 sq ft", "SqFt", 1500, null)]
+    [InlineData("Modachur residential land, 1200 sq ft, ₹1500 per sq ft", "Cent", 1500, null)]
+    public void NativeListing_RequiresCitationForQuotedUnitRate(
+        string citation, string unit, int quotedRate, int? expectedPerCent)
+    {
+        const string url = "https://example.com/modachur-plot";
+        var listing = new AiNearbyComparison
+        {
+            LandCategory = "Residential",
+            Locality = "Modachur",
+            PropertyExtent = "1200 sq ft",
+            QuotedUnitPriceInr = quotedRate,
+            OriginalPriceUnit = unit,
+            SourceUrl = url,
+            EvidenceExcerpt = "Modachur residential land, 1200 sq ft, ₹1500 per sq ft"
+        };
+
+        var result = ComparableEvidenceValidator.ValidateCategoryComparables("Residential", [listing],
+            new ResolvedLocation { Locality = "Modachur", District = "Erode" },
+            [new AiSourceReference { Url = url, CitedText = citation }], DateTime.UtcNow);
+
+        Assert.Equal((decimal?)expectedPerCent, result.ComputedCentralPerCent);
+    }
+
+    [Theory]
     [InlineData("1 acre 41 cents", 141)]
     [InlineData("1.15 acres", 115)]
     [InlineData("2 acres 25 cents", 225)]

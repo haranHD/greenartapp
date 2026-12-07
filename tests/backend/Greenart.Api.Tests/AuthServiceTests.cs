@@ -6,6 +6,8 @@ using Greenart.Api.Data;
 using Greenart.Api.Models;
 using Greenart.Api.Services.Auth;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -49,6 +51,62 @@ public sealed class AuthServiceTests
         Assert.Equal(32, salt.Length);
         Assert.True(AuthService.VerifyPassword("GreenArt#2026", hash, salt));
         Assert.False(AuthService.VerifyPassword("WrongPassword", hash, salt));
+    }
+
+    [Theory]
+    [InlineData("Production")]
+    [InlineData("Development")]
+    public async Task RegistrationReportsEmailFailureAndAllowsRetry(string environment)
+    {
+        var (service, _, emailSender) = CreateHarness(environment);
+        var request = new RequestOtpRequest { Email = "new@example.com", FullName = "New Customer" };
+        emailSender.AcceptEmail = false;
+
+        var failed = await service.RequestOtpAsync(request, CancellationToken.None);
+        Assert.False(failed.IsSuccess);
+        Assert.Equal(503, failed.StatusCode);
+        Assert.Null(failed.Data);
+
+        emailSender.AcceptEmail = true;
+        var retried = await service.RequestOtpAsync(request, CancellationToken.None);
+        Assert.True(retried.IsSuccess);
+        Assert.Null(retried.Data!.DevOtpHint);
+        var verified = await service.VerifyOtpAsync(new VerifyOtpRequest
+        {
+            Email = request.Email,
+            Otp = emailSender.LastOtp!
+        }, CancellationToken.None);
+        Assert.True(verified.IsSuccess);
+    }
+
+    [Theory]
+    [InlineData(200, "{\"id\":\"queued-message\"}", true)]
+    [InlineData(200, "{}", false)]
+    [InlineData(403, "{}", false)]
+    public async Task ResendOtpRequiresProviderAcceptance(int statusCode, string body, bool accepted)
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["RESEND_API_KEY"] = "test-api-key",
+            ["RESEND_FROM_EMAIL"] = "verification@example.com"
+        }).Build();
+        using var client = new HttpClient(new StubHttpHandler(async request =>
+        {
+            Assert.Equal("https://api.resend.com/emails", request.RequestUri!.AbsoluteUri);
+            Assert.Equal(HttpMethod.Post, request.Method);
+            Assert.Equal("Bearer test-api-key", request.Headers.Authorization!.ToString());
+            using var payload = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
+            Assert.Equal("verification@example.com", payload.RootElement.GetProperty("from").GetString());
+            Assert.Equal("new@example.com", payload.RootElement.GetProperty("to")[0].GetString());
+            Assert.Contains("123456", payload.RootElement.GetProperty("text").GetString());
+            return new HttpResponseMessage((System.Net.HttpStatusCode)statusCode)
+            {
+                Content = new StringContent(body)
+            };
+        }));
+        var sender = new ResendEmailSender(client, config, NullLogger<ResendEmailSender>.Instance);
+
+        Assert.Equal(accepted, await sender.SendOtpEmailAsync("new@example.com", "New Customer", "123456", CancellationToken.None));
     }
 
     [Fact]
@@ -283,12 +341,19 @@ public sealed class AuthServiceTests
 
     private sealed class CapturingEmailSender : IEmailSender
     {
+        public bool AcceptEmail { get; set; } = true;
         public string? LastOtp { get; private set; }
         public Task<bool> SendOtpEmailAsync(string toEmail, string fullName, string otpCode, CancellationToken cancellationToken)
         {
             LastOtp = otpCode;
-            return Task.FromResult(true);
+            return Task.FromResult(AcceptEmail);
         }
+    }
+
+    private sealed class StubHttpHandler(Func<HttpRequestMessage, Task<HttpResponseMessage>> respond) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            respond(request);
     }
 
     private sealed class NoOpHttpClientFactory : IHttpClientFactory

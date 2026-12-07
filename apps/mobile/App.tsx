@@ -755,7 +755,7 @@ function GreenartMobileApp() {
   };
 
   // Valuation Calculation Action
-  const executeCalculation = async (lat: number = targetLat, lng: number = targetLng) => {
+  const executeCalculation = async (lat: number = targetLat, lng: number = targetLng, refresh = false) => {
     valuationRequest.current?.abort();
     const controller = new AbortController();
     valuationRequest.current = controller;
@@ -791,7 +791,8 @@ function GreenartMobileApp() {
       const token = authService.getAccessToken();
       if (!token) throw new Error('Sign in again to check the market price.');
       while (isCurrent()) {
-        const result = await mobileApi.getAreaValuation(pin, token, controller.signal);
+        const result = await mobileApi.getAreaValuation(pin, token, controller.signal, refresh);
+        refresh = false;
         if (!isCurrent()) return;
         const running = result.categories.filter(row => row.status === 'Queued' || row.status === 'Running');
         running.forEach(row => pending.add(row.category));
@@ -937,7 +938,7 @@ function GreenartMobileApp() {
               targetLng={targetLng}
               currentUsageObj={currentUsageObj}
               handleSelectCoordinates={handleSelectCoordinates}
-              executeCalculation={executeCalculation}
+              executeCalculation={(lat, lng) => { void executeCalculation(lat, lng); }}
               setActiveTab={setActiveTab}
               setEstimateStep={setEstimateStep}
               setPreviousTab={setPreviousTab}
@@ -968,7 +969,7 @@ function GreenartMobileApp() {
               records={records}
               pinRecordsWithin1km={pinRecordsWithin1km}
               currentUsageObj={currentUsageObj}
-              executeCalculation={executeCalculation}
+              executeCalculation={(lat, lng) => { void executeCalculation(lat, lng); }}
               loadingEstimate={loadingEstimate}
               landUsage={landUsage}
               localities={localities}

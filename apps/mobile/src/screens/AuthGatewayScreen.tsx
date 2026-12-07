@@ -312,8 +312,8 @@ export const AuthGatewayScreen: React.FC<AuthGatewayScreenProps> = ({
     setErrorMessage(null);
     setSuccessMessage(null);
     try {
-      await authService.requestOtp(regEmail.trim(), regFullName.trim(), regPhone.trim() || undefined);
-      setSuccessMessage('A 6-digit verification code has been dispatched to your email.');
+      const response = await authService.requestOtp(regEmail.trim(), regFullName.trim(), regPhone.trim() || undefined);
+      setSuccessMessage(response.message);
       setResendSeconds(60);
       setOtpCode('');
       setTempVerificationToken('');
@@ -326,7 +326,7 @@ export const AuthGatewayScreen: React.FC<AuthGatewayScreenProps> = ({
   };
 
   const handleVerifyOtp = async () => {
-    if (!otpCode.trim() || otpCode.trim().length !== 6) {
+    if (!/^\d{6}$/.test(otpCode.trim())) {
       setErrorMessage('Please enter the complete 6-digit verification code.');
       return;
     }

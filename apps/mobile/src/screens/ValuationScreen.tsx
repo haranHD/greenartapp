@@ -62,7 +62,7 @@ export interface ValuationScreenProps {
   lngInput: string;
   setLngInput: (s: string) => void;
   handleManualCoordSubmit: () => void;
-  executeCalculation: (lat: number, lng: number) => void;
+  executeCalculation: (lat: number, lng: number, refresh?: boolean) => void;
   loadingEstimate: boolean;
   estimateError: string | null;
   estimate: AreaValuationResponse | null;
@@ -111,6 +111,11 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
   const calculate = () => {
     if (!loadingEstimate) {
       executeCalculation(targetLat, targetLng);
+    }
+  };
+  const refreshMarketPrices = () => {
+    if (!loadingEstimate) {
+      executeCalculation(targetLat, targetLng, true);
     }
   };
   const synthetic = developmentFixture || estimate?.isSynthetic === true;
@@ -432,21 +437,19 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
                 {estimate?.categories.some(row => row.status === 'Available') ? (
                   <View style={{ gap: 12 }}>
                     <Text style={styles.cardSectionLabel}>LAND CATEGORY VALUATIONS</Text>
-                    {estimate.categories
-                      .filter((row) => row.status === 'Available')
-                      .map((row) => (
-                        <LandValuationCard
-                          key={row.category}
-                          row={row}
-                          synthetic={synthetic}
-                          reducedMotion={reduced}
-                          onGenerateReport={handleGenerateValuationPdf}
-                        />
-                      ))}
+                    {estimate.categories.map((row) => (
+                      <LandValuationCard
+                        key={row.category}
+                        row={row}
+                        synthetic={synthetic}
+                        reducedMotion={reduced}
+                        onGenerateReport={handleGenerateValuationPdf}
+                      />
+                    ))}
 
                     <TouchableOpacity
                       style={[styles.secondaryActionBtn, loadingEstimate && { opacity: 0.6 }, { flexDirection: 'row', gap: 8 }]}
-                      onPress={calculate}
+                      onPress={refreshMarketPrices}
                       activeOpacity={0.8}
                       disabled={loadingEstimate}
                     >
@@ -473,7 +476,7 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
                         </View>
                       </View>
                     )}
-                    <TouchableOpacity style={[styles.primaryActionBtn, loadingEstimate && { opacity: 0.6 }]} onPress={calculate} activeOpacity={0.8} disabled={loadingEstimate}>
+                    <TouchableOpacity style={[styles.primaryActionBtn, loadingEstimate && { opacity: 0.6 }]} onPress={refreshMarketPrices} activeOpacity={0.8} disabled={loadingEstimate}>
                       <Text style={styles.primaryActionBtnText}>Check Again</Text>
                     </TouchableOpacity>
                   </View>

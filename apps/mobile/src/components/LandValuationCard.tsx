@@ -87,7 +87,7 @@ export const LandValuationCard: React.FC<LandValuationCardProps> = ({
         ? 'Market research queued.'
         : row.status === 'Running'
           ? 'Market research in progress.'
-          : 'Insufficient market evidence.';
+          : row.limitation || 'Insufficient market evidence.';
 
     return (
       <View style={styles.unavailableCard} accessibilityLabel={`${title} unavailable`}>

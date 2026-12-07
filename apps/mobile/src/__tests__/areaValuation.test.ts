@@ -13,17 +13,17 @@ const categories = AREA_CATEGORIES.map((category, index) => ({
   sourceCategory: index === 0 ? 'AdvertisedAskingPrice' : null,
 }));
 
-test('area valuation sends only the confirmed coordinates and parses partial availability', async () => {
+test('area valuation sends confirmed coordinates with all categories and parses partial availability', async () => {
   const original = global.fetch;
   try {
     global.fetch = async (input, init) => {
       assert.ok(String(input).endsWith('/estimates/area-market'));
       assert.equal(init?.method, 'POST');
-      assert.deepEqual(JSON.parse(String(init?.body)), palani);
+      assert.deepEqual(JSON.parse(String(init?.body)), { ...palani, includeIndustrial: true, refresh: true });
       assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer test-token');
       return Response.json({ selectedLocation: palani, categories });
     };
-    const result = await mobileApi.getAreaValuation(palani, 'test-token');
+    const result = await mobileApi.getAreaValuation(palani, 'test-token', undefined, true);
     assert.equal(result.categories[0].central?.perCent, 200000);
     assert.equal(result.categories[1].status, 'Queued');
     assert.equal(result.categories[2].central, null);

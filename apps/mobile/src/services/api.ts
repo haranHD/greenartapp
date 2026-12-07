@@ -863,12 +863,12 @@ class MobileApiClient {
     return normalizeSellerStatusDto(body);
   }
 
-  async getAreaValuation(pin: ConfirmedPin, token: string, signal?: AbortSignal): Promise<AreaValuationResponse> {
+  async getAreaValuation(pin: ConfirmedPin, token: string, signal?: AbortSignal, refresh = false): Promise<AreaValuationResponse> {
     try {
       const response = await this.fetchWithTimeout('/estimates/area-market', {
         method: 'POST', signal,
         headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ latitude: pin.latitude, longitude: pin.longitude, location: pin.location }),
+        body: JSON.stringify({ latitude: pin.latitude, longitude: pin.longitude, location: pin.location, includeIndustrial: true, refresh }),
       }, 185000);
       return this.readAreaValuation(response, pin, false);
     } catch (err: any) {
@@ -1275,7 +1275,7 @@ class MobileApiClient {
     return await response.json();
   }
 
-  public async requestOtp(email: string, fullName: string, phoneNumber?: string): Promise<any> {
+  public async requestOtp(email: string, fullName: string, phoneNumber?: string): Promise<{ message: string; devOtpHint?: string }> {
     const response = await this.fetchWithTimeout(
       '/auth/register/request-otp',
       {
@@ -1283,7 +1283,7 @@ class MobileApiClient {
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ email, fullName, phoneNumber }),
       },
-      12000
+      75000
     );
     if (!response.ok) {
       let errMsg = 'Failed to request verification code.';
