@@ -136,19 +136,7 @@ public sealed class ValuationService(
             };
 
             // Step 5-6: Execute ONLY the selected AI provider
-            var aiResult = research is { Evidence.Count: 0 }
-                ? new AiValuationResult
-                {
-                    IsSuccess = true,
-                    ProviderName = "Tavily",
-                    Diagnostics = new AiProviderDiagnostics { Provider = "Tavily", CompletionStatus = "NoQualifyingEvidence" },
-                    Categories = LandCategories.All.Select(category => new AiCategoryEstimate
-                    {
-                        LandCategory = category,
-                        EstimationBasis = "Search did not return enough permitted listing evidence to support a price."
-                    }).ToList()
-                }
-                : await provider.GenerateValuationAsync(valuationContext, workToken);
+            var aiResult = await provider.GenerateValuationAsync(valuationContext, workToken);
             workToken.ThrowIfCancellationRequested();
             aiResult.Diagnostics.TotalElapsedMilliseconds = clock.ElapsedMilliseconds;
             if (research is not null)
@@ -161,10 +149,6 @@ public sealed class ValuationService(
                 aiResult.LocationAdvantages = [];
                 aiResult.MarketConsiderations = null;
                 aiResult.NearbyComparisons = aiResult.NearbyComparisons.Take(8).ToList();
-                foreach (var category in aiResult.Categories)
-                    category.EstimationBasis = research.Evidence.Count == 0
-                        ? "Search found no usable listing evidence from the configured sources."
-                        : "The retrieved listings did not support a reliable estimate for this category.";
             }
             if (!aiResult.IsSuccess)
             {
@@ -328,7 +312,9 @@ public sealed class ValuationService(
             LandLens = null,
             ResearchDate = researchDate,
             Currency = "INR",
-            PriceBasis = categories.Any(c => c.Status == "Available" && c.EvidenceType is ("VerifiedTransaction" or "MixedVerifiedAndAsking"))
+            PriceBasis = categories.Any(c => c.EvidenceType == "ClaudeIndicativeEstimate")
+                ? "IncludesIndicativeEstimates"
+                : categories.Any(c => c.Status == "Available" && c.EvidenceType is ("VerifiedTransaction" or "MixedVerifiedAndAsking"))
                 ? categories.Where(c => c.Status == "Available").All(c => c.EvidenceType == "VerifiedTransaction")
                     ? "VerifiedTransactions" : "MixedMarketEvidence"
                 : "AdvertisedAskingPrices",
@@ -441,9 +427,20 @@ public sealed class ValuationService(
         var central = summary.ComputedCentralPerCent;
         var low = summary.ComputedLowPerCent;
         var high = summary.ComputedHighPerCent;
+        var usesClaudeRange = (low is null || high is null) &&
+            string.Equals(providerName, "Claude", StringComparison.OrdinalIgnoreCase) &&
+            estimate?.LowPerCent is decimal modelLow && estimate.HighPerCent is decimal modelHigh &&
+            modelLow >= 3m && Math.Round(modelHigh, 2) > Math.Round(modelLow, 2) && modelHigh <= decimal.MaxValue / 1000m;
+        if (usesClaudeRange)
+        {
+            low = estimate!.LowPerCent!.Value;
+            high = estimate.HighPerCent!.Value;
+            central = low + (high - low) / 2m;
+        }
+
         var available = central.HasValue;
         var hasRange = low.HasValue && high.HasValue && low < high;
-        var sourceComparables = available ? summary.EstimateSample : summary.Validated;
+        var sourceComparables = available && !usesClaudeRange ? summary.EstimateSample : summary.Validated;
         var sources = sourceComparables.Select(c => new AreaSourceDto
         {
             Source = c.Raw.SourceWebsite ?? c.Raw.Title ?? "Listing evidence",
@@ -471,7 +468,7 @@ public sealed class ValuationService(
             Central = central is decimal centralValue ? PriceConverter.ConvertFromPerCent(centralValue) : null,
             Low = hasRange ? PriceConverter.ConvertFromPerCent(low!.Value) : null,
             High = hasRange ? PriceConverter.ConvertFromPerCent(high!.Value) : null,
-            SourceCategory = available ? summary.PrimaryEvidenceType switch
+            SourceCategory = usesClaudeRange ? "ClaudeIndicativeEstimate" : available ? summary.PrimaryEvidenceType switch
             {
                 "VerifiedTransaction" => "VerifiedTransactions",
                 "MixedVerifiedAndAsking" => "MixedMarketEvidence",
@@ -482,24 +479,26 @@ public sealed class ValuationService(
             LastUpdatedUtc = available ? nowIso : null,
             Coverage = available ? new AreaCoverageDto
             {
-                Policy = hasRange ? "AreaLevelAskingRates" : "AreaLevelIndicativeRate",
+                Policy = usesClaudeRange ? "ClaudeIndicativeRange" : hasRange ? "AreaLevelAskingRates" : "AreaLevelIndicativeRate",
                 ResearchDate = researchDate,
                 TwoKeyVerified = false
             } : null,
             Sources = sources,
-            Reliability = available ? summary.RecommendedConfidence : null,
-            Limitation = available ? summary.ConfidenceReason :
+            Reliability = usesClaudeRange ? "Low" : available ? summary.RecommendedConfidence : null,
+            Limitation = usesClaudeRange
+                ? estimate?.EstimationBasis ?? "Claude estimated this range from the local or regional market context."
+                : available ? summary.ConfidenceReason :
                 unavailableReason ?? (summary.CandidateCount > 0 ? summary.ConfidenceReason :
                     estimate?.EstimationBasis ?? summary.ConfidenceReason),
             Origin = "Live",
             ExtentValues = available ? PriceConverter.BuildExtentValues(hasRange ? low : null, central, hasRange ? high : null) : null,
             TotalCandidateCount = summary.CandidateCount,
             RejectedComparablesCount = summary.RejectedCount,
-            EstimateComparablesCount = summary.EstimateSample.Count,
+            EstimateComparablesCount = usesClaudeRange ? 0 : summary.EstimateSample.Count,
             RejectionReasons = summary.RejectionReasons,
             UsableComparablesCount = summary.Validated.Count,
-            LocalityScope = summary.LocalityScope,
-            EvidenceType = summary.PrimaryEvidenceType,
+            LocalityScope = usesClaudeRange ? null : summary.LocalityScope,
+            EvidenceType = usesClaudeRange ? "ClaudeIndicativeEstimate" : summary.PrimaryEvidenceType,
             ConfidenceLimitation = summary.ConfidenceReason
         };
     }

@@ -63,6 +63,7 @@ export const LandValuationCard: React.FC<LandValuationCardProps> = ({
 }) => {
   const [insightsOpen, setInsightsOpen] = useState(false);
 
+  const isClaudeEstimate = row.evidenceType === 'ClaudeIndicativeEstimate';
   const scopeLabel = row.localityScope === 'LocalitySpecific' ? 'Local market estimate'
     : row.localityScope === 'NearbyMarket' ? 'Nearby-market estimate'
     : row.localityScope === 'BroaderMarket' ? 'Broader-market reference' : 'Indicative market estimate';
@@ -155,7 +156,7 @@ export const LandValuationCard: React.FC<LandValuationCardProps> = ({
       <View style={styles.heroPanel}>
         <View style={styles.heroTopRow}>
           <View style={styles.heroGoldAccent} />
-          <Text style={styles.heroEyebrow}>{row.localityScope === 'BroaderMarket' ? 'REGIONAL REFERENCE' : 'CENTRAL ESTIMATE'}</Text>
+          <Text style={styles.heroEyebrow}>{isClaudeEstimate ? 'APPROXIMATE MARKET RATE' : row.localityScope === 'BroaderMarket' ? 'REGIONAL REFERENCE' : 'CENTRAL ESTIMATE'}</Text>
         </View>
         <View style={styles.heroPriceRow}>
           <Text
@@ -247,6 +248,10 @@ export const LandValuationCard: React.FC<LandValuationCardProps> = ({
           </Text>
         </View>
       </View>
+
+      {isClaudeEstimate && (
+        <Text style={styles.disclaimerText}>Claude estimate based on available market context. Local prices may vary.</Text>
+      )}
 
       {/* Collapsible Market Insights & Sources */}
       {hasInsights && (

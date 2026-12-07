@@ -60,7 +60,7 @@ export interface AreaCategoryResult {
   central: AreaRate | null;
   low: AreaRate | null;
   high: AreaRate | null;
-  sourceCategory: 'AdvertisedAskingPrice' | 'VerifiedTransactions' | 'MixedMarketEvidence' | null;
+  sourceCategory: 'AdvertisedAskingPrice' | 'VerifiedTransactions' | 'MixedMarketEvidence' | 'ClaudeIndicativeEstimate' | null;
   provider?: string | null;
   researchedUtc: string | null;
   lastUpdatedUtc: string | null;
@@ -916,7 +916,12 @@ class MobileApiClient {
     const result = await response.json() as AreaValuationResponse;
     const validRate = (rate: AreaRate | null) => rate != null &&
       [rate.perCent, rate.perSqFt, rate.perAcre].every(value => Number.isFinite(value) && value > 0);
-    const validAreaRange = (row: AreaCategoryResult) => row.coverage?.policy !== 'AreaLevelAskingRates' ||
+    const validPriceSource = (row: AreaCategoryResult) => row.sourceCategory === 'ClaudeIndicativeEstimate'
+      ? row.coverage?.policy === 'ClaudeIndicativeRange' && row.evidenceType === 'ClaudeIndicativeEstimate' &&
+        row.provider === 'Claude' && row.reliability === 'Low' && !synthetic
+      : ['AdvertisedAskingPrice', 'VerifiedTransactions', 'MixedMarketEvidence'].includes(row.sourceCategory ?? '');
+    const validAreaRange = (row: AreaCategoryResult) =>
+      (row.coverage?.policy !== 'AreaLevelAskingRates' && row.sourceCategory !== 'ClaudeIndicativeEstimate') ||
       (!!row.low && !!row.central && !!row.high && row.low.perCent < row.high.perCent &&
         (['perCent', 'perSqFt', 'perAcre'] as const).every(unit => row.low![unit] <= row.central![unit] && row.central![unit] <= row.high![unit]) &&
         ['Low', 'Moderate', 'High'].includes(row.reliability ?? ''));
@@ -927,7 +932,7 @@ class MobileApiClient {
       !AREA_CATEGORIES.every(category => result.categories.some(row => row?.category === category)) ||
       result.categories.some(row => (row.origin === 'Fixture') !== synthetic || (row.status === 'Available'
         ? !validRate(row.central) || (row.low != null && !validRate(row.low)) || (row.high != null && !validRate(row.high)) || !validAreaRange(row) ||
-        !['AdvertisedAskingPrice', 'VerifiedTransactions', 'MixedMarketEvidence'].includes(row.sourceCategory ?? '') ||
+        !validPriceSource(row) ||
         !Number.isFinite(Date.parse(row.lastUpdatedUtc ?? '')) ||
         (row.origin === 'Live' || row.origin === 'Fixture' ? row.expiresUtc != null :
           !Number.isFinite(Date.parse(row.expiresUtc ?? '')) || Date.parse(row.expiresUtc!) <= Date.now())

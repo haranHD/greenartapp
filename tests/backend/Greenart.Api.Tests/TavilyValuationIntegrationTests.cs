@@ -214,7 +214,7 @@ public sealed class TavilyValuationIntegrationTests
     [Theory]
     [InlineData(true, 200, 5)]
     [InlineData(false, 503, 0)]
-    public async Task ValuationPipeline_DoesNotSendClaudeWithoutEvidenceOrValidConfiguration(bool hasKey, int status, int searchCount)
+    public async Task ValuationPipeline_RequestsIndicativeRangeWithEmptyEvidenceWhenConfigured(bool hasKey, int status, int searchCount)
     {
         var tavilyCalls = 0;
         using var tavily = Client((request, _) =>
@@ -223,7 +223,21 @@ public sealed class TavilyValuationIntegrationTests
             Assert.Equal("/search", request.RequestUri!.AbsolutePath);
             return Task.FromResult(Reply(new { results = Array.Empty<object>(), usage = new { credits = 1 } }));
         });
-        using var claude = Client((_, _) => throw new InvalidOperationException("Claude must not be called"));
+        var claudeCalls = 0;
+        using var claude = Client(async (request, token) =>
+        {
+            claudeCalls++;
+            var json = await ReadAsync(request, token);
+            using var data = JsonDocument.Parse(json.GetProperty("messages")[0].GetProperty("content").GetString()!);
+            Assert.Empty(data.RootElement.GetProperty("evidence").EnumerateArray());
+            return Reply(new
+            {
+                stop_reason = "end_turn",
+                content = new[] { new { type = "text", text = """
+                    {"nearbyComparisons":[],"categories":[{"landCategory":"Residential","lowPerCent":200000,"highPerCent":600000,"estimationBasis":"Indicative district market range."}]}
+                    """ } }
+            });
+        });
         var options = Options();
         if (!hasKey) options.Tavily.ApiKey = "";
         var service = Service(tavily, claude, options);
@@ -232,8 +246,16 @@ public sealed class TavilyValuationIntegrationTests
 
         Assert.Equal(status, result.HttpStatusCode);
         Assert.Equal(searchCount, tavilyCalls);
+        Assert.Equal(hasKey ? 1 : 0, claudeCalls);
         if (hasKey)
-            Assert.All(result.Response!.Categories, row => Assert.Equal("Unavailable", row.Status));
+        {
+            var residential = Assert.Single(result.Response!.Categories, row => row.Category == LandCategories.Residential);
+            Assert.Equal("Available", residential.Status);
+            Assert.Equal(200_000m, residential.Low?.PerCent);
+            Assert.Equal(600_000m, residential.High?.PerCent);
+            Assert.Equal("Indicative district market range.", residential.Limitation);
+            Assert.Empty(result.Response.NearbyComparisons);
+        }
     }
 
     [Fact]

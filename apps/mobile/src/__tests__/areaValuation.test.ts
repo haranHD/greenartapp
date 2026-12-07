@@ -44,6 +44,30 @@ test('area valuation sends confirmed coordinates with all categories and parses 
   }
 });
 
+test('area valuation accepts a labeled Claude range and rejects missing bounds', async () => {
+  const original = global.fetch;
+  const row = {
+    ...categories[0], origin: 'Live', expiresUtc: null, provider: 'Claude',
+    sourceCategory: 'ClaudeIndicativeEstimate', evidenceType: 'ClaudeIndicativeEstimate',
+    coverage: { policy: 'ClaudeIndicativeRange' }, reliability: 'Low',
+    low: { perCent: 100000, perSqFt: 229.57, perAcre: 10000000 },
+    high: { perCent: 300000, perSqFt: 688.71, perAcre: 30000000 },
+  };
+  try {
+    global.fetch = async () => Response.json({ selectedLocation: bhavani, categories: [row, ...categories.slice(1)] });
+    const result = await mobileApi.getAreaValuation(bhavani, 'test-token');
+    assert.equal(result.categories[0].low?.perCent, 100000);
+    assert.equal(result.categories[0].high?.perCent, 300000);
+
+    global.fetch = async () => Response.json({
+      selectedLocation: bhavani, categories: [{ ...row, high: null }, ...categories.slice(1)],
+    });
+    await assert.rejects(mobileApi.getAreaValuation(bhavani, 'test-token'), /could not be verified/);
+  } finally {
+    global.fetch = original;
+  }
+});
+
 test('area valuation preserves regional points and unavailable evidence diagnostics', async () => {
   const original = global.fetch;
   try {

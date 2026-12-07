@@ -199,7 +199,7 @@ public sealed class ValuationQualityAndEvidenceTests
     }
 
     [Fact]
-    public void BuildValidatedResponse_WithholdsAiPricesWhenEvidenceIsInsufficient()
+    public void BuildValidatedResponse_LabelsClaudeRangeWhenEvidenceIsInsufficient()
     {
         var request = new AreaMarketEstimateRequest { Latitude = 11.34, Longitude = 77.71 };
         var location = new ResolvedLocation { Locality = "Erode", District = "Erode", State = "Tamil Nadu" };
@@ -226,13 +226,18 @@ public sealed class ValuationQualityAndEvidenceTests
         var response = ValuationService.BuildValidatedResponse(request, location, new AreaContextInfo(), aiResult, "2026-12-03");
         var residential = response.Categories.Single(c => c.Category == LandCategories.Residential);
 
-        Assert.Equal("Unavailable", residential.Status);
-        Assert.Null(residential.Central);
-        Assert.Null(residential.Reliability);
+        Assert.Equal("Available", residential.Status);
+        Assert.Equal(400_000m, residential.Low?.PerCent);
+        Assert.Equal(500_000m, residential.Central?.PerCent);
+        Assert.Equal(600_000m, residential.High?.PerCent);
+        Assert.Equal("Low", residential.Reliability);
+        Assert.Equal("ClaudeIndicativeEstimate", residential.EvidenceType);
+        Assert.Equal("ClaudeIndicativeEstimate", residential.SourceCategory);
+        Assert.Empty(residential.Sources!);
         Assert.Equal(0, residential.TotalCandidateCount);
         Assert.Equal(0, residential.RejectedComparablesCount);
         Assert.Equal(0, residential.UsableComparablesCount);
-        Assert.Equal("Insufficient", residential.LocalityScope);
+        Assert.Null(residential.LocalityScope);
     }
 
     [Fact]
