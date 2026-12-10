@@ -144,113 +144,113 @@ export const PlotMarketplaceView: React.FC<PlotMarketplaceViewProps> = ({
         ) : (
           filteredListings.map((listing) => {
             return (
-              <PremiumPressable reducedMotion={reduced}
-                key={listing.id}
-                style={styles.card}
-                onPress={() => onSelectListing(listing)}
-              >
-                {/* Plot Image Container */}
-                <View style={styles.cardImageContainer}>
-                  <PropertyThumbnail uri={listing.images[0]} style={styles.cardImage} />
-                  {onToggleFavourite && (
-                    <TouchableOpacity
-                      style={{
-                        position: 'absolute',
-                        top: 10,
-                        right: 10,
-                        backgroundColor: 'rgba(255,255,255,0.92)',
-                        borderRadius: 999,
-                        paddingHorizontal: 10,
-                        paddingVertical: 5,
-                      }}
-                      onPress={(e: any) => {
-                        e.stopPropagation?.();
-                        onToggleFavourite(listing.id);
-                      }}
-                      accessibilityRole="button"
-                      accessibilityLabel={favouriteIds.includes(listing.id) ? 'Remove from favourites' : 'Save to favourites'}
-                    >
-                      <Text style={{ fontSize: 13, fontWeight: '700', color: favouriteIds.includes(listing.id) ? '#B91C1C' : '#240046' }}>
-                        {favouriteIds.includes(listing.id) ? '♥ Saved' : '♡ Save'}
-                      </Text>
-                    </TouchableOpacity>
-                  )}
-                  <View style={styles.cardBadgeOverlay}>
-                    <View style={styles.usageTag}>
-                      <Text style={styles.usageTagText}>{listing.landUsage}</Text>
-                    </View>
-                    {listing.isSellerVerified && (
-                      <View style={styles.verifiedTag}>
-                        <Text style={styles.verifiedTagText}>Seller verified</Text>
+              <View key={listing.id}>
+                <PremiumPressable reducedMotion={reduced}
+                  style={styles.card}
+                  onPress={() => onSelectListing(listing)}
+                  accessibilityLabel={`View property details for ${listing.title}`}
+                >
+                  {/* Plot Image Container */}
+                  <View style={styles.cardImageContainer}>
+                    <PropertyThumbnail uri={listing.images[0]} style={styles.cardImage} />
+                    <View style={styles.cardBadgeOverlay}>
+                      <View style={styles.usageTag}>
+                        <Text style={styles.usageTagText}>{listing.landUsage}</Text>
                       </View>
-                    )}
-                  </View>
-                  <View style={styles.extentBadge}>
-                    <Text style={styles.extentBadgeText}>
-                      {listing.extentCent} Cents ({listing.extentSqFt.toLocaleString()} sq.ft)
-                    </Text>
-                  </View>
-                </View>
-
-                {/* Card Details */}
-                <View style={styles.cardBody}>
-                  <Text style={styles.cardTitle} numberOfLines={2}>
-                    {listing.title}
-                  </Text>
-
-                  <View style={styles.locationRow}>
-                    <View style={styles.locationDot} />
-                    <Text style={styles.locationText}>
-                      {listing.locality}, {listing.district} {listing.taluk ? `(${listing.taluk} Taluk)` : ''}
-                    </Text>
-                  </View>
-
-                  {/* Price Display */}
-                  <View style={styles.priceRow}>
-                    <View>
-                      <Text style={styles.priceLabel}>SELLER ASKING PRICE</Text>
-                      <Text style={styles.priceTotal}>{formatCurrency(listing.askingPriceTotal)}</Text>
+                      {listing.isSellerVerified && (
+                        <View style={styles.verifiedTag}>
+                          <Text style={styles.verifiedTagText}>Seller verified</Text>
+                        </View>
+                      )}
                     </View>
-                    <View style={styles.rateCol}>
-                      <Text style={styles.rateLabel}>RATE / CENT</Text>
-                      <Text style={styles.rateValue}>{formatCurrency(listing.askingRatePerCent)}</Text>
-                    </View>
-                  </View>
-
-                  {/* Benchmark Comparison Strip */}
-                  <View style={styles.benchmarkStrip}>
-                    <View style={styles.benchmarkItem}>
-                      <Text style={styles.benchmarkLabel}>Govt Guideline Rate</Text>
-                      <Text style={styles.benchmarkVal}>
-                        {listing.guidelineRatePerCent ? `${formatCurrency(listing.guidelineRatePerCent)}/cent` : 'Pending'}
-                      </Text>
-                    </View>
-                    <View style={styles.benchmarkDivider} />
-                    <View style={styles.benchmarkItem}>
-                      <Text style={styles.benchmarkLabel}>Market Median Estimate</Text>
-                      <Text style={styles.benchmarkValHighlight}>
-                        {listing.estimatedMarketMedianPerCent ? `${formatCurrency(listing.estimatedMarketMedianPerCent)}/cent` : 'Not available'}
+                    <View style={styles.extentBadge}>
+                      <Text style={styles.extentBadgeText}>
+                        {listing.extentCent} Cents ({listing.extentSqFt.toLocaleString()} sq.ft)
                       </Text>
                     </View>
                   </View>
 
-                  {/* Document Verification Checklist */}
-                  <View style={styles.docRow}>
-                    {listing.documentsAvailable.map((doc, idx) => (
-                      <View key={idx} style={[styles.docChip, doc.verified ? styles.docChipVerified : styles.docChipUnverified]}>
-                        <Text style={[styles.docChipText, doc.verified ? styles.docChipTextVerified : styles.docChipTextUnverified]}>
-                          {doc.verified ? '✓' : '•'} {doc.type.replace('Registered', '').replace('Certificate', ' EC')}
+                  {/* Card Details */}
+                  <View style={styles.cardBody}>
+                    <Text style={styles.cardTitle} numberOfLines={2}>
+                      {listing.title}
+                    </Text>
+
+                    <View style={styles.locationRow}>
+                      <View style={styles.locationDot} />
+                      <Text style={styles.locationText}>
+                        {listing.locality}, {listing.district} {listing.taluk ? `(${listing.taluk} Taluk)` : ''}
+                      </Text>
+                    </View>
+
+                    {/* Price Display */}
+                    <View style={styles.priceRow}>
+                      <View>
+                        <Text style={styles.priceLabel}>SELLER ASKING PRICE</Text>
+                        <Text style={styles.priceTotal}>{formatCurrency(listing.askingPriceTotal)}</Text>
+                      </View>
+                      <View style={styles.rateCol}>
+                        <Text style={styles.rateLabel}>RATE / CENT</Text>
+                        <Text style={styles.rateValue}>{formatCurrency(listing.askingRatePerCent)}</Text>
+                      </View>
+                    </View>
+
+                    {/* Benchmark Comparison Strip */}
+                    <View style={styles.benchmarkStrip}>
+                      <View style={styles.benchmarkItem}>
+                        <Text style={styles.benchmarkLabel}>Govt Guideline Rate</Text>
+                        <Text style={styles.benchmarkVal}>
+                          {listing.guidelineRatePerCent ? `${formatCurrency(listing.guidelineRatePerCent)}/cent` : 'Pending'}
                         </Text>
                       </View>
-                    ))}
-                  </View>
+                      <View style={styles.benchmarkDivider} />
+                      <View style={styles.benchmarkItem}>
+                        <Text style={styles.benchmarkLabel}>Market Median Estimate</Text>
+                        <Text style={styles.benchmarkValHighlight}>
+                          {listing.estimatedMarketMedianPerCent ? `${formatCurrency(listing.estimatedMarketMedianPerCent)}/cent` : 'Not available'}
+                        </Text>
+                      </View>
+                    </View>
 
-                  {/* View Details Action Button */}
-                  <View style={styles.actionBtn}>
-                    <Text style={styles.actionBtnText}>View property details →</Text>
+                    {/* Document Verification Checklist */}
+                    <View style={styles.docRow}>
+                      {listing.documentsAvailable.map((doc, idx) => (
+                        <View key={idx} style={[styles.docChip, doc.verified ? styles.docChipVerified : styles.docChipUnverified]}>
+                          <Text style={[styles.docChipText, doc.verified ? styles.docChipTextVerified : styles.docChipTextUnverified]}>
+                            {doc.verified ? '✓' : '•'} {doc.type.replace('Registered', '').replace('Certificate', ' EC')}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+
+                    {/* View Details Action Button */}
+                    <View style={styles.actionBtn}>
+                      <Text style={styles.actionBtnText}>View property details →</Text>
+                    </View>
                   </View>
-                </View>
-              </PremiumPressable>
+                </PremiumPressable>
+                {onToggleFavourite && (
+                  <TouchableOpacity
+                    style={{
+                      position: 'absolute',
+                      top: 10,
+                      zIndex: 1,
+                      right: 10,
+                      backgroundColor: 'rgba(255,255,255,0.92)',
+                      borderRadius: 999,
+                      paddingHorizontal: 10,
+                      paddingVertical: 5,
+                    }}
+                    onPress={() => onToggleFavourite(listing.id)}
+                    accessibilityRole="button"
+                    accessibilityLabel={favouriteIds.includes(listing.id) ? 'Remove from favourites' : 'Save to favourites'}
+                  >
+                    <Text style={{ fontSize: 13, fontWeight: '700', color: favouriteIds.includes(listing.id) ? '#B91C1C' : '#240046' }}>
+                      {favouriteIds.includes(listing.id) ? '♥ Saved' : '♡ Save'}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </View>
             );
           })
         )}

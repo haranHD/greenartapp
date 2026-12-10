@@ -27,8 +27,6 @@ const usageOptions = [
   { value: LandUsageType.AgriculturalWet, label: 'Agricultural', icon: 'sprout-outline' },
 ] as const;
 
-const AnimatedIcon = Animated.createAnimatedComponent(MaterialCommunityIcons);
-
 interface FilterChoiceProps {
   label: string;
   group: 'District' | 'Land usage';
@@ -58,7 +56,6 @@ function FilterChoice({ label, group, selected, reduced, icon, onPress }: Filter
   const backgroundColor = selection.interpolate({ inputRange: [0, 1], outputRange: [palette.surface, palette.violet] });
   const borderColor = selection.interpolate({ inputRange: [0, 1], outputRange: [palette.border, palette.gold] });
   const labelColor = selection.interpolate({ inputRange: [0, 1], outputRange: [palette.muted, palette.surface] });
-  const iconColor = selection.interpolate({ inputRange: [0, 1], outputRange: [palette.violet, palette.gold] });
 
   return (
     <PremiumPressable reducedMotion={reduced} onPress={onPress}
@@ -66,7 +63,7 @@ function FilterChoice({ label, group, selected, reduced, icon, onPress }: Filter
       containerStyle={icon ? styles.usageCell : undefined}
       style={icon ? styles.usageButton : styles.districtButton}>
       <Animated.View style={[icon ? styles.usageCard : styles.chip, { backgroundColor, borderColor }]}>
-        {icon && <AnimatedIcon accessible={false} name={icon} size={21} style={{ color: iconColor }} />}
+        {icon && <MaterialCommunityIcons accessible={false} name={icon} size={21} color={selected ? palette.gold : palette.violet} />}
         <Animated.Text style={[icon ? styles.usageLabel : styles.chipLabel, {
           color: labelColor,
           fontFamily: fontForWeight('500', containsTamil(label)),

@@ -30,17 +30,23 @@ function checkPublicEnv(workspace, prefix, allowed, mode) {
     .filter(([name, value]) => !/^(VITE_|EXPO_PUBLIC_)/.test(name) && serverVariable.test(name) && value?.length >= 8)
     .map(([, value]) => value);
   const invalid = new Set();
+  const mapsUsingServerCredentials = new Set();
   for (const [name, value] of entries) {
     if (!name.startsWith(prefix) || !value) continue;
+    const containsServerCredential = privateValues.some(secret => value.includes(secret));
+    if (mapsVariable.test(name) && containsServerCredential) mapsUsingServerCredentials.add(name);
     if (!allowed.includes(name) || providerSecret.test(value) || /\$[{A-Za-z_]/.test(value) ||
-        privateValues.some(secret => value.includes(secret)) ||
+        containsServerCredential ||
         (mapsVariable.test(name) && !mapsKey.test(value))) {
       invalid.add(name);
     }
   }
 
   if (invalid.size) {
-    throw new Error(`Check public build configuration for ${[...invalid].sort().join(', ')}. Values are not printed.`);
+    const mapsHint = mapsUsingServerCredentials.size
+      ? ` ${[...mapsUsingServerCredentials].sort().join(', ')} must use a separate referrer-restricted Maps JavaScript API key. Leave these settings empty to use OpenStreetMap.`
+      : '';
+    throw new Error(`Check public build configuration for ${[...invalid].sort().join(', ')}. Values are not printed.${mapsHint}`);
   }
 }
 

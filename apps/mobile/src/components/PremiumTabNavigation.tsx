@@ -14,7 +14,6 @@ const inactiveText = '#756781';
 const divider = '#F0EDF3';
 const gap = 8;
 const duration = 220;
-const AnimatedIcon = Animated.createAnimatedComponent(MaterialCommunityIcons);
 
 interface TabItem<Id extends string> {
   id: Id;
@@ -167,11 +166,11 @@ function TabLabel({ label, icon, selected, reduced }: {
 
   return (
     <View pointerEvents="none" style={styles.labelGroup}>
-      <AnimatedIcon
+      <MaterialCommunityIcons
         name={icon}
         size={19}
         accessible={false}
-        style={{ color: progress.interpolate({ inputRange: [0, 1], outputRange: [inactiveIcon, violet] }) }}
+        color={selected ? violet : inactiveIcon}
       />
       <Animated.Text style={[styles.label, {
         color: progress.interpolate({ inputRange: [0, 1], outputRange: [inactiveText, violet] }),

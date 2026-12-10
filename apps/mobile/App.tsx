@@ -14,11 +14,10 @@ import {
   Platform,
   StatusBar,
   KeyboardAvoidingView,
-  SafeAreaView,
   StyleSheet,
 } from 'react-native';
 import * as RN from 'react-native';
-import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DailyValuationUsage, UserProfile } from '@greenart/shared-types';
 import { authService, AuthState } from './src/services/auth';
 import { locationService } from './src/services/location';
@@ -947,7 +946,7 @@ function GreenartMobileApp() {
   }
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: '#FFFFFF' }]}>
+    <SafeAreaView edges={['top', 'left', 'right']} style={[styles.container, { backgroundColor: '#FFFFFF' }]}>
       <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
 
       <KeyboardAvoidingView

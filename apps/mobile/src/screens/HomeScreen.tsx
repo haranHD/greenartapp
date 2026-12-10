@@ -116,7 +116,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   useEffect(() => {
     if (!ready || reducedMotion) { entrance.setValue(1); return; }
     entrance.setValue(.96);
-    const animation = Animated.timing(entrance, { toValue: 1, duration: 300, easing: Easing.out(Easing.cubic), useNativeDriver: true });
+    const animation = Animated.timing(entrance, { toValue: 1, duration: 300, easing: Easing.out(Easing.cubic), useNativeDriver: Platform.OS !== 'web' });
     animation.start(); return () => animation.stop();
   }, [ready, reducedMotion, entrance]);
   useEffect(() => {

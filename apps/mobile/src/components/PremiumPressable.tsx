@@ -1,5 +1,5 @@
 import React, { ReactNode, useEffect, useRef } from 'react';
-import { Animated, StyleSheet, TouchableOpacity } from 'react-native';
+import { Animated, Platform, StyleSheet, TouchableOpacity } from 'react-native';
 import { Premium } from '../theme/premium';
 
 interface Props {
@@ -22,7 +22,7 @@ export function PremiumPressable({ children, onPress, style, containerStyle, red
   const feedback = (pressed: boolean) => {
     progress.stopAnimation();
     if (reducedMotion) { progress.setValue(pressed ? 1 : 0); return; }
-    Animated.timing(progress, { toValue: pressed ? 1 : 0, duration: pressed ? 110 : 170, useNativeDriver: true }).start();
+    Animated.timing(progress, { toValue: pressed ? 1 : 0, duration: pressed ? 110 : 170, useNativeDriver: Platform.OS !== 'web' }).start();
   };
   return <Animated.View style={[containerStyle, { transform: [{ scale: reducedMotion ? 1 : progress.interpolate({ inputRange: [0, 1], outputRange: [1, .985] }) }] }]}>
     <TouchableOpacity accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityHint={accessibilityHint} onPress={onPress}

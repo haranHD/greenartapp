@@ -19,11 +19,6 @@ import {
 } from '../utils/valuationDisplay';
 
 const RNLayoutAnimation = (RN as any).LayoutAnimation;
-const RNUIManager = (RN as any).UIManager;
-
-if (Platform.OS === 'android' && RNUIManager?.setLayoutAnimationEnabledExperimental) {
-  RNUIManager.setLayoutAnimationEnabledExperimental(true);
-}
 
 const VIOLET = '#240046';
 const GOLD = '#C9A227';

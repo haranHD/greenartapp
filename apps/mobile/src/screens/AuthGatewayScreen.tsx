@@ -1,4 +1,4 @@
-import { requestGoogleIdentity } from '../services/googleIdentity';
+import { isExpoGoNative, requestGoogleIdentity } from '../services/googleIdentity';
 import { PasswordRecoveryView } from '../components/PasswordRecoveryView';
 import { ScreenButton } from '../components/ScreenButton';
 import { PremiumTabNavigation, premiumTabScreenBackground } from '../components/PremiumTabNavigation';
@@ -407,14 +407,14 @@ export const AuthGatewayScreen: React.FC<AuthGatewayScreenProps> = ({
               setSuccessMessage('');
             }} />
 
-            <View style={styles.dividerRow}>
+            {!isExpoGoNative && <View style={styles.dividerRow}>
               <View style={styles.dividerLine} />
               <Text style={styles.dividerText}>or continue with</Text>
               <View style={styles.dividerLine} />
-            </View>
+            </View>}
 
             {/* Google OAuth Alternative */}
-            <TouchableOpacity
+            {!isExpoGoNative && <TouchableOpacity
               style={styles.googleBtn}
               onPress={handleGoogleLogin}
               disabled={loading}
@@ -424,7 +424,7 @@ export const AuthGatewayScreen: React.FC<AuthGatewayScreenProps> = ({
                 <Text style={styles.googleIconLetter}>G</Text>
               </View>
               <Text style={styles.googleBtnText}>Continue with Google</Text>
-            </TouchableOpacity>
+            </TouchableOpacity>}
 
             <View style={styles.switchHintWrap}>
               <Text style={styles.switchHintText}>First time using the app? </Text>

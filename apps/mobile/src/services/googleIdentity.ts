@@ -1,5 +1,8 @@
-import { Platform } from 'react-native';
+import { Platform, TurboModuleRegistry } from 'react-native';
+import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { randomUUID } from 'expo-crypto';
+
+export const isExpoGoNative = Platform.OS !== 'web' && Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
 
 const obtainWebGoogleIdToken = (clientId: string): Promise<string> => {
     return new Promise((resolve, reject) => {
@@ -87,9 +90,15 @@ export async function requestGoogleIdentity(interactiveOnly = false): Promise<st
   const webClientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim();
   if (!webClientId) throw new Error('Google sign-in is temporarily unavailable.');
   if (Platform.OS === 'web') return obtainWebGoogleIdToken(webClientId);
+  if (isExpoGoNative) {
+    throw new Error('Google sign-in requires the GreenArt Android or iOS build. You can sign in with email in Expo Go.');
+  }
+  if (!TurboModuleRegistry.get('RNGoogleSignin')) {
+    throw new Error('This build is missing Google sign-in. Install an updated GreenArt build.');
+  }
   try {
-    const { GoogleSignin, statusCodes } = require('@react-native-google-signin/google-signin') as
-      typeof import('@react-native-google-signin/google-signin');
+    const { GoogleSignin, statusCodes }: typeof import('@react-native-google-signin/google-signin') =
+      require('@react-native-google-signin/google-signin');
     GoogleSignin.configure({ webClientId, offlineAccess: false });
     if (Platform.OS === 'android') await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
     try {

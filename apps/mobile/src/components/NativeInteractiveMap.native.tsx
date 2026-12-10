@@ -37,7 +37,7 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
   const [hasError, setHasError] = useState(false);
   const isInternalUpdateRef = useRef(false);
 
-  const effectiveKey = apiKey || process.env.EXPO_PUBLIC_GOOGLE_MAPS_WEBVIEW_KEY || '';
+  const effectiveKey = (apiKey || process.env.EXPO_PUBLIC_GOOGLE_MAPS_WEBVIEW_KEY || '').trim();
   const mapHeight = style?.height || height || 420;
 
   // Sync coordinates into the WebView without reloading the page
@@ -69,7 +69,10 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
   const handleMessage = (event: any) => {
     try {
       const data = JSON.parse(event.nativeEvent.data);
-      if (data && data.type === 'LOCATION_SELECTED') {
+      if (data?.type === 'MAP_UNAVAILABLE') {
+        setIsLoading(false);
+        setHasError(true);
+      } else if (data?.type === 'LOCATION_SELECTED') {
         const lat = parseFloat(data.latitude);
         const lng = parseFloat(data.longitude);
 
@@ -90,6 +93,7 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
     longitude: r.longitude,
     sourceCategory: r.sourceCategory,
   }));
+  const serializeForScript = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c');
 
   const htmlContent = `
 <!DOCTYPE html>
@@ -110,6 +114,18 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
     }
     #map { width: 100%; height: 100%; position: absolute; top: 0; left: 0; }
+    #map-provider {
+      position: absolute;
+      bottom: 12px;
+      left: 8px;
+      z-index: 1001;
+      padding: 4px 8px;
+      border-radius: 8px;
+      background: #fff;
+      color: #240046;
+      font-size: 11px;
+      font-weight: 600;
+    }
 
     /* Top Right: Map Type Toggle Bar */
     .mode-bar {
@@ -201,6 +217,7 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
 </head>
 <body>
   <div id="map"></div>
+  <div id="map-provider" aria-live="polite"></div>
 
   <!-- Top-Right Mode Bar -->
   <div class="mode-bar">
@@ -239,6 +256,7 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
       if (isGoogleActive && gMap) {
         gMap.setMapTypeId(type);
       } else if (lMap) {
+        document.getElementById('map-provider').textContent = type === 'roadmap' ? 'OpenStreetMap' : 'Esri World Imagery';
         if (type === 'roadmap') {
           if (lSatLayer && lMap.hasLayer(lSatLayer)) lMap.removeLayer(lSatLayer);
           if (lStreetLayer && !lMap.hasLayer(lStreetLayer)) lMap.addLayer(lStreetLayer);
@@ -276,7 +294,7 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
           position: centerPos,
           map: gMap,
           draggable: true,
-          title: "Target: ${activeLocality}",
+          title: ${serializeForScript(`Target: ${activeLocality}`)},
           icon: {
             path: google.maps.SymbolPath.CIRCLE,
             scale: 10,
@@ -346,7 +364,8 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
           });
         };
 
-        window.updateRecords(${JSON.stringify(simplifiedInitialRecords)});
+        window.updateRecords(${serializeForScript(simplifiedInitialRecords)});
+        document.getElementById('map-provider').textContent = 'Google Maps';
         return true;
       } catch (err) {
         console.warn('Google Maps native init failed:', err);
@@ -355,7 +374,11 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
     }
 
     function initLeaflet() {
-      if (isGoogleActive || !window.L) return;
+      if (isGoogleActive || lMap) return;
+      if (!window.L) {
+        window.ReactNativeWebView?.postMessage(JSON.stringify({ type: 'MAP_UNAVAILABLE' }));
+        return;
+      }
 
       var mapEl = document.getElementById('map');
       mapEl.innerHTML = '';
@@ -365,7 +388,6 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
         attributionControl: true
       }).setView([${targetLat}, ${targetLng}], ${mapZoom});
 
-      // OpenStreetMap Clean Standard Tiles (100% Free, Zero Watermarks)
       lStreetLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         attribution: '&copy; OpenStreetMap contributors',
         subdomains: 'abc',
@@ -445,20 +467,22 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
         });
       };
 
-      window.updateRecords(${JSON.stringify(simplifiedInitialRecords)});
+      window.updateRecords(${serializeForScript(simplifiedInitialRecords)});
+      document.getElementById('btn-hybrid').hidden = true;
+      switchMapType('roadmap');
     }
 
     // Trap Google Maps authentication errors (RefererNotAllowedMapError, etc.)
     window.gm_authFailure = function() {
-      console.warn('Google Maps authentication failed; switching smoothly to High-Def Map');
       isGoogleActive = false;
       initLeaflet();
     };
 
     // Initialize: Try Google Maps first, then fallback to Leaflet
-    if (window.google && window.google.maps) {
+    if (${Boolean(effectiveKey)} && typeof window.google?.maps?.Map === 'function') {
       var success = initGoogleMaps();
       if (!success) {
+        isGoogleActive = false;
         initLeaflet();
       }
     } else {

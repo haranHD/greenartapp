@@ -1,5 +1,5 @@
 import { AppText as Text } from './AppText';
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View, StyleSheet, ActivityIndicator, TouchableOpacity } from 'react-native';
 
 export interface NativeInteractiveMapProps {
@@ -35,133 +35,76 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
   const circleRef = useRef<any>(null);
   const recordMarkersRef = useRef<any[]>([]);
 
-  const [engine, setEngine] = useState<'loading' | 'google' | 'leaflet'>('loading');
+  const [engine, setEngine] = useState<'loading' | 'google' | 'leaflet' | 'unavailable'>('loading');
   const [mapType, setMapType] = useState<'roadmap' | 'satellite' | 'hybrid'>('roadmap');
-  const googleFailedRef = useRef(false);
-
-  const effectiveKey = apiKey || process.env.EXPO_PUBLIC_GOOGLE_MAPS_WEB_KEY || '';
+  const [useGoogle, setUseGoogle] = useState(true);
+  const [googleFailed, setGoogleFailed] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const effectiveKey = (apiKey || process.env.EXPO_PUBLIC_GOOGLE_MAPS_WEB_KEY || '').trim();
   const mapHeight = style?.height || height || 420;
 
-  // -------------------------------------------------------------------------
-  // 1. Script Loading & Engine Selection (Google Maps -> Leaflet Fallback)
-  // -------------------------------------------------------------------------
-  const loadLeafletScriptAndCss = useCallback(() => {
-    // 1. Leaflet CSS
-    if (!document.getElementById('greenart-leaflet-css')) {
-      const link = document.createElement('link');
-      link.id = 'greenart-leaflet-css';
-      link.rel = 'stylesheet';
-      link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
-      document.head.appendChild(link);
-    }
-
-    // 2. Leaflet JS
-    if ((window as any).L) {
-      setEngine('leaflet');
-      return;
-    }
-
-    if (!document.getElementById('greenart-leaflet-js')) {
-      const script = document.createElement('script');
-      script.id = 'greenart-leaflet-js';
-      script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
-      script.async = true;
-      script.onload = () => {
-        setEngine('leaflet');
-      };
-      script.onerror = () => {
-        console.warn('Leaflet script failed to load from primary CDN.');
-        setEngine('leaflet');
-      };
-      document.head.appendChild(script);
-    } else {
-      const interval = setInterval(() => {
-        if ((window as any).L) {
-          clearInterval(interval);
-          setEngine('leaflet');
-        }
-      }, 100);
-      setTimeout(() => clearInterval(interval), 4000);
-    }
-  }, []);
-
-  const fallbackToLeaflet = useCallback((reason: string) => {
-    if (__DEV__) console.debug('Using the fallback map.', reason);
-    googleFailedRef.current = true;
-    loadLeafletScriptAndCss();
-  }, [loadLeafletScriptAndCss]);
-
   useEffect(() => {
-    // Trap global Google Maps authentication failure (e.g. RefererNotAllowedMapError, ApiNotActivatedMapError)
-    const originalGmAuthFailure = (window as any).gm_authFailure;
-    (window as any).gm_authFailure = () => {
-      fallbackToLeaflet('Google Maps gm_authFailure (key restriction or quota)');
-      if (typeof originalGmAuthFailure === 'function') {
-        originalGmAuthFailure();
-      }
+    const browser = window as typeof window & { google?: any; L?: any; gm_authFailure?: () => void };
+    const wantsGoogle = Boolean(effectiveKey && useGoogle && !googleFailed);
+    const provider = wantsGoogle ? 'google' : 'leaflet';
+    const scriptId = wantsGoogle ? 'google-maps-js-sdk' : 'greenart-leaflet-js';
+    const ready = () => wantsGoogle ? typeof browser.google?.maps?.Map === 'function' : typeof browser.L?.map === 'function';
+    const previousAuthFailure = browser.gm_authFailure;
+    const authFailure = () => {
+      setGoogleFailed(true);
+      previousAuthFailure?.();
     };
+    if (wantsGoogle) browser.gm_authFailure = authFailure;
 
-    if (!effectiveKey) {
-      fallbackToLeaflet('No Google Maps API Key provided');
-      return;
+    if (!wantsGoogle && !document.getElementById('greenart-leaflet-css')) {
+      const stylesheet = document.createElement('link');
+      stylesheet.id = 'greenart-leaflet-css';
+      stylesheet.rel = 'stylesheet';
+      stylesheet.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+      document.head.appendChild(stylesheet);
     }
 
-    if (googleFailedRef.current) {
-      loadLeafletScriptAndCss();
-      return;
-    }
-
-    // If Google Maps is already initialized on window
-    if ((window as any).google?.maps) {
-      setEngine('google');
-      return;
-    }
-
-    // Inject Google Maps JS SDK
-    const scriptId = 'google-maps-js-sdk';
-    let script = document.getElementById(scriptId) as HTMLScriptElement;
-
-    if (!script) {
-      script = document.createElement('script');
-      script.id = scriptId;
-      script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(effectiveKey)}&libraries=geometry`;
-      script.async = true;
-      script.defer = true;
-
-      script.onload = () => {
-        if ((window as any).google?.maps) {
-          setEngine('google');
-        } else {
-          fallbackToLeaflet('Google Maps SDK loaded but google.maps object not ready');
-        }
-      };
-
-      script.onerror = () => {
-        fallbackToLeaflet('Google Maps SDK network download failed');
-      };
-
-      document.head.appendChild(script);
-    } else {
-      const pollTimer = setInterval(() => {
-        if ((window as any).google?.maps) {
-          clearInterval(pollTimer);
-          setEngine('google');
-        }
-      }, 150);
-
-      const timeoutTimer = setTimeout(() => {
-        clearInterval(pollTimer);
-        if (!(window as any).google?.maps) {
-          fallbackToLeaflet('Google Maps SDK load timed out after 3.5s');
-        }
-      }, 3500);
-
+    if (ready()) {
+      setEngine(provider);
       return () => {
-        clearInterval(pollTimer);
-        clearTimeout(timeoutTimer);
+        if (browser.gm_authFailure === authFailure) browser.gm_authFailure = previousAuthFailure;
       };
     }
-  }, [effectiveKey, fallbackToLeaflet, loadLeafletScriptAndCss]);
+
+    setEngine('loading');
+    const existing = document.getElementById(scriptId) as HTMLScriptElement | null;
+    const script = existing ?? document.createElement('script');
+    const onError = () => {
+      script.remove();
+      if (wantsGoogle) setGoogleFailed(true);
+      else setEngine('unavailable');
+    };
+    const onLoad = () => {
+      clearTimeout(timeout);
+      if (ready()) setEngine(provider);
+      else onError();
+    };
+    const timeout = window.setTimeout(() => {
+      if (ready()) setEngine(provider);
+      else onError();
+    }, 10000);
+    script.addEventListener('load', onLoad);
+    script.addEventListener('error', onLoad);
+    if (!existing) {
+      script.id = scriptId;
+      script.src = wantsGoogle
+        ? `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(effectiveKey)}&libraries=geometry`
+        : 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+      script.async = true;
+      document.head.appendChild(script);
+    }
+    return () => {
+      clearTimeout(timeout);
+      script.removeEventListener('load', onLoad);
+      script.removeEventListener('error', onLoad);
+      if (browser.gm_authFailure === authFailure) browser.gm_authFailure = previousAuthFailure;
+    };
+  }, [effectiveKey, googleFailed, loadAttempt, useGoogle]);
 
   // -------------------------------------------------------------------------
   // 2. Map Engine: GOOGLE MAPS
@@ -272,11 +215,10 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
         });
         recordMarkersRef.current.push(recMarker);
       });
-    } catch (err) {
-      console.error('Google Maps initialization error; falling back to Leaflet:', err);
-      fallbackToLeaflet('Google Maps construction error');
+    } catch {
+      setGoogleFailed(true);
     }
-  }, [engine, targetLat, targetLng, mapZoom, mapType, activeLocality, records, onSelectLocation, fallbackToLeaflet]);
+  }, [engine, targetLat, targetLng, mapZoom, mapType, activeLocality, records, onSelectLocation]);
 
   // -------------------------------------------------------------------------
   // 3. Map Engine: LEAFLET / OPENSTREETMAP (Resilient Offline & Key Fallback)
@@ -303,10 +245,10 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
 
         const map = L.map(containerRef.current, {
           zoomControl: false,
-          attributionControl: false,
         }).setView([targetLat, targetLng], mapZoom);
 
         L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
           maxZoom: 19,
         }).addTo(map);
 
@@ -315,7 +257,9 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
           draggable: true,
         }).addTo(map);
 
-        marker.bindTooltip(`Target: ${activeLocality}`, { direction: 'top', offset: [0, -12] });
+        const tooltip = document.createElement('span');
+        tooltip.textContent = `Target: ${activeLocality}`;
+        marker.bindTooltip(tooltip, { direction: 'top', offset: [0, -12] });
 
         marker.on('dragend', (e: any) => {
           const pos = e.target.getLatLng();
@@ -409,37 +353,36 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
 
         recordMarkersRef.current.push(recMarker);
       });
-    } catch (err) {
-      console.error('Leaflet initialization error:', err);
+    } catch {
+      setEngine('unavailable');
     }
   }, [engine, targetLat, targetLng, mapZoom, activeLocality, records, onSelectLocation]);
 
   // -------------------------------------------------------------------------
-  // 4. Cleanup on Unmount
+  // 4. Cleanup when changing providers or leaving the map
   // -------------------------------------------------------------------------
   useEffect(() => {
     return () => {
-      if (mapInstanceRef.current) {
-        try {
-          if (mapInstanceRef.current.remove) {
-            mapInstanceRef.current.remove();
-          }
-        } catch {
-          // ignore
-        }
-        mapInstanceRef.current = null;
+      const map = mapInstanceRef.current;
+      if (map?.remove) {
+        map.remove();
+      } else if (map) {
+        const events = (window as any).google?.maps?.event;
+        events?.clearInstanceListeners(map);
+        if (markerRef.current) events?.clearInstanceListeners(markerRef.current);
+        markerRef.current?.setMap(null);
+        circleRef.current?.setMap(null);
+        recordMarkersRef.current.forEach(marker => marker.setMap(null));
       }
+      mapInstanceRef.current = null;
+      markerRef.current = null;
+      circleRef.current = null;
+      recordMarkersRef.current = [];
     };
-  }, []);
+  }, [engine]);
 
-  const toggleEngine = () => {
-    if (engine === 'google') {
-      fallbackToLeaflet('User switched to OpenStreetMap');
-    } else {
-      googleFailedRef.current = false;
-      setEngine('google');
-    }
-  };
+  const canSwitchProvider = Boolean(effectiveKey && !googleFailed && (engine === 'google' || engine === 'leaflet'));
+  const providerText = engine === 'google' ? 'Google Maps' : engine === 'leaflet' ? 'OpenStreetMap' : 'Connecting…';
 
   return (
     <View style={[styles.canvasWrapper, { height: mapHeight }, style]}>
@@ -465,29 +408,31 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
         </View>
       )}
 
-      {/* Engine Status & Layer Controls */}
-      <View style={styles.topControlOverlay}>
-        <TouchableOpacity
-          style={styles.engineBadge}
-          onPress={toggleEngine}
-          activeOpacity={0.8}
-          accessibilityLabel="Switch Map Engine"
-        >
-          <View
-            style={[
-              styles.statusDot,
-              { backgroundColor: engine === 'google' ? '#D4AF37' : '#7C3AED' },
-            ]}
-          />
-          <Text style={styles.engineBadgeText}>
-            {engine === 'google'
-              ? 'Google Maps'
-              : engine === 'leaflet'
-                ? 'OpenStreetMap'
-                : 'Connecting...'}
-          </Text>
-          <Text style={styles.engineSwitchHint}>⇄</Text>
-        </TouchableOpacity>
+      {engine === 'unavailable' && (
+        <View style={styles.loadingOverlay}>
+          <Text style={styles.loadingText}>Unable to load the map.</Text>
+          <TouchableOpacity accessibilityRole="button" onPress={() => setLoadAttempt(attempt => attempt + 1)}>
+            <Text style={styles.engineBadgeText}>Retry map</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {engine !== 'unavailable' && <View style={styles.topControlOverlay}>
+        {canSwitchProvider ? (
+          <TouchableOpacity
+            style={styles.engineBadge}
+            onPress={() => setUseGoogle(current => !current)}
+            accessibilityRole="button"
+            accessibilityLabel={engine === 'google' ? 'Switch to OpenStreetMap' : 'Switch to Google Maps'}
+          >
+            <Text style={styles.engineBadgeText}>{providerText}</Text>
+            <Text style={styles.engineSwitchHint}>⇄</Text>
+          </TouchableOpacity>
+        ) : (
+          <View style={styles.engineBadge}>
+            <Text style={styles.engineBadgeText}>{providerText}</Text>
+          </View>
+        )}
 
         {engine === 'google' && (
           <View style={styles.typeSwitcher}>
@@ -507,7 +452,7 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
             </TouchableOpacity>
           </View>
         )}
-      </View>
+      </View>}
     </View>
   );
 };
@@ -559,11 +504,6 @@ const styles = StyleSheet.create({
     shadowRadius: 3,
     elevation: 2,
     gap: 6,
-  },
-  statusDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
   },
   engineBadgeText: {
     fontSize: 11,

@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Property insights",
+    "name": "Landzo",
     "slug": "greenart-properties",
     "version": "0.1.0",
     "orientation": "portrait",
@@ -22,7 +22,9 @@
         "android.permission.CAMERA"
       ]
     },
-    "web": {},
+    "web": {
+      "favicon": "./assets/landzo-favicon.png"
+    },
     "plugins": [
       "./plugins/withMonorepoPaths",
       [
@@ -43,6 +45,7 @@
       [
         "expo-splash-screen",
         {
+          "image": "./assets/splash.png",
           "backgroundColor": "#F6F7FB"
         }
       ]
