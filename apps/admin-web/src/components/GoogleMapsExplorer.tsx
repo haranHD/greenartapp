@@ -30,7 +30,7 @@ export const GoogleMapsExplorer = ({
   const [engineStatus, setEngineStatus] = useState<'loading' | 'google' | 'leaflet_fallback'>('loading');
   const [statusMessage, setStatusMessage] = useState<string>('');
 
-  const effectiveKey = apiKey || import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '';
+  const effectiveKey = apiKey || import.meta.env.VITE_GOOGLE_MAPS_WEB_KEY || '';
 
   // 1. Script Loader with Leaflet Fallback
   useEffect(() => {
@@ -50,7 +50,7 @@ export const GoogleMapsExplorer = ({
     if (!script) {
       script = document.createElement('script');
       script.id = scriptId;
-      script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(effectiveKey)}&libraries=places,geometry`;
+      script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(effectiveKey)}&libraries=geometry`;
       script.async = true;
       script.defer = true;
 

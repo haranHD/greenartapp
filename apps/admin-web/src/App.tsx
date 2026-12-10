@@ -1,3 +1,4 @@
+import { UsageMonetizationView } from './components/UsageMonetizationView';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   api,
@@ -13,7 +14,8 @@ import {
   ProviderSummary,
   HealthCheckResponse,
 } from './services/api';
-import { PriceResearchView } from './components/PriceResearchView';
+import { AppVersionManagementView } from './components/AppVersionManagementView';
+import { ValuationDatabaseView } from './components/ValuationDatabaseView';
 import { ListingModerationView } from './components/ListingModerationView';
 import { SellerVerificationView } from './components/SellerVerificationView';
 import { EnquiryManagementView } from './components/EnquiryManagementView';
@@ -21,16 +23,9 @@ import { AdminOverviewView } from './components/AdminOverviewView';
 import { AuditLogView } from './components/AuditLogView';
 import { AdminLoginPage } from './components/AdminLoginPage';
 import { DocumentReviewQueueView } from './components/DocumentReviewQueueView';
-import { ProviderHealthView } from './components/ProviderHealthView';
+import { LandRecordArchiveView } from './components/LandRecordArchiveView';
 import { GoogleMapsExplorer } from './components/GoogleMapsExplorer';
 import { UserAccountsView } from './components/UserAccountsView';
-import { LocationSurveysView } from './components/LocationSurveysView';
-import {
-  MarketplaceListing,
-  ListingStatus,
-  DocumentSubmission,
-  DocumentStatus,
-} from '@greenart/shared-types';
 
 // =========================================================================
 // Clean Professional SVG Line Icons (No emojis)
@@ -145,6 +140,7 @@ type TabView =
   | 'users'
   | 'surveys'
   | 'price-research'
+  | 'valuations'
   | 'marketplace'
   | 'sellers'
   | 'enquiries'
@@ -156,6 +152,8 @@ type TabView =
   | 'statewide'
   | 'providers'
   | 'methodology'
+  | 'app-versions'
+  | 'monetization'
   | 'settings';
 
 export const App = () => {
@@ -170,8 +168,11 @@ export const App = () => {
       const pathSlug = window.location.pathname.replace(/^\/+/, '').split('/')[0];
       const hash = window.location.hash.replace('#', '');
       const candidate = (hash || pathSlug) as TabView;
-      const allowed: TabView[] = ['dashboard', 'users', 'surveys', 'price-research', 'marketplace', 'sellers', 'enquiries', 'audit', 'documents', 'records', 'import', 'statewide', 'providers', 'methodology', 'settings'];
+      const allowed: TabView[] = ['dashboard', 'users', 'valuations', 'marketplace', 'sellers', 'enquiries', 'audit', 'documents', 'records', 'methodology', 'app-versions', 'monetization', 'settings'];
       if (allowed.includes(candidate)) return candidate;
+      if (['surveys', 'price-research', 'explorer', 'statewide'].includes(candidate)) return 'valuations';
+      if (candidate === 'import') return 'records';
+      if (candidate === 'providers') return 'settings';
     }
     return 'dashboard';
   });
@@ -183,7 +184,6 @@ export const App = () => {
       setAdminUser(null);
       setAuthStatus('unauthenticated');
       setSessionNotice('Your administrator session has expired or was revoked. Please sign in again.');
-      setAdminListings([]);
       setRecords([]);
       if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
         window.history.replaceState(null, '', '/login');
@@ -247,67 +247,23 @@ export const App = () => {
   const [isApiConnected, setIsApiConnected] = useState<boolean>(false);
 
   // Marketplace & Document Moderation State
-  const [adminListings, setAdminListings] = useState<(MarketplaceListing & { version?: number })[]>([]);
-  const [adminDocuments, setAdminDocuments] = useState<DocumentSubmission[]>([]);
-  const [loadingListings, setLoadingListings] = useState(false);
-  const [listingsError, setListingsError] = useState<string | null>(null);
   const [listingRefresh, setListingRefresh] = useState(0);
+  const [pendingDocumentsCount, setPendingDocumentsCount] = useState<number | null>(null);
+  const loadDocumentCount = () => {
+    void api.getPendingTitleDocumentCount().then(setPendingDocumentsCount).catch(() => setPendingDocumentsCount(null));
+  };
 
-  const handleApproveListing = async (id: string) => {
-    try {
-      const target = adminListings.find((l) => l.id === id);
-      const saved = await api.moderateProperty(id, 'Active', target?.version ?? 1, undefined, 'Approved by Administrative Reviewer');
-      setAdminListings((prev) =>
-        prev.map((l) => (l.id === id ? saved : l))
-      );
-    } catch (err: any) {
-      alert(err?.message || 'Failed to approve listing on server.');
+  useEffect(() => {
+    if (authStatus !== 'authenticated') {
+      setPendingDocumentsCount(null);
+      return;
     }
-  };
-
-  const handleRejectListing = async (id: string, reason: string) => {
-    try {
-      const target = adminListings.find((l) => l.id === id);
-      const saved = await api.moderateProperty(id, 'Rejected', target?.version ?? 1, reason, 'Discrepancy detected during moderation audit');
-      setAdminListings((prev) =>
-        prev.map((l) => (l.id === id ? saved : l))
-      );
-    } catch (err: any) {
-      alert(err?.message || 'Failed to reject listing on server.');
-    }
-  };
-
-  const handleApproveDocument = (id: string, notes?: string) => {
-    setAdminDocuments((prev) =>
-      prev.map((d) =>
-        d.id === id
-          ? {
-            ...d,
-            status: DocumentStatus.Verified,
-            reviewNotes: notes || 'Verified against revenue records',
-            reviewedBy: 'Admin_Audit_Lead',
-            reviewedAt: new Date().toISOString(),
-          }
-          : d
-      )
-    );
-  };
-
-  const handleRejectDocument = (id: string, reason: string) => {
-    setAdminDocuments((prev) =>
-      prev.map((d) =>
-        d.id === id
-          ? {
-            ...d,
-            status: DocumentStatus.Rejected,
-            reviewNotes: reason,
-            reviewedBy: 'Admin_Audit_Lead',
-            reviewedAt: new Date().toISOString(),
-          }
-          : d
-      )
-    );
-  };
+    const controller = new AbortController();
+    api.getPendingTitleDocumentCount(controller.signal)
+      .then(count => { if (!controller.signal.aborted) setPendingDocumentsCount(count); })
+      .catch(() => { if (!controller.signal.aborted) setPendingDocumentsCount(null); });
+    return () => controller.abort();
+  }, [authStatus, listingRefresh]);
 
   // Target Location for Estimation & Explorer
   const [targetLat, setTargetLat] = useState<number>(11.0012);
@@ -321,8 +277,8 @@ export const App = () => {
   // Database Records & Reference Localities
   const [localities, setLocalities] = useState<LocalityReference[]>([]);
   const [records, setRecords] = useState<ApiLandRecord[]>([]);
-  const [loadingRecords, setLoadingRecords] = useState<boolean>(false);
-  const [errorRecords, setErrorRecords] = useState<string | null>(null);
+  const [, setLoadingRecords] = useState<boolean>(false);
+  const [, setErrorRecords] = useState<string | null>(null);
 
   // Live Spatial Valuation Estimate
   const [estimate, setEstimate] = useState<EstimateApiResponse | null>(null);
@@ -331,10 +287,9 @@ export const App = () => {
 
   // Filters for Registry Tab
   const [filterSearch, setFilterSearch] = useState<string>('');
-  const [filterLocality, setFilterLocality] = useState<string>('All');
-  const [filterSource, setFilterSource] = useState<string>('All');
-  const [filterStatus, setFilterStatus] = useState<string>('All');
-  const [filterUsage, setFilterUsage] = useState<string>('All');
+  const filterLocality: string = 'All';
+  const filterSource: string = 'All';
+  const filterUsage: string = 'All';
 
   // Add Record Modal
   const [isAddModalOpen, setIsAddModalOpen] = useState<boolean>(false);
@@ -361,11 +316,6 @@ export const App = () => {
 
   // Notifications
   const [notification, setNotification] = useState<string | null>(null);
-
-  // Admin Key Management (Stored in sessionStorage; never bundled)
-  const [adminKey, setAdminKey] = useState<string>(() => api.getAdminKey());
-  const [isAdminKeyModalOpen, setIsAdminKeyModalOpen] = useState<boolean>(false);
-  const [adminKeyInput, setAdminKeyInput] = useState<string>('');
 
   // Record Moderation / Verification Modal State
   const [moderationRecord, setModerationRecord] = useState<ApiLandRecord | null>(null);
@@ -685,17 +635,6 @@ export const App = () => {
   };
 
   // 5. Audit & Moderation Action Handlers
-  const handleOpenModerationModal = (record: ApiLandRecord, targetStatus: number) => {
-    setModerationRecord(record);
-    setModerationTargetStatus(targetStatus);
-    const defaultNote =
-      targetStatus === 2 ? 'Verified against official land deed and survey records.' :
-        targetStatus === 1 ? 'Pending physical survey and secondary title verification.' :
-          targetStatus === 3 ? 'Rejected by administrative audit (disputed boundary / outlier pricing).' :
-            'Archived historical land record.';
-    setModerationAuditNote(defaultNote);
-  };
-
   const handleConfirmModeration = async () => {
     if (!moderationRecord) return;
     setIsSubmittingModeration(true);
@@ -781,15 +720,10 @@ export const App = () => {
     setPreviewPage(1);
 
     try {
-      const previewSummary = await api.importCsv(file, true, skipDuplicates, adminKey);
+      const previewSummary = await api.importCsv(file, true, skipDuplicates);
       setCsvSummary(previewSummary);
     } catch (err: any) {
-      if (err.status === 401 || err.message?.includes('401') || err.message?.toLowerCase().includes('unauthorized')) {
-        setCsvError('Unauthorized: A valid Admin API Key is required. Click "Set Admin Key" in the top bar to provide it.');
-        setIsAdminKeyModalOpen(true);
-      } else {
-        setCsvError(err.message || 'Failed to validate and preview CSV file.');
-      }
+      setCsvError(err.message || 'Failed to validate and preview CSV file.');
       setCsvSummary(null);
     } finally {
       setIsAnalyzingCsv(false);
@@ -801,7 +735,7 @@ export const App = () => {
     if (selectedCsvFile) {
       setIsAnalyzingCsv(true);
       try {
-        const previewSummary = await api.importCsv(selectedCsvFile, true, newVal, adminKey);
+        const previewSummary = await api.importCsv(selectedCsvFile, true, newVal);
         setCsvSummary(previewSummary);
       } catch (err: any) {
         setCsvError(err.message || 'Failed to re-analyze CSV file.');
@@ -819,7 +753,7 @@ export const App = () => {
     setIsImportConfirmOpen(false);
 
     try {
-      const summary = await api.importCsv(selectedCsvFile, false, skipDuplicates, adminKey);
+      const summary = await api.importCsv(selectedCsvFile, false, skipDuplicates);
       setCsvSummary(summary);
       setImportSuccessMessage(
         `Batch Ingestion Completed: ${summary.importedRows} records imported. ${summary.skippedRows} duplicates skipped.`
@@ -838,12 +772,7 @@ export const App = () => {
         // Suppress reference localities error if offline
       }
     } catch (err: any) {
-      if (err.status === 401 || err.message?.includes('401') || err.message?.toLowerCase().includes('unauthorized')) {
-        setCsvError('Unauthorized: Ingestion requires a valid Admin API Key. Please configure your admin key.');
-        setIsAdminKeyModalOpen(true);
-      } else {
-        setCsvError(err.message || 'Failed to complete batch ingestion.');
-      }
+      setCsvError(err.message || 'Failed to complete batch ingestion.');
     } finally {
       setIsExecutingImport(false);
     }
@@ -889,24 +818,6 @@ export const App = () => {
     return { total, verified, pendingReview, unverified, rejected, archived, bySource, byUsage };
   }, [records]);
 
-  // Filtered Records for Registry Table
-  const filteredRecords = React.useMemo(() => {
-    return records.filter((r: ApiLandRecord) => {
-      const matchSearch = !filterSearch ||
-        (r.locality && r.locality.toLowerCase().includes(filterSearch.toLowerCase())) ||
-        (r.surveyNumber && r.surveyNumber.toLowerCase().includes(filterSearch.toLowerCase())) ||
-        (r.streetOrLandmark && r.streetOrLandmark.toLowerCase().includes(filterSearch.toLowerCase())) ||
-        (r.district && r.district.toLowerCase().includes(filterSearch.toLowerCase()));
-
-      const matchLocality = filterLocality === 'All' || (r.locality && r.locality.toLowerCase() === filterLocality.toLowerCase());
-      const matchStatus = filterStatus === 'All' || r.verificationStatus === filterStatus;
-      const matchSource = filterSource === 'All' || r.sourceCategory === filterSource;
-      const matchUsage = filterUsage === 'All' || r.landUsage === filterUsage || (filterUsage === 'Agricultural' && (r.landUsage || '').startsWith('Agricultural'));
-
-      return matchSearch && matchLocality && matchStatus && matchSource && matchUsage;
-    });
-  }, [records, filterSearch, filterLocality, filterStatus, filterSource, filterUsage]);
-
   // Previews filtering and pagination for CSV Import Tab
   const filteredPreviews = React.useMemo(() => {
     if (!csvSummary || !csvSummary.previews) return [];
@@ -935,18 +846,6 @@ export const App = () => {
     return filteredPreviews.slice(start, start + previewPageSize);
   }, [filteredPreviews, previewPage, previewPageSize]);
 
-  useEffect(() => {
-    if (authStatus !== 'authenticated' || activeTab !== 'marketplace') return;
-    let cancelled = false;
-    setLoadingListings(true);
-    setListingsError(null);
-    api.getAdminProperties()
-      .then((listings) => { if (!cancelled) setAdminListings(listings); })
-      .catch((error) => { if (!cancelled) setListingsError(error.message || 'Could not load the review queue. Please try again.'); })
-      .finally(() => { if (!cancelled) setLoadingListings(false); });
-    return () => { cancelled = true; };
-  }, [authStatus, activeTab, adminKey, listingRefresh]);
-
   const handleLoginSuccess = (admin: AdminSessionUser) => {
     setAdminUser(admin);
     setAuthStatus('authenticated');
@@ -962,7 +861,6 @@ export const App = () => {
     await api.adminLogout();
     setAdminUser(null);
     setAuthStatus('unauthenticated');
-    setAdminListings([]);
     setRecords([]);
     setLocalities([]);
     setSessionNotice('You have signed out securely.');
@@ -988,6 +886,9 @@ export const App = () => {
   }
 
   const activePageTitle =
+    activeTab === 'monetization' ? 'Usage & Monetization' :
+    activeTab === 'app-versions' ? 'App Version Management' :
+    activeTab === 'valuations' ? 'Valuation Database' :
     activeTab === 'dashboard' ? 'Dashboard Overview' :
       activeTab === 'users' ? 'Customer Management' :
         activeTab === 'sellers' ? 'Seller Verification' :
@@ -1006,15 +907,12 @@ export const App = () => {
                                   activeTab === 'methodology' ? 'Valuation Rules' : 'Dashboard Overview';
 
   const activeSectionGroup =
-    activeTab === 'price-research' || activeTab === 'surveys' || activeTab === 'explorer' || activeTab === 'records' || activeTab === 'import'
+    activeTab === 'valuations' || activeTab === 'price-research' || activeTab === 'surveys' || activeTab === 'explorer' || activeTab === 'records' || activeTab === 'import'
       ? 'Market Intelligence'
-      : activeTab === 'audit' || activeTab === 'statewide' || activeTab === 'providers' || activeTab === 'methodology' || activeTab === 'settings'
+      : activeTab === 'monetization' || activeTab === 'app-versions' || activeTab === 'audit' || activeTab === 'statewide' || activeTab === 'providers' || activeTab === 'methodology' || activeTab === 'settings'
         ? 'System'
         : 'Workspace';
 
-  const pendingListingsCount = adminListings.filter((l) => l.status === ListingStatus.PendingReview).length;
-  const pendingDocumentsCount = adminDocuments.filter((d) => d.status === DocumentStatus.Pending).length;
-  const totalPendingCount = pendingListingsCount + pendingDocumentsCount;
 
   return (
     <div className="workspace-layout">
@@ -1076,11 +974,6 @@ export const App = () => {
           >
             <span className="nav-icon"><Icons.Marketplace /></span>
             <span className="nav-label">Listing Moderation</span>
-            {pendingListingsCount > 0 && (
-              <span className="nav-badge" style={{ background: '#FEF3C7', color: '#92400E' }}>
-                {pendingListingsCount}
-              </span>
-            )}
           </button>
 
           <button
@@ -1091,11 +984,6 @@ export const App = () => {
           >
             <span className="nav-icon"><Icons.Document /></span>
             <span className="nav-label">Document Review</span>
-            {pendingDocumentsCount > 0 && (
-              <span className="nav-badge" style={{ background: '#FEF3C7', color: '#92400E' }}>
-                {pendingDocumentsCount}
-              </span>
-            )}
           </button>
 
           <button
@@ -1110,34 +998,16 @@ export const App = () => {
 
           <span className="nav-section-label">Market Intelligence</span>
           <button
-            className={`nav-item ${activeTab === 'price-research' ? 'active' : ''}`}
-            aria-current={activeTab === 'price-research' ? 'page' : undefined}
-            title="Price Research"
-            onClick={() => setActiveTab('price-research')}
-          >
-            <span className="nav-icon"><Icons.Marketplace /></span>
-            <span className="nav-label">Price Research</span>
-          </button>
-
-          <button
-            className={`nav-item ${activeTab === 'surveys' ? 'active' : ''}`}
-            aria-current={activeTab === 'surveys' ? 'page' : undefined}
-            title="Location Surveys"
-            onClick={() => setActiveTab('surveys')}
+            className={`nav-item ${activeTab === 'valuations' ? 'active' : ''}`}
+            aria-current={activeTab === 'valuations' ? 'page' : undefined}
+            title="Valuation Database"
+            onClick={() => setActiveTab('valuations')}
           >
             <span className="nav-icon"><Icons.Map /></span>
-            <span className="nav-label">Location Surveys</span>
+            <span className="nav-label">Valuation Database</span>
           </button>
 
-          <button
-            className={`nav-item ${activeTab === 'explorer' ? 'active' : ''}`}
-            aria-current={activeTab === 'explorer' ? 'page' : undefined}
-            title="Land Price Explorer"
-            onClick={() => setActiveTab('explorer')}
-          >
-            <span className="nav-icon"><Icons.Map /></span>
-            <span className="nav-label">Land Price Explorer</span>
-          </button>
+
 
           <button
             className={`nav-item ${activeTab === 'records' ? 'active' : ''}`}
@@ -1147,7 +1017,6 @@ export const App = () => {
           >
             <span className="nav-icon"><Icons.Records /></span>
             <span className="nav-label">Land Records</span>
-            <span className="nav-badge">{records.length}</span>
           </button>
 
           <span className="nav-section-label">System</span>
@@ -1161,25 +1030,7 @@ export const App = () => {
             <span className="nav-label">Audit & Activity</span>
           </button>
 
-          <button
-            className={`nav-item ${activeTab === 'statewide' ? 'active' : ''}`}
-            aria-current={activeTab === 'statewide' ? 'page' : undefined}
-            title="Statewide Coverage"
-            onClick={() => setActiveTab('statewide')}
-          >
-            <span className="nav-icon"><Icons.Globe /></span>
-            <span className="nav-label">Statewide Coverage</span>
-          </button>
 
-          <button
-            className={`nav-item ${activeTab === 'providers' ? 'active' : ''}`}
-            aria-current={activeTab === 'providers' ? 'page' : undefined}
-            title="Provider Health"
-            onClick={() => setActiveTab('providers')}
-          >
-            <span className="nav-icon"><Icons.Providers /></span>
-            <span className="nav-label">Provider Health</span>
-          </button>
 
           <button
             className={`nav-item ${activeTab === 'methodology' ? 'active' : ''}`}
@@ -1191,6 +1042,21 @@ export const App = () => {
             <span className="nav-label">Valuation Rules</span>
           </button>
 
+          <button className={`nav-item ${activeTab === 'monetization' ? 'active' : ''}`}
+            aria-current={activeTab === 'monetization' ? 'page' : undefined}
+            title="Usage & Monetization" onClick={() => setActiveTab('monetization')}>
+            <Icons.Providers /><span className="nav-label">Usage &amp; Monetization</span>
+          </button>
+
+          <button
+            className={`nav-item ${activeTab === 'app-versions' ? 'active' : ''}`}
+            aria-current={activeTab === 'app-versions' ? 'page' : undefined}
+            title="App Version Management"
+            onClick={() => setActiveTab('app-versions')}
+          >
+            <span className="nav-icon"><Icons.Providers /></span>
+            <span className="nav-label">App Version Management</span>
+          </button>
           <button
             className={`nav-item ${activeTab === 'settings' ? 'active' : ''}`}
             aria-current={activeTab === 'settings' ? 'page' : undefined}
@@ -1270,14 +1136,14 @@ export const App = () => {
               />
             </div>
 
-            {totalPendingCount > 0 && (
+            {(pendingDocumentsCount ?? 0) > 0 && (
               <button
                 type="button"
                 className="topbar-pending-pill"
-                onClick={() => setActiveTab(pendingListingsCount > 0 ? 'marketplace' : 'documents')}
+                onClick={() => setActiveTab('documents')}
                 title="Open pending review queue"
               >
-                <span>{totalPendingCount} Pending Review</span>
+                <span>{pendingDocumentsCount} Documents Pending Review</span>
               </button>
             )}
 
@@ -1372,7 +1238,7 @@ export const App = () => {
                 <div className="workspace-eyebrow">YOUR DATA AT A GLANCE</div>
                 <h1>Property intelligence, in perspective.</h1>
                 <p className="workspace-description">Review your land records, monitor verification, and keep the evidence behind every estimate up to date.</p>
-                <div className="dashboard-actions"><button className="btn btn-primary" onClick={() => setActiveTab('price-research')}>Start price research <span aria-hidden="true">↗</span></button><button className="btn btn-secondary" onClick={() => setActiveTab('marketplace')}>Review listings</button><button className="btn btn-secondary" onClick={() => setActiveTab('records')}>Manage records</button></div>
+                <div className="dashboard-actions"><button className="btn btn-primary" onClick={() => setActiveTab('valuations')}>Start price research <span aria-hidden="true">↗</span></button><button className="btn btn-secondary" onClick={() => setActiveTab('marketplace')}>Review listings</button><button className="btn btn-secondary" onClick={() => setActiveTab('records')}>Manage records</button></div>
               </div>
               {/* Restrained KPI Grid */}
               <div className="kpi-grid">
@@ -1667,26 +1533,12 @@ export const App = () => {
           {/* =====================================================================
               VIEW: LOCATION SURVEYS & BROKER GROUND RATE VERIFICATION
               ===================================================================== */}
-          {activeTab === 'surveys' && (
-            <LocationSurveysView adminKey={adminKey} onRecordCreated={fetchRecords} />
-          )}
 
           {/* =====================================================================
               VIEW: MARKETPLACE LISTING MODERATION
               ===================================================================== */}
-          {activeTab === 'price-research' && <PriceResearchView adminKey={adminKey} />}
 
-          {activeTab === 'marketplace' && (
-            <div>
-              {loadingListings && <p role="status" className="workspace-description">Loading the listing review queue…</p>}
-              {listingsError && <div className="flash-banner flash-error" role="alert"><span>{listingsError}</span><button className="btn btn-sm" onClick={() => setListingRefresh(value => value + 1)}>Try again</button></div>}
-              <ListingModerationView
-                listings={adminListings}
-                onApproveListing={handleApproveListing}
-                onRejectListing={handleRejectListing}
-              />
-            </div>
-          )}
+          {activeTab === 'marketplace' && <ListingModerationView refreshKey={listingRefresh} onReviewed={() => setListingRefresh(value => value + 1)} />}
 
           {activeTab === 'sellers' && <SellerVerificationView />}
 
@@ -1698,11 +1550,7 @@ export const App = () => {
               VIEW: LEGAL DOCUMENT REVIEW QUEUE
               ===================================================================== */}
           {activeTab === 'documents' && (
-            <DocumentReviewQueueView
-              documents={adminDocuments}
-              onApproveDocument={handleApproveDocument}
-              onRejectDocument={handleRejectDocument}
-            />
+            <DocumentReviewQueueView onReviewed={loadDocumentCount} refreshKey={listingRefresh} />
           )}
 
           {/* =====================================================================
@@ -2054,226 +1902,8 @@ export const App = () => {
           {/* =====================================================================
               VIEW 3: LAND RECORDS REGISTRY
               ===================================================================== */}
-          {activeTab === 'records' && (
-            <div>
-              {errorRecords && (
-                <div className="flash-banner flash-error" style={{ marginBottom: '1rem' }}>
-                  <span>{errorRecords}</span>
-                </div>
-              )}
+          {activeTab === 'records' && <LandRecordArchiveView search={filterSearch} refreshKey={listingRefresh} />}
 
-              {/* Registry Toolbar */}
-              <div className="panel-card" style={{ marginBottom: '1rem' }}>
-                <div className="panel-card-body" style={{ padding: '0.85rem 1rem' }}>
-                  <div className="filter-toolbar">
-                    <input
-                      type="text"
-                      className="text-input"
-                      placeholder="Search locality, survey #, or street..."
-                      value={filterSearch}
-                      onChange={(e) => setFilterSearch(e.target.value)}
-                      style={{ flex: 1, minWidth: '200px' }}
-                    />
-
-                    <select
-                      className="select-input"
-                      value={filterLocality}
-                      onChange={(e) => setFilterLocality(e.target.value)}
-                    >
-                      <option value="All">All Localities</option>
-                      {localities.map((loc) => (
-                        <option key={`${loc.name}-${loc.district}`} value={loc.name}>
-                          {loc.name}
-                        </option>
-                      ))}
-                    </select>
-
-                    <select
-                      className="select-input"
-                      value={filterStatus}
-                      onChange={(e) => setFilterStatus(e.target.value)}
-                    >
-                      <option value="All">All Statuses</option>
-                      <option value="Verified">Verified</option>
-                      <option value="PendingReview">Pending Review</option>
-                      <option value="Unverified">Unverified</option>
-                      <option value="Rejected">Rejected</option>
-                      <option value="Archived">Archived</option>
-                    </select>
-
-                    <select
-                      className="select-input"
-                      value={filterSource}
-                      onChange={(e) => setFilterSource(e.target.value)}
-                    >
-                      <option value="All">All Sources</option>
-                      <option value="VerifiedTransaction">Verified Transaction</option>
-                      <option value="GovernmentGuideline">Government Guideline</option>
-                      <option value="AdvertisedAskingPrice">Advertised Asking</option>
-                      <option value="ClientResearch">Client Research</option>
-                    </select>
-
-                    <select
-                      className="select-input"
-                      value={filterUsage}
-                      onChange={(e) => setFilterUsage(e.target.value)}
-                    >
-                      <option value="All">All Usages</option>
-                      <option value="Residential">Residential</option>
-                      <option value="Commercial">Commercial</option>
-                      <option value="Agricultural">Agricultural</option>
-                      <option value="Industrial">Industrial</option>
-                      <option value="MixedUse">MixedUse</option>
-                    </select>
-
-                    <button className="btn btn-primary" onClick={() => setIsAddModalOpen(true)}>
-                      <Icons.Plus />
-                      <span>Add Record</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* Data Table */}
-              <div className="panel-card">
-                <div className="panel-card-header">
-                  <div>
-                    <h3>Land Records ({filteredRecords.length})</h3>
-                    <div className="panel-card-subtitle">
-                      Database records with geographic coordinates
-                    </div>
-                  </div>
-                  <button className="btn btn-sm btn-secondary" onClick={fetchRecords} disabled={loadingRecords}>
-                    <Icons.Refresh />
-                    <span>{loadingRecords ? 'Refreshing...' : 'Refresh'}</span>
-                  </button>
-                </div>
-
-                <div className="table-wrapper">
-                  <table className="data-table">
-                    <thead>
-                      <tr>
-                        <th>Locality</th>
-                        <th>Survey #</th>
-                        <th>Coordinates</th>
-                        <th>Usage</th>
-                        <th>Area</th>
-                        <th>Price</th>
-                        <th>Rate / Cent</th>
-                        <th>Rate / Sq.Ft</th>
-                        <th>Source</th>
-                        <th>Status</th>
-                        <th>Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filteredRecords.length === 0 ? (
-                        <tr>
-                          <td colSpan={11} style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
-                            No land records match the selected filters.
-                          </td>
-                        </tr>
-                      ) : (
-                        filteredRecords.map((r: ApiLandRecord) => (
-                          <tr key={r.id}>
-                            <td>
-                              <strong>{r.locality}</strong>
-                              <div style={{ fontSize: '0.72rem', color: '#64748b' }}>{r.district}</div>
-                            </td>
-                            <td><code>{r.surveyNumber || '—'}</code></td>
-                            <td>
-                              <small>{r.latitude.toFixed(4)}, {r.longitude.toFixed(4)}</small>
-                            </td>
-                            <td>{r.landUsage}</td>
-                            <td>{r.originalArea} {r.originalUnit}</td>
-                            <td>₹{r.originalPrice.toLocaleString('en-IN')}</td>
-                            <td>
-                              <strong>
-                                ₹{(r.normalizedRatePerCent / 100000).toFixed(2)}L
-                              </strong>
-                            </td>
-                            <td>₹{r.normalizedRatePerSqFt.toLocaleString('en-IN')}</td>
-                            <td>
-                              <span className={
-                                r.sourceCategory === 'VerifiedTransaction' ? 'badge badge-green' :
-                                  r.sourceCategory === 'GovernmentGuideline' ? 'badge badge-blue' :
-                                    r.sourceCategory === 'AdvertisedAskingPrice' ? 'badge badge-orange' : 'badge badge-purple'
-                              }>
-                                {r.sourceCategory}
-                              </span>
-                            </td>
-                            <td>
-                              <span className={
-                                r.verificationStatus === 'Verified' ? 'badge badge-green' :
-                                  r.verificationStatus === 'PendingReview' ? 'badge badge-orange' :
-                                    r.verificationStatus === 'Unverified' ? 'badge badge-gold' :
-                                      r.verificationStatus === 'Rejected' ? 'badge badge-danger' : 'badge badge-gray'
-                              }>
-                                {r.verificationStatus === 'PendingReview' ? 'Pending Review' : r.verificationStatus}
-                              </span>
-                              {r.notes && (
-                                <div style={{ fontSize: '0.68rem', color: '#64748b', marginTop: '3px', maxWidth: '120px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.notes}>
-                                  {r.notes}
-                                </div>
-                              )}
-                            </td>
-                            <td>
-                              <div style={{ display: 'flex', gap: '0.3rem', flexWrap: 'wrap' }}>
-                                {r.verificationStatus !== 'Verified' && (
-                                  <button
-                                    className="btn btn-sm"
-                                    style={{ background: '#f0fdf4', color: '#166534', border: '1px solid #bbf7d0', padding: '2px 5px', fontSize: '0.72rem' }}
-                                    onClick={() => handleOpenModerationModal(r, 2)}
-                                    title="Verify Record (Eligible for Valuations)"
-                                  >
-                                    Verify
-                                  </button>
-                                )}
-                                {r.verificationStatus !== 'PendingReview' && (
-                                  <button
-                                    className="btn btn-sm"
-                                    style={{ background: '#fff7ed', color: '#c2410c', border: '1px solid #fed7aa', padding: '2px 5px', fontSize: '0.72rem' }}
-                                    onClick={() => handleOpenModerationModal(r, 1)}
-                                    title="Mark Pending Review"
-                                  >
-                                    Review
-                                  </button>
-                                )}
-                                {r.verificationStatus !== 'Rejected' && (
-                                  <button
-                                    className="btn btn-sm btn-danger"
-                                    style={{ padding: '2px 5px', fontSize: '0.72rem' }}
-                                    onClick={() => handleOpenModerationModal(r, 3)}
-                                    title="Reject Record (Excluded from Valuations)"
-                                  >
-                                    Reject
-                                  </button>
-                                )}
-                                {r.verificationStatus !== 'Archived' && (
-                                  <button
-                                    className="btn btn-sm btn-secondary"
-                                    style={{ padding: '2px 5px', fontSize: '0.72rem' }}
-                                    onClick={() => handleOpenModerationModal(r, 4)}
-                                    title="Archive Historical Deed"
-                                  >
-                                    Archive
-                                  </button>
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* =====================================================================
-              VIEW 4: BATCH CSV INGESTION (RETIRED)
-              ===================================================================== */}
           {activeTab === 'import' && (
             <div>
               <div className="flash-banner" style={{ background: '#FAF5FF', borderColor: '#E9D5FF', color: '#3C096C', marginBottom: '1.5rem', padding: '1.25rem', borderRadius: '12px' }}>
@@ -2288,7 +1918,7 @@ export const App = () => {
                   All land price valuations and comparables are now sourced from grounded AI market research, verified broker surveys, and direct seller listings with title verification.
                 </p>
                 <div style={{ display: 'flex', gap: '0.75rem' }}>
-                  <button className="btn btn-primary" type="button" onClick={() => setActiveTab('price-research')}>Go to Price Research</button>
+                  <button className="btn btn-primary" type="button" onClick={() => setActiveTab('valuations')}>Go to Price Research</button>
                   <button className="btn btn-secondary" type="button" onClick={() => setActiveTab('marketplace')}>Review Listings</button>
                 </div>
               </div>
@@ -2998,9 +2628,11 @@ export const App = () => {
           {/* =====================================================================
               VIEW: PROVIDER HEALTH & INTEGRATIONS MONITORING
               ===================================================================== */}
-          {activeTab === 'providers' && (
-            <ProviderHealthView />
-          )}
+          {activeTab === 'valuations' && <ValuationDatabaseView />}
+
+
+          {activeTab === 'app-versions' && <AppVersionManagementView />}
+          {activeTab === 'monetization' && <UsageMonetizationView />}
 
           {activeTab === 'settings' && (
             <div className="panel-card">
@@ -3566,86 +3198,6 @@ export const App = () => {
         </div>
       )}
 
-      {/* =========================================================================
-          MODAL: ADMIN API KEY CONFIGURATION
-          ========================================================================= */}
-      {isAdminKeyModalOpen && (
-        <div className="modal-backdrop">
-          <div className="modal-dialog" style={{ maxWidth: '440px' }}>
-            <div className="modal-header">
-              <h3>Admin API Key Configuration</h3>
-              <button
-                onClick={() => setIsAdminKeyModalOpen(false)}
-                style={{ background: 'none', border: 'none', fontSize: '1.2rem', cursor: 'pointer', color: '#64748b' }}
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="modal-body">
-              <p style={{ color: '#475569', fontSize: '0.8125rem', lineHeight: 1.5, marginBottom: '1rem' }}>
-                Protected operations (Batch CSV ingestion and record moderation) require administrative authentication via the <code>X-Admin-Key</code> header.
-              </p>
-
-              <div className="form-group">
-                <label className="form-label">Administrative API Key</label>
-                <input
-                  type="password"
-                  className="text-input"
-                  style={{ width: '100%' }}
-                  placeholder="Enter administrative API key..."
-                  value={adminKeyInput}
-                  onChange={(e) => setAdminKeyInput(e.target.value)}
-                />
-              </div>
-
-              <div style={{ background: '#f8fafc', padding: '0.75rem', borderRadius: '4px', border: '1px solid #e2e8f0', fontSize: '0.75rem', color: '#64748b' }}>
-                Key is securely stored in your browser's session storage and cleared when you close the tab.
-              </div>
-            </div>
-
-            <div className="modal-footer">
-              {adminKey && (
-                <button
-                  type="button"
-                  className="btn btn-sm btn-danger"
-                  style={{ marginRight: 'auto' }}
-                  onClick={() => {
-                    api.setAdminKey('');
-                    setAdminKey('');
-                    setAdminKeyInput('');
-                    setIsAdminKeyModalOpen(false);
-                    setNotification('Admin API Key cleared from session.');
-                    setTimeout(() => setNotification(null), 3000);
-                  }}
-                >
-                  Clear Key
-                </button>
-              )}
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setIsAdminKeyModalOpen(false)}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => {
-                  api.setAdminKey(adminKeyInput);
-                  setAdminKey(adminKeyInput.trim());
-                  setIsAdminKeyModalOpen(false);
-                  setNotification('Admin API Key saved successfully in session.');
-                  setTimeout(() => setNotification(null), 3000);
-                }}
-              >
-                Save Key
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

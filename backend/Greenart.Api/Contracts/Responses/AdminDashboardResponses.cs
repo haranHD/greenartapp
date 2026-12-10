@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Greenart.Api.Models;
 
 namespace Greenart.Api.Contracts.Responses;
@@ -71,10 +72,13 @@ public sealed class AdminUserItemDto
     public string Email { get; set; } = string.Empty;
     public string FullName { get; set; } = string.Empty;
     public string? PhoneNumber { get; set; }
+    [JsonConverter(typeof(JsonStringEnumConverter<UserRole>))]
     public UserRole Role { get; set; }
+    [JsonConverter(typeof(JsonStringEnumConverter<AccountStatus>))]
     public AccountStatus AccountStatus { get; set; }
     public bool IsEmailVerified { get; set; }
     public bool IsSellerVerified { get; set; }
+    [JsonConverter(typeof(JsonStringEnumConverter<SellerType>))]
     public SellerType SellerType { get; set; }
     public DateTime CreatedAtUtc { get; set; }
     public DateTime? LastLoginAtUtc { get; set; }

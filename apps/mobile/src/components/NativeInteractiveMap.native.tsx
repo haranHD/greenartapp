@@ -18,8 +18,6 @@ export interface NativeInteractiveMapProps {
   circleRadius?: number;
 }
 
-const DEFAULT_GOOGLE_MAPS_KEY = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY || 'AIzaSyB8mXEv9un7VEaew89x8VFO5qDAdK1CrW4';
-
 export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
   targetLat,
   targetLng,
@@ -39,7 +37,7 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
   const [hasError, setHasError] = useState(false);
   const isInternalUpdateRef = useRef(false);
 
-  const effectiveKey = apiKey || process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY || DEFAULT_GOOGLE_MAPS_KEY;
+  const effectiveKey = apiKey || process.env.EXPO_PUBLIC_GOOGLE_MAPS_WEBVIEW_KEY || '';
   const mapHeight = style?.height || height || 420;
 
   // Sync coordinates into the WebView without reloading the page
@@ -198,7 +196,7 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
     }
   </style>
 
-  ${effectiveKey ? `<script src="https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(effectiveKey)}&libraries=places,geometry"></script>` : ''}
+  ${effectiveKey ? `<script src="https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(effectiveKey)}&libraries=geometry"></script>` : ''}
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 </head>
 <body>
@@ -583,7 +581,7 @@ const styles = StyleSheet.create({
     fontSize: 16,
   },
   loadingOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(250, 245, 255, 0.85)',
     alignItems: 'center',
     justifyContent: 'center',

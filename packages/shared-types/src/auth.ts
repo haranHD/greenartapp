@@ -1,4 +1,5 @@
 export interface UserProfile {
+  hasPassword?: boolean;
   id: string;
   email: string;
   fullName: string;

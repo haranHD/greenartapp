@@ -1,4 +1,7 @@
-import type { LiveMarketPrice } from '@greenart/shared-types';
+import type { DailyValuationUsage, DayPassTransaction } from '@greenart/shared-types';
+import { connection, MobileApiError, safeApiFailure } from './apiErrors';
+import type { AppPlatform } from '@greenart/shared-types';
+import type { DocumentSubmission, DocumentType, LiveMarketPrice } from '@greenart/shared-types';
 
 export interface BrokerPriceRange {
   researchId: string; locality: string; district: string; landUsage: string; roadAccess: string;
@@ -124,6 +127,7 @@ export interface AreaValuationResponse {
   categories: AreaCategoryResult[];
   isSynthetic?: boolean;
   researchDate?: string | null;
+  cacheStatus?: 'Saved' | 'OlderResearch' | null;
   currency?: string | null;
   priceBasis?: string | null;
   developmentAssessment?: DevelopmentAssessment | null;
@@ -169,7 +173,7 @@ import { Platform, NativeModules } from 'react-native';
 import Constants from 'expo-constants';
 
 import type { MarketplaceListing, SellerStatusDto, SellerType } from '@greenart/shared-types';
-import { LandUsageType, ListingStatus, SellerStatus, SellerType as SellerTypeEnum } from '@greenart/shared-types';
+import { LandUsageType, ListingStatus, normalizeListingStatus, normalizeListingSaleStatus, SellerStatus, SellerType as SellerTypeEnum } from '@greenart/shared-types';
 
 const toBackendSellerType = (value: SellerType | string | number): number => {
   if (typeof value === 'number') return value;
@@ -251,6 +255,51 @@ const toBackendLandUsage = (value: string | number): number => {
   }
 };
 
+export interface PropertyDraftFields {
+  title: string;
+  description?: string;
+  landUsage: string;
+  area: number;
+  areaUnit?: string | number;
+  askingPriceTotal: number;
+  negotiable?: boolean;
+  pricingNotes?: string;
+  latitude: number;
+  longitude: number;
+  locality: string;
+  village?: string;
+  taluk?: string;
+  district: string;
+  state?: string;
+  streetAddress?: string;
+  landmark?: string;
+  surveyNumber?: string;
+  landClassification?: string;
+  sellerRelationship?: string;
+  roadAccess?: string;
+  roadWidthFeet?: number;
+  roadFrontageFeet?: number;
+  waterAvailable?: boolean;
+  electricityAvailable?: boolean;
+  fenced?: boolean;
+  plotDimensions?: string;
+  approvalDetails?: string;
+  version?: number;
+  creationRequestId?: string;
+  savePrivately?: boolean;
+}
+
+export interface SellerPropertyDraft extends Omit<PropertyDraftFields, 'area' | 'areaUnit' | 'landUsage' | 'version'> {
+  id: string;
+  version: number;
+  landUsage: LandUsageType;
+  enteredArea: number;
+  enteredAreaUnit: number | string;
+  extentCent: number;
+  status: ListingStatus;
+  media: { id: string; kind: number | string; contentType: string; isCover: boolean }[];
+}
+
 const toBackendAreaUnit = (value?: string | number): number => {
   if (typeof value === 'number') return value;
   switch (value) {
@@ -274,30 +323,6 @@ const extractApiErrorMessage = (body: any, fallback: string): string => {
     if (Array.isArray(firstList) && typeof firstList[0] === 'string') return firstList[0];
   }
   return fallback;
-};
-
-const normalizeListingStatus = (raw: unknown): ListingStatus => {
-  if (typeof raw === 'string') {
-    const trimmed = raw.trim();
-    if (trimmed === 'PendingReview' || trimmed === '1') return ListingStatus.PendingReview;
-    if (trimmed === 'Active' || trimmed === '2') return ListingStatus.Active;
-    if (trimmed === 'Rejected' || trimmed === '3' || trimmed === 'Suspended' || trimmed === '7') return ListingStatus.Rejected;
-    if (trimmed === 'Sold' || trimmed === '4') return ListingStatus.Sold;
-    return ListingStatus.Draft;
-  }
-  switch (raw) {
-    case 1:
-      return ListingStatus.PendingReview;
-    case 2:
-      return ListingStatus.Active;
-    case 3:
-    case 7:
-      return ListingStatus.Rejected;
-    case 4:
-      return ListingStatus.Sold;
-    default:
-      return ListingStatus.Draft;
-  }
 };
 
 const normalizeLandUsage = (raw: unknown): LandUsageType => {
@@ -348,6 +373,10 @@ function toMarketplaceListing(response: LegacyListingResponse): MarketplaceListi
     images: Array.isArray(images) ? images : [],
     documentsAvailable: Array.isArray(documentsAvailable) ? documentsAvailable : [],
   };
+}
+
+export class ValuationRequestError extends Error {
+  constructor(public readonly code: string | undefined, message: string) { super(message); }
 }
 
 export class ApiUnavailableError extends Error {
@@ -606,28 +635,33 @@ export interface HealthStatusResponse {
   };
 }
 
-const getApiBaseUrl = (): string => {
-  const envUrl = (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_API_URL) ? process.env.EXPO_PUBLIC_API_URL : '';
+const apiAddress = /^(https?):\/\/([a-z0-9.-]+|\[[a-f0-9:]+\])(?::\d{1,5})?(?:\/[a-z0-9_./-]*)?$/i;
+const development = typeof __DEV__ !== 'undefined' && __DEV__;
 
-  // 1. Web browser runtime: use window.location
-  if (Platform.OS === 'web') {
-    if (envUrl && !envUrl.includes('localhost') && !envUrl.includes('127.0.0.1')) {
-      return envUrl;
+const getApiBaseUrl = (): string => {
+  const hostedApi = 'https://greenartapp-1.onrender.com/api/v1';
+  const configured = process.env.EXPO_PUBLIC_API_URL?.trim() || '';
+  const host = Platform.OS === 'web' && typeof window !== 'undefined' ? window.location.hostname : '';
+  const localBrowser = ['localhost', '127.0.0.1', '[::1]'].includes(host);
+  let envUrl = '';
+  if (configured) {
+    const address = apiAddress.exec(configured);
+    if (!address) throw new Error('Configure a GreenArt API URL without credentials or query parameters.');
+    const [, protocol, hostname] = address;
+    const configuredLoopback = ['localhost', '127.0.0.1', '[::1]', '10.0.2.2'].includes(hostname.toLowerCase());
+    if (protocol.toLowerCase() === 'https' || development || (localBrowser && configuredLoopback)) {
+      envUrl = configured.replace(/\/$/, '');
     }
-    if (typeof window !== 'undefined' && window.location && window.location.hostname) {
-      const host = window.location.hostname;
-      if (host.includes('vercel.app')) {
-        return 'https://greenartapp-1.onrender.com/api/v1';
-      }
-      return `http://${host}:5039/api/v1`;
-    }
-    return envUrl || 'http://localhost:5039/api/v1';
+    if (development && configuredLoopback && Platform.OS !== 'web') envUrl = '';
   }
 
-  // 2. Native runtime (Physical Device in Expo Go or Emulator):
-  // If explicitly configured with a non-localhost remote URL (Render, AWS, domain), use it
-  if (envUrl && !envUrl.includes('localhost') && !envUrl.includes('127.0.0.1') && !envUrl.includes('10.0.2.2')) {
-    return envUrl;
+  if (Platform.OS === 'web') {
+    if (envUrl) return envUrl;
+    return localBrowser || (development && host) ? `http://${host}:5039/api/v1` : hostedApi;
+  }
+
+  if (!development || envUrl) {
+    return envUrl || hostedApi;
   }
 
   // 3. Physical phone in Expo Go: auto-detect host computer IP from Metro bundle URL or Expo Constants
@@ -671,11 +705,10 @@ const getApiBaseUrl = (): string => {
     if (isEmulator) {
       return 'http://10.0.2.2:5039/api/v1';
     }
-    // Physical Android device in Expo Go (cellular 4G or external WiFi): connect to live cloud backend
-    return 'https://greenartapp-1.onrender.com/api/v1';
+    return hostedApi;
   }
 
-  return envUrl || 'https://greenartapp-1.onrender.com/api/v1';
+  return hostedApi;
 };
 
 class MobileApiClient {
@@ -683,11 +716,15 @@ class MobileApiClient {
 
   public getBaseUrl(): string {
     if (this.activeBaseUrl) return this.activeBaseUrl;
-    if (Platform.OS === 'web' && typeof window !== 'undefined' && window.sessionStorage) {
-      const saved = window.sessionStorage.getItem('greenart_custom_api_url');
-      if (saved) {
-        this.activeBaseUrl = saved;
-        return saved;
+    if (development && Platform.OS === 'web' && typeof window !== 'undefined') {
+      try {
+        const saved = window.sessionStorage.getItem('greenart_custom_api_url');
+        if (saved && apiAddress.test(saved)) {
+          this.activeBaseUrl = saved;
+          return saved;
+        }
+      } catch {
+        // Session storage may be blocked by browser settings.
       }
     }
     this.activeBaseUrl = getApiBaseUrl();
@@ -696,18 +733,24 @@ class MobileApiClient {
 
   public setBaseUrl(url: string): void {
     let clean = url.trim();
+    if (!apiAddress.test(clean) || (!development && !clean.toLowerCase().startsWith('https://'))) {
+      throw new Error('Enter a valid GreenArt API address without credentials or query parameters.');
+    }
     if (clean.endsWith('/')) clean = clean.slice(0, -1);
     if (!clean.endsWith('/api/v1') && !clean.includes('/api/')) {
       clean = `${clean}/api/v1`;
     }
     this.activeBaseUrl = clean;
-    if (Platform.OS === 'web' && typeof window !== 'undefined' && window.sessionStorage) {
+    if (development && Platform.OS === 'web' && typeof window !== 'undefined') {
       try { window.sessionStorage.setItem('greenart_custom_api_url', clean); } catch { }
     }
   }
 
   public async testUrl(url: string): Promise<{ success: boolean; message: string }> {
     let clean = url.trim();
+    if (!apiAddress.test(clean) || (!development && !clean.toLowerCase().startsWith('https://'))) {
+      return { success: false, message: 'Enter a valid GreenArt API address without credentials or query parameters.' };
+    }
     if (clean.endsWith('/')) clean = clean.slice(0, -1);
     if (!clean.endsWith('/api/v1') && !clean.includes('/api/')) {
       clean = `${clean}/api/v1`;
@@ -719,50 +762,57 @@ class MobileApiClient {
       if (resp.ok || resp.status === 200 || resp.status === 503) {
         return { success: true, message: `Connected! Response received in ${elapsed}ms.` };
       }
-      return { success: false, message: `Server replied with HTTP ${resp.status}.` };
+      return { success: false, message: 'The service is temporarily unavailable.' };
     } catch (err: any) {
-      return { success: false, message: `Connection failed: ${err?.message || 'Host unreachable'}` };
+      return { success: false, message: 'Could not connect. Check your connection and try again.' };
     }
   }
 
   private async doFetch(url: string, options: RequestInit = {}, timeoutMs: number): Promise<Response> {
+    if (connection.isOffline()) throw new MobileApiError('offline');
     const controller = new AbortController();
     const callerSignal = options.signal;
     const abort = () => controller.abort();
     if (callerSignal?.aborted) controller.abort();
     callerSignal?.addEventListener('abort', abort, { once: true });
-    const timeoutId = setTimeout(abort, timeoutMs);
+    let timedOut = false;
+    const timeoutId = setTimeout(() => { timedOut = true; abort(); }, timeoutMs);
     try {
-      return await fetch(url, { ...options, signal: controller.signal });
+      const response = await fetch(url, { ...options, signal: controller.signal });
+      if (response.ok) {
+        if (url.endsWith('/health') || connection.issue() === 'service') connection.publish(null);
+        return response;
+      }
+      if ([502, 503, 504].includes(response.status)) connection.publish('service');
+      const rawBody = await response.json().catch(() => null);
+      const safe = safeApiFailure(response.status, rawBody, url);
+      // Replace upstream errors before older feature code can read raw JSON or HTTP reason phrases.
+      return new Response(JSON.stringify(safe), { status: response.status, headers: { 'Content-Type': 'application/json' } });
+    } catch (error) {
+      if (callerSignal?.aborted) throw error;
+      if (connection.isOffline()) throw new MobileApiError('offline');
+      if (timedOut || (error instanceof Error && error.name === 'AbortError')) throw new MobileApiError('timeout');
+      if (error instanceof TypeError || (error instanceof Error && /network request failed|failed to fetch|load failed/i.test(error.message))) {
+        connection.publish('service');
+        throw new MobileApiError('unreachable');
+      }
+      throw new MobileApiError('unexpected');
     } finally {
       clearTimeout(timeoutId);
       callerSignal?.removeEventListener('abort', abort);
     }
   }
 
-  private async fetchWithTimeout(urlPathOrFull: string, options: RequestInit = {}, timeoutMs?: number): Promise<Response> {
-    const primaryBase = this.getBaseUrl();
-    const isFullUrl = urlPathOrFull.startsWith('http');
-    const primaryUrl = isFullUrl
-      ? urlPathOrFull
-      : `${primaryBase}${urlPathOrFull.startsWith('/') ? '' : '/'}${urlPathOrFull}`;
-    const effectiveTimeout = timeoutMs ?? (primaryBase.includes('onrender.com') ? 35000 : 5000);
+  private fetchWithTimeout(path: string, options: RequestInit = {}, timeoutMs?: number): Promise<Response> {
+    const base = this.getBaseUrl();
+    const url = path.startsWith('http') ? path : `${base}${path.startsWith('/') ? '' : '/'}${path}`;
+    return this.doFetch(url, options, timeoutMs ?? (base.includes('onrender.com') ? 35000 : 5000));
+  }
 
-    try {
-      return await this.doFetch(primaryUrl, options, effectiveTimeout);
-    } catch (primaryErr: any) {
-      // Keep requests on the configured environment. An uncertain OTP send must
-      // never be replayed against another backend or replace the active API URL.
-      const isNetFailed = primaryErr?.message?.includes('Network request failed') ||
-        primaryErr?.message?.includes('Failed to fetch') ||
-        primaryErr?.name === 'TypeError';
-
-      if (isNetFailed) {
-        throw new Error(`Cannot reach API at ${primaryBase}. Check that backend is running and phone is on the same network.`);
-      }
-
-      throw primaryErr;
-    }
+  async getAppVersionPolicy(platform: AppPlatform, signal?: AbortSignal): Promise<unknown> {
+    const response = await this.fetchWithTimeout(`/app-versions/${platform}`, { signal, cache: 'no-store' }, 5000);
+    if (!response.ok) throw new ApiUnavailableError('Unable to check for an app update.');
+    return (await response.json()).policy;
   }
 
   async getHealth(): Promise<HealthStatusResponse> {
@@ -863,26 +913,70 @@ class MobileApiClient {
     return normalizeSellerStatusDto(body);
   }
 
-  async getAreaValuation(pin: ConfirmedPin, token: string, signal?: AbortSignal, refresh = false): Promise<AreaValuationResponse> {
-    try {
-      const response = await this.fetchWithTimeout('/estimates/area-market', {
-        method: 'POST', signal,
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ latitude: pin.latitude, longitude: pin.longitude, location: pin.location, includeIndustrial: true, refresh }),
-      }, 185000);
-      return this.readAreaValuation(response, pin, false);
-    } catch (err: any) {
-      if (signal?.aborted || err instanceof ApiUnavailableError) {
-        throw err;
-      }
-      if (err?.name === 'AbortError') {
-        throw new ApiUnavailableError('The valuation request timed out. Please try again.');
-      }
-      if (err?.message?.includes('Cannot reach API') || err?.message?.includes('Network request failed') || err?.message?.includes('Failed to fetch')) {
-        throw new ApiUnavailableError('Unable to connect. Please check your internet connection.');
-      }
-      throw new ApiUnavailableError('Live market valuation is temporarily unavailable. Please try again later.');
+  async getAreaValuation(pin: ConfirmedPin, token: string, signal?: AbortSignal, idempotencyKey?: string): Promise<AreaValuationResponse> {
+    const response = await this.fetchWithTimeout('/estimates/area-market', {
+      method: 'POST', signal,
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ latitude: pin.latitude, longitude: pin.longitude, location: pin.location,
+        includeIndustrial: true, acceptOlderResearch: true, idempotencyKey }),
+    }, 185000);
+    return this.readAreaValuation(response, pin, false);
+  }
+
+  private async accountRequest<T>(path: string, body?: object, token?: string, signal?: AbortSignal): Promise<T> {
+    const response = await this.fetchWithTimeout(path, {
+      signal, method: body ? 'POST' : 'GET',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    }, 15000);
+    const payload = await response.json().catch(() => null);
+    if (!response.ok) throw new ApiUnavailableError(extractApiErrorMessage(payload, 'This action is temporarily unavailable.'));
+    return payload as T;
+  }
+
+  getDailyUsage(token: string, signal?: AbortSignal) {
+    return this.accountRequest<DailyValuationUsage>('/estimates/usage', undefined, token, signal);
+  }
+
+  getPaymentHistory(token: string) {
+    return this.accountRequest<{ items: DayPassTransaction[] }>('/valuation-payments', undefined, token);
+  }
+
+  startDayPassCheckout(token: string, provider: 'android' | 'ios', product: string) {
+    return this.accountRequest<{ checkoutId: string }>('/valuation-payments/checkout', { provider, product }, token);
+  }
+
+  cancelDayPassCheckout(token: string, checkoutId: string) {
+    return this.accountRequest<void>(`/valuation-payments/checkout/${encodeURIComponent(checkoutId)}/cancel`, {}, token);
+  }
+
+  verifyDayPass(token: string, provider: 'android' | 'ios', product: string, purchaseReference: string) {
+    return this.accountRequest<{ state: DayPassTransaction['state'] }>('/valuation-payments/verify',
+      { provider, product, purchaseReference }, token);
+  }
+
+  async requestPasswordRecovery(email: string) {
+    const response = await this.accountRequest<unknown>('/auth/forgot-password', { email });
+    if (!response || typeof response !== 'object' || Array.isArray(response)) {
+      throw new ApiUnavailableError('Could not confirm the code request. Please try again.');
     }
+    const { expiresIn, resendAfter } = response as Record<string, unknown>;
+    const readSeconds = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+      ? value : undefined;
+    return { expiresIn: readSeconds(expiresIn), resendAfter: readSeconds(resendAfter) };
+  }
+
+  verifyPasswordRecovery(email: string, otp: string) {
+    return this.accountRequest<{ recoveryToken: string; expiresIn: number }>('/auth/forgot-password/verify', { email, otp });
+  }
+
+  resetPassword(email: string, recoveryToken: string, newPassword: string, confirmPassword: string) {
+    return this.accountRequest<void>('/auth/reset-password', { email, recoveryToken, newPassword, confirmPassword });
+  }
+
+  deleteAccount(token: string, credentials: { password?: string; googleIdToken?: string }) {
+    return this.accountRequest<void>('/me/delete', credentials, token);
   }
 
   async getDevelopmentAreaValuation(pin: ConfirmedPin, signal?: AbortSignal): Promise<AreaValuationResponse> {
@@ -898,20 +992,8 @@ class MobileApiClient {
 
   private async readAreaValuation(response: Response, pin: ConfirmedPin, synthetic: boolean): Promise<AreaValuationResponse> {
     if (!response.ok) {
-      if (response.status === 401) {
-        throw new ApiUnavailableError('Sign in again to check market prices.');
-      }
-      if (response.status === 409) {
-        throw new ApiUnavailableError('A valuation request for this location is already in progress. Please wait.');
-      }
-      if (response.status === 504) {
-        throw new ApiUnavailableError('The valuation request timed out. Please try again.');
-      }
-      if ([402, 429, 502, 503].includes(response.status) || response.status >= 500) {
-        throw new ApiUnavailableError('Live market valuation is temporarily unavailable. Please try again later.');
-      }
       const body = await response.json().catch(() => null);
-      throw new ApiUnavailableError(body?.error || 'Live market valuation is temporarily unavailable. Please try again later.');
+      throw new ValuationRequestError(body?.code, extractApiErrorMessage(body, 'Valuation is temporarily unavailable.'));
     }
     const result = await response.json() as AreaValuationResponse;
     const validRate = (rate: AreaRate | null) => rate != null &&
@@ -925,7 +1007,10 @@ class MobileApiClient {
       (!!row.low && !!row.central && !!row.high && row.low.perCent < row.high.perCent &&
         (['perCent', 'perSqFt', 'perAcre'] as const).every(unit => row.low![unit] <= row.central![unit] && row.central![unit] <= row.high![unit]) &&
         ['Low', 'Moderate', 'High'].includes(row.reliability ?? ''));
+    const olderResearch = result?.cacheStatus === 'OlderResearch';
     if ((result?.isSynthetic === true) !== synthetic ||
+      (olderResearch && (synthetic || !result.researchDate ||
+        !Array.isArray(result.categories) || !result.categories.some(row => row?.status === 'Available' && (row.usableComparablesCount ?? 0) > 0))) ||
       !Number.isFinite(result?.selectedLocation?.latitude) || !Number.isFinite(result?.selectedLocation?.longitude) ||
       Math.abs(result.selectedLocation.latitude - pin.latitude) > 1e-5 || Math.abs(result.selectedLocation.longitude - pin.longitude) > 1e-5 ||
       !Array.isArray(result.categories) || result.categories.length !== AREA_CATEGORIES.length ||
@@ -934,7 +1019,8 @@ class MobileApiClient {
         ? !validRate(row.central) || (row.low != null && !validRate(row.low)) || (row.high != null && !validRate(row.high)) || !validAreaRange(row) ||
         !validPriceSource(row) ||
         !Number.isFinite(Date.parse(row.lastUpdatedUtc ?? '')) ||
-        (row.origin === 'Live' || row.origin === 'Fixture' ? row.expiresUtc != null :
+        (olderResearch ? row.origin !== 'Cache' || !Number.isFinite(Date.parse(row.expiresUtc ?? '')) :
+          row.origin === 'Live' || row.origin === 'Fixture' ? row.expiresUtc != null :
           !Number.isFinite(Date.parse(row.expiresUtc ?? '')) || Date.parse(row.expiresUtc!) <= Date.now())
         : !['Queued', 'Running', 'Unavailable'].includes(row.status) || row.central != null || row.low != null || row.high != null)))
       throw new ApiUnavailableError('The area valuation response could not be verified.');
@@ -1014,7 +1100,7 @@ class MobileApiClient {
     const query = new URLSearchParams({ latitude: String(latitude), longitude: String(longitude), landUsage: String(landUsage), roadAccess });
     if (area != null && Number.isFinite(area) && area > 0) { query.set('area', String(area)); query.set('areaUnit', areaUnit || 'Cent'); }
     const response = await this.fetchWithTimeout(`/pricing/market-range?${query}`, { signal, headers: { Accept: 'application/json' } }, 10000);
-    if (response.status === 404) throw new ApiUnavailableError('Pricing requires the updated backend. Restart the backend, then retry pricing.');
+    if (response.status === 404) throw new ApiUnavailableError('Price research is temporarily unavailable.');
     if (!response.ok) throw new ApiUnavailableError('Price research is temporarily unavailable.');
     const result = await response.json();
     validateMarketPriceRange(result.range);
@@ -1059,7 +1145,7 @@ class MobileApiClient {
         }),
       }, 45000);
     } catch (error: any) {
-      if (error?.name === 'AbortError') {
+      if (error instanceof MobileApiError && error.kind === 'timeout') {
         throw new ApiUnavailableError('Valuation took too long. Please retry the calculation.');
       }
       throw new ApiUnavailableError('Could not reach the server. Please try again.');
@@ -1445,33 +1531,8 @@ class MobileApiClient {
     return await response.json();
   }
 
-  public async changePassword(
-    currentPassword: string,
-    newPassword: string,
-    accessToken?: string
-  ): Promise<void> {
-    const response = await this.fetchWithTimeout(
-      '/auth/change-password',
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-        },
-        body: JSON.stringify({ currentPassword, newPassword }),
-      },
-      10000
-    );
-
-    if (!response.ok) {
-      let errMsg = 'Failed to update password.';
-      try {
-        const errJson = await response.json();
-        errMsg = errJson.error || errJson.message || errMsg;
-      } catch { }
-      throw new Error(errMsg);
-    }
+  public async changePassword(currentPassword: string, newPassword: string, confirmPassword: string, accessToken: string) {
+    await this.accountRequest<void>('/auth/change-password', { currentPassword, newPassword, confirmPassword }, accessToken);
   }
 
   public async browsePublicProperties(params?: {
@@ -1534,12 +1595,12 @@ class MobileApiClient {
     }));
   }
 
-  public async getSellerProperties(accessToken: string): Promise<(MarketplaceListing & { version?: number; saleStatus?: string })[]> {
+  public async getSellerProperties(accessToken: string): Promise<MarketplaceListing[]> {
     if (!accessToken || !accessToken.includes('.')) return [];
     const response = await this.fetchWithTimeout('/sellers/me/properties?pageSize=50', {
       headers: { Accept: 'application/json', Authorization: `Bearer ${accessToken}` },
     }, 10000);
-    if (!response.ok) return [];
+    if (!response.ok) throw new ApiUnavailableError('Unable to load your property listings.');
     const page = await response.json();
     const items: any[] = Array.isArray(page?.items) ? page.items : [];
     const baseRoot = this.getBaseUrl().replace(/\/api\/v1$/, '');
@@ -1568,7 +1629,7 @@ class MobileApiClient {
       rejectionReason: item.rejectionReason || undefined,
       moderationNotes: item.moderationNotes || undefined,
       version: Number(item.version ?? 1),
-      saleStatus: item.saleStatus,
+      saleStatus: normalizeListingSaleStatus(item.saleStatus),
       images: Array.isArray(item.media)
         ? item.media.filter((m: any) => m.kind === 'Photo' || m.kind === 0).map((m: any) => `${baseRoot}${m.url}`)
         : [],
@@ -1578,30 +1639,29 @@ class MobileApiClient {
     }));
   }
 
-  public async createPropertyDraft(
-    payload: {
-      title: string;
-      description?: string;
-      landUsage: string;
-      area: number;
-      areaUnit?: string;
-      askingPriceTotal: number;
-      negotiable?: boolean;
-      latitude: number;
-      longitude: number;
-      locality: string;
-      taluk?: string;
-      district: string;
-      state?: string;
-      streetAddress?: string;
-      surveyNumber?: string;
-      roadWidthFeet?: number;
-      waterAvailable?: boolean;
-    },
-    accessToken: string
-  ): Promise<any> {
-    const response = await this.fetchWithTimeout('/properties', {
-      method: 'POST',
+  public async getSellerPropertyDraft(id: string, accessToken: string): Promise<SellerPropertyDraft> {
+    const response = await this.fetchWithTimeout(`/sellers/me/properties/${encodeURIComponent(id)}`, {
+      headers: { Accept: 'application/json', Authorization: `Bearer ${accessToken}` },
+    }, 12000);
+    const body = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new ApiUnavailableError(extractApiErrorMessage(body, 'Unable to open your property listing.'));
+    }
+    return { ...body, landUsage: normalizeLandUsage(body.landUsage), status: normalizeListingStatus(body.status) };
+  }
+
+  public createPropertyDraft(payload: PropertyDraftFields, accessToken: string) {
+    return this.writePropertyDraft('/properties', 'POST', payload, accessToken);
+  }
+
+  public updatePropertyDraft(id: string, payload: PropertyDraftFields, accessToken: string) {
+    return this.writePropertyDraft(`/properties/${encodeURIComponent(id)}`, 'PATCH', payload, accessToken);
+  }
+
+  private async writePropertyDraft(path: string, method: 'POST' | 'PATCH', payload: PropertyDraftFields,
+    accessToken: string): Promise<SellerPropertyDraft> {
+    const response = await this.fetchWithTimeout(path, {
+      method,
       headers: {
         'Content-Type': 'application/json',
         Accept: 'application/json',
@@ -1615,9 +1675,9 @@ class MobileApiClient {
     }, 12000);
     const body = await response.json().catch(() => null);
     if (!response.ok) {
-      throw new ApiUnavailableError(extractApiErrorMessage(body, 'Unable to create property draft.'));
+      throw new ApiUnavailableError(extractApiErrorMessage(body, 'Unable to save your property listing.'));
     }
-    return body;
+    return { ...body, landUsage: normalizeLandUsage(body.landUsage), status: normalizeListingStatus(body.status) };
   }
 
   public async submitPropertyForReview(id: string, accessToken: string): Promise<any> {
@@ -1652,6 +1712,37 @@ class MobileApiClient {
       throw new ApiUnavailableError(body?.error || 'Unable to update property sale status.');
     }
     return body;
+  }
+
+  async getTitleDocuments(token: string, page: number, signal?: AbortSignal): Promise<{ items: DocumentSubmission[]; hasMore: boolean }> {
+    const response = await this.fetchWithTimeout(`/documents?page=${page}`, {
+      signal,
+      headers: { Authorization: `Bearer ${token}` },
+    }, 12000);
+    if (!response.ok) throw new ApiUnavailableError('Could not load your title documents.');
+    return response.json();
+  }
+
+  async uploadTitleDocument(token: string, file: { uri: string; name: string; file?: File },
+    details: { documentType: DocumentType; surveyNumber: string; locality: string; district: string }): Promise<void> {
+    const body = new FormData();
+    if (Platform.OS === 'web') {
+      const blob = file.file ?? await (await fetch(file.uri)).blob();
+      body.append('file', blob, file.name);
+    } else {
+      body.append('file', { uri: file.uri, name: file.name, type: 'application/pdf' } as any);
+    }
+    body.append('documentType', details.documentType);
+    for (const field of ['surveyNumber', 'locality', 'district'] as const) {
+      if (details[field].trim()) body.append(field, details[field].trim());
+    }
+    const response = await this.fetchWithTimeout('/documents', {
+      method: 'POST', headers: { Authorization: `Bearer ${token}` }, body,
+    }, 30000);
+    if (!response.ok) {
+      const error = await response.json().catch(() => null);
+      throw new ApiUnavailableError(error?.error || 'Could not submit the document.');
+    }
   }
 
   public async uploadPropertyMedia(

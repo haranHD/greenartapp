@@ -21,6 +21,8 @@ public sealed class LocationHintDto
 
 public sealed class AreaMarketEstimateRequest
 {
+    public Guid? IdempotencyKey { get; set; }
+
     [Range(-90.0, 90.0, ErrorMessage = "Latitude must be between -90 and 90.")]
     public double Latitude { get; set; }
 
@@ -31,5 +33,6 @@ public sealed class AreaMarketEstimateRequest
     public bool IncludeIndustrial { get; set; }
     public bool IncludeDiagnostics { get; set; }
     public bool Refresh { get; set; }
+    public bool AcceptOlderResearch { get; set; }
     public LocationHintDto? Location { get; set; }
 }

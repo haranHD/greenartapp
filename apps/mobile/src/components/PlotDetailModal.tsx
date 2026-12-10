@@ -8,7 +8,6 @@ import {
   Image,
   TouchableOpacity,
   StyleSheet,
-  Alert,
 } from 'react-native';
 import { MarketplaceListing, ListingEnquiry } from '@greenart/shared-types';
 

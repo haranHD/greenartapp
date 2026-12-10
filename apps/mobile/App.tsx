@@ -1,4 +1,9 @@
+import { randomUUID } from 'expo-crypto';
+import { ConnectionStatus } from './src/components/ConnectionStatus';
+import { PremiumDayPass, remainingChecksLabel } from './src/components/PremiumDayPass';
+import { connection } from './src/services/apiErrors';
 import { AppText as Text } from './src/components/AppText';
+import { AppUpdateGate } from './src/components/AppUpdateGate';
 import { AppFontLoader } from './src/components/AppFontLoader';
 import { DevelopmentValuationPreview } from './src/screens/DevelopmentValuationPreview';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
@@ -10,17 +15,17 @@ import {
   StatusBar,
   KeyboardAvoidingView,
   SafeAreaView,
-  ActivityIndicator,
   StyleSheet,
 } from 'react-native';
 import * as RN from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { UserProfile } from '@greenart/shared-types';
+import { DailyValuationUsage, UserProfile } from '@greenart/shared-types';
 import { authService, AuthState } from './src/services/auth';
 import { locationService } from './src/services/location';
 
 import {
   mobileApi,
+  ValuationRequestError,
   LandRecordDto,
   AREA_CATEGORY_LABELS,
   AreaCategoryResult,
@@ -56,7 +61,6 @@ import {
   EstimateStep,
   ValuationHistoryItem,
   MarketplaceListing,
-  DocumentSubmission,
   ValuationPdfReport,
   ListingEnquiry,
 } from './src/types';
@@ -133,6 +137,10 @@ const ErrorBoundary: any = SafeErrorBoundary;
 function GreenartMobileApp() {
   const insets = useSafeInsets();
   const [activeTab, setActiveTab] = useState<MobileTab>('home');
+  const [sellerWorkspaceVisited, setSellerWorkspaceVisited] = useState(false);
+  useEffect(() => {
+    if (activeTab === 'sell') setSellerWorkspaceVisited(true);
+  }, [activeTab]);
   const [previousTab, setPreviousTab] = useState<MobileTab>('home');
   const [estimateStep, setEstimateStep] = useState<EstimateStep>('selection');
 
@@ -198,9 +206,13 @@ function GreenartMobileApp() {
       }
     })();
 
+    const reconnect = connection.onRecovered(() => {
+      if (authService.getAccessToken()) void authService.initializeSession();
+    });
     return () => {
       isMounted = false;
       unsubscribe();
+      reconnect();
     };
   }, []);
 
@@ -261,6 +273,45 @@ function GreenartMobileApp() {
   const [localities, setLocalities] = useState<LocalityReference[]>([]);
   const [loadingLocalities, setLoadingLocalities] = useState<boolean>(false);
   const [backendHealth, setBackendHealth] = useState<HealthStatusResponse | null>(null);
+  const [dailyUsage, setDailyUsage] = useState<DailyValuationUsage | null>(null);
+  const [dayPassVisible, setDayPassVisible] = useState(false);
+  const usageOwner = useRef<string | null>(null);
+  const recentResults = useRef(new Map<string, AreaValuationResponse>());
+  const retryCheck = useRef<{ latitude: number; longitude: number; id: string } | null>(null);
+
+  async function refreshUsage(signal?: AbortSignal) {
+    const token = authService.getAccessToken();
+    if (!token) return;
+    try {
+      const result = await mobileApi.getDailyUsage(token, signal);
+      if (!signal?.aborted && token === authService.getAccessToken()) setDailyUsage(result);
+    } catch {
+      // A failed read cannot reset the server allowance.
+    }
+  }
+
+  useEffect(() => {
+    if (usageOwner.current !== (currentUser?.id ?? null)) {
+      usageOwner.current = currentUser?.id ?? null;
+      setDailyUsage(null);
+      setDayPassVisible(false);
+      recentResults.current.clear();
+      retryCheck.current = null;
+      setValuationHistory([]);
+      setEstimate(null);
+    }
+    if (!isAuthenticated || !currentUser) return;
+    const controller = new AbortController();
+    if (activeTab === 'estimate' || activeTab === 'profile' || activeTab === 'home')
+      void refreshUsage(controller.signal);
+    const recovered = connection.onRecovered(() => void refreshUsage(controller.signal));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    if (dailyUsage?.resetAt) {
+      const delay = Date.parse(dailyUsage.resetAt) - Date.now();
+      if (delay > 0 && delay < 86_500_000) timer = setTimeout(() => void refreshUsage(controller.signal), delay + 250);
+    }
+    return () => { controller.abort(); recovered(); if (timer) clearTimeout(timer); };
+  }, [isAuthenticated, currentUser?.id, activeTab, dailyUsage?.resetAt]);
 
   // Screen D: Server-Side Nearby Records State
   const [filterRecordSource, setFilterRecordSource] = useState<string>('All');
@@ -280,13 +331,14 @@ function GreenartMobileApp() {
   const calculationSeqRef = useRef<number>(0);
   const resolvedValuationPin = useRef<ConfirmedPin | null>(null);
   const valuationRequest = useRef<AbortController | null>(null);
+  const valuationInFlight = useRef<{ latitude: number; longitude: number } | null>(null);
   useEffect(() => () => valuationRequest.current?.abort(), []);
   const nearbySeqRef = useRef<number>(0);
 
   // Marketplace, Document Vault & Valuation PDF State
   const [marketplaceListings, setMarketplaceListings] = useState<MarketplaceListing[]>([]);
-  const [userSubmittedListings, setUserSubmittedListings] = useState<MarketplaceListing[]>([]);
-  const [vaultDocuments, setVaultDocuments] = useState<DocumentSubmission[]>([]);
+  const [sellerListings, setSellerListings] = useState<{ ownerId: string; items: MarketplaceListing[] } | null>(null);
+  const userSubmittedListings = sellerListings && sellerListings.ownerId === currentUser?.id ? sellerListings.items : [];
   const [selectedListing, setSelectedListing] = useState<MarketplaceListing | null>(null);
   const [detailModalVisible, setDetailModalVisible] = useState<boolean>(false);
   const [valuationPdfReport, setValuationPdfReport] = useState<ValuationPdfReport | null>(null);
@@ -300,46 +352,24 @@ function GreenartMobileApp() {
     setDetailModalVisible(true);
   };
 
-  const handleSaveListing = async (listing: MarketplaceListing) => {
+  const [sellerListingsLoading, setSellerListingsLoading] = useState(false);
+  const [sellerListingsError, setSellerListingsError] = useState<string | null>(null);
+  const sellerListingsRequest = useRef(0);
+  const refreshSellerListings = async () => {
     const token = authService.getAccessToken();
-    if (!token) {
-      alert('You must be signed in to create a listing.');
-      return false;
-    }
+    const ownerId = currentUser?.id;
+    if (!token || !token.includes('.') || !ownerId) return;
+    const request = ++sellerListingsRequest.current;
+    setSellerListingsLoading(true);
+    setSellerListingsError(null);
+    const isCurrentRequest = () => request === sellerListingsRequest.current && token === authService.getAccessToken();
     try {
-      const draft = await mobileApi.createPropertyDraft({
-        title: listing.title,
-        description: listing.description,
-        landUsage: String(listing.landUsage),
-        area: listing.extentCent,
-        areaUnit: 'Cents',
-        askingPriceTotal: listing.askingPriceTotal,
-        latitude: listing.coordinates.latitude,
-        longitude: listing.coordinates.longitude,
-        locality: listing.locality,
-        taluk: listing.taluk,
-        district: listing.district,
-        state: listing.state,
-        streetAddress: listing.streetAddress,
-        surveyNumber: listing.surveyNumber,
-        roadWidthFeet: listing.roadWidthFeet,
-      }, token);
-
-      if (listing.status === 'PendingReview' && draft?.id) {
-        await mobileApi.submitPropertyForReview(draft.id, token);
-      }
-
-      const refreshed = await mobileApi.getSellerProperties(token);
-      setUserSubmittedListings(refreshed);
-      alert(
-        listing.status === 'PendingReview'
-          ? 'Your plot has been submitted for administrative review! Status: Pending Review.'
-          : 'Your plot draft has been saved.'
-      );
-      return true;
-    } catch (err: any) {
-      alert(err?.message || 'Failed to save listing to server. Please try again.');
-      return false;
+      const listings = await mobileApi.getSellerProperties(token);
+      if (isCurrentRequest()) setSellerListings({ ownerId, items: listings });
+    } catch (error) {
+      if (isCurrentRequest()) setSellerListingsError(error instanceof Error ? error.message : 'Unable to load your listings.');
+    } finally {
+      if (isCurrentRequest()) setSellerListingsLoading(false);
     }
   };
 
@@ -396,10 +426,6 @@ function GreenartMobileApp() {
     }
   };
 
-  const handleUploadDocument = (doc: DocumentSubmission) => {
-    setVaultDocuments((prev) => [doc, ...prev]);
-  };
-
   const currentUsageObj = LAND_USAGES.find((u) => u.id === landUsage) || LAND_USAGES[0];
 
   const handleGenerateValuationPdf = (category: AreaCategoryResult) => {
@@ -430,6 +456,8 @@ function GreenartMobileApp() {
 
   // Android Hardware Back Button Handling
   useEffect(() => {
+    if (Platform.OS !== 'android') return;
+
     const onBackPress = () => {
       if (activeTab === 'estimate' && estimateStep === 'result') {
         setEstimateStep('selection');
@@ -461,12 +489,11 @@ function GreenartMobileApp() {
       const token = authService.getAccessToken();
       if (token && token.includes('.')) {
         try {
-          const [mine, favs, enqs] = await Promise.all([
-            mobileApi.getSellerProperties(token),
+          void refreshSellerListings();
+          const [favs, enqs] = await Promise.all([
             mobileApi.getMyFavourites(token),
             mobileApi.getBuyerEnquiries(token),
           ]);
-          setUserSubmittedListings(mine);
           setFavourites(favs);
           setSubmittedEnquiries(enqs.map((e: any) => ({
             id: e.id,
@@ -499,15 +526,15 @@ function GreenartMobileApp() {
   // Initial Data Fetching with Resilient Fallback & Auto-Recovery (for Render cold starts)
   useEffect(() => {
     let isMounted = true;
-    let retryTimer: any = null;
+    let loading = false;
 
     const initData = async () => {
-      let isHealthy = false;
+      if (!isMounted || loading || connection.isOffline()) return;
+      loading = true;
       try {
         const health = await mobileApi.getHealth();
         if (isMounted) {
           setBackendHealth(health);
-          isHealthy = health.status === 'Healthy';
         }
       } catch {
         if (isMounted) setBackendHealth({ status: 'Offline' });
@@ -547,19 +574,12 @@ function GreenartMobileApp() {
         console.log('[App] Marketplace listings unavailable:', err?.message || err);
       }
 
-      // If backend was offline (e.g. Render free-tier cold start ~30s), auto-retry in 6s until awake
-      if (isMounted && !isHealthy) {
-        retryTimer = setTimeout(() => {
-          if (isMounted) initData();
-        }, 6000);
-      }
+      loading = false;
     };
 
-    initData();
-    return () => {
-      isMounted = false;
-      if (retryTimer) clearTimeout(retryTimer);
-    };
+    const unsubscribe = connection.onRecovered(() => void initData());
+    void initData();
+    return () => { isMounted = false; unsubscribe(); };
   }, []);
 
   // Fetch authenticated user's private listings and direct enquiries
@@ -570,12 +590,7 @@ function GreenartMobileApp() {
         const token = authService.getAccessToken();
         if (!token || !token.includes('.')) return;
 
-        try {
-          const myListings = await mobileApi.getSellerProperties(token);
-          if (isMounted && myListings) {
-            setUserSubmittedListings(myListings);
-          }
-        } catch { }
+        void refreshSellerListings();
 
         try {
           const [myFavs, myEnqs] = await Promise.all([
@@ -755,10 +770,16 @@ function GreenartMobileApp() {
   };
 
   // Valuation Calculation Action
-  const executeCalculation = async (lat: number = targetLat, lng: number = targetLng, refresh = false) => {
+  const executeCalculation = async (lat: number = targetLat, lng: number = targetLng) => {
+    const previous = retryCheck.current;
+    const requestId = previous?.latitude === lat && previous.longitude === lng ? previous.id : randomUUID();
+    if (valuationInFlight.current?.latitude === lat && valuationInFlight.current.longitude === lng &&
+        !valuationRequest.current?.signal.aborted) return;
+    valuationInFlight.current = { latitude: lat, longitude: lng };
     valuationRequest.current?.abort();
     const controller = new AbortController();
     valuationRequest.current = controller;
+    retryCheck.current = { latitude: lat, longitude: lng, id: requestId };
     const currentSeq = ++calculationSeqRef.current;
     const isCurrent = () => !controller.signal.aborted && currentSeq === calculationSeqRef.current;
     const resolvedPin = resolvedValuationPin.current;
@@ -791,8 +812,18 @@ function GreenartMobileApp() {
       const token = authService.getAccessToken();
       if (!token) throw new Error('Sign in again to check the market price.');
       while (isCurrent()) {
-        const result = await mobileApi.getAreaValuation(pin, token, controller.signal, refresh);
-        refresh = false;
+        let result: AreaValuationResponse;
+        try {
+          result = await mobileApi.getAreaValuation(pin, token, controller.signal, requestId);
+        } catch (error) {
+          if (error instanceof ValuationRequestError && error.code === 'ValuationRequestPending' &&
+            isCurrent() && Date.now() + delay < deadline) {
+            await new Promise(resolve => setTimeout(resolve, delay));
+            delay = Math.min(delay * 2, 30000);
+            continue;
+          }
+          throw error;
+        }
         if (!isCurrent()) return;
         const running = result.categories.filter(row => row.status === 'Queued' || row.status === 'Running');
         running.forEach(row => pending.add(row.category));
@@ -814,7 +845,16 @@ function GreenartMobileApp() {
           setValuationHistory(previous => [...entries, ...previous.filter(old => !entries.some(entry =>
             old.targetLat === lat && old.targetLng === lng && old.landUsage === entry.landUsage))].slice(0, 20));
         }
-        if (!running.length) break;
+        if (result.categories.some(row => row.status === 'Available' && row.central)) {
+          retryCheck.current = null;
+          if (available.length) {
+            recentResults.current.set(`${lat}:${lng}`, result);
+            while (recentResults.current.size > 20)
+              recentResults.current.delete(recentResults.current.keys().next().value!);
+          }
+          break;
+        }
+        if (!running.length) { retryCheck.current = null; break; }
         if (Date.now() + delay > deadline) {
           setEstimateError('Research is still pending. Check again later for updated rates.');
           break;
@@ -823,9 +863,16 @@ function GreenartMobileApp() {
         delay = Math.min(delay * 2, 30000);
       }
     } catch (err: unknown) {
-      if (isCurrent()) setEstimateError(err instanceof Error ? err.message : 'Area valuation could not be loaded.');
+      if (isCurrent()) {
+        if (err instanceof ValuationRequestError && err.code === 'DailyValuationLimit') setDayPassVisible(true);
+        setEstimateError(err instanceof Error ? err.message : 'Area valuation could not be loaded.');
+      }
     } finally {
-      if (isCurrent()) setLoadingEstimate(false);
+      if (valuationRequest.current === controller) valuationInFlight.current = null;
+      if (isCurrent()) {
+        setLoadingEstimate(false);
+        void refreshUsage();
+      }
     }
   };
 
@@ -1010,6 +1057,9 @@ function GreenartMobileApp() {
               nearbyAskingError={nearbyAskingError}
               loadingNearbyAsks={loadingNearbyAsks}
               freshCategories={freshCategories}
+              usageLabel={dailyUsage ? remainingChecksLabel(dailyUsage) : undefined}
+              onOpenDayPass={dailyUsage && !dailyUsage.freeRemaining && !dailyUsage.paidRemaining
+                ? () => setDayPassVisible(true) : undefined}
               onSelectListing={openNearbyListing}
             />
           )}
@@ -1027,7 +1077,17 @@ function GreenartMobileApp() {
                 handleSelectCoordinates(item.targetLat, item.targetLng, item.locality);
                 setActiveDistrict(item.district);
                 setLandUsage(item.landUsage);
-                void executeCalculation(item.targetLat, item.targetLng);
+                const saved = recentResults.current.get(`${item.targetLat}:${item.targetLng}`);
+                valuationRequest.current?.abort();
+                setEstimate(saved ?? null);
+                setEstimateError(saved ? null : 'This recent result is no longer available. Choose Check market prices to start a new check.');
+                setLoadingEstimate(false);
+                setLoadingNearbyAsks(false);
+                setNearbyAskingListings([]);
+                setNearbyAskingError(null);
+                setFreshCategories([]);
+                setEstimateStep('result');
+                setActiveTab('estimate');
               }}
             />
           )}
@@ -1037,19 +1097,14 @@ function GreenartMobileApp() {
               bottomInset={insets.bottom}
               profileViewMode={profileViewMode}
               setProfileViewMode={setProfileViewMode}
-              vaultDocuments={vaultDocuments}
-              handleUploadDocument={handleUploadDocument}
               submittedEnquiries={submittedEnquiries}
-              userSubmittedListings={userSubmittedListings}
-              backendHealth={backendHealth}
+              usage={dailyUsage}
+              onRefreshUsage={() => void refreshUsage()}
+              onPremium={() => setDayPassVisible(true)}
               setActiveTab={setActiveTab}
               setPreviousTab={setPreviousTab}
               currentUser={currentUser}
-              isAuthenticated={isAuthenticated}
-              onLoginWithGoogle={handleLoginWithGoogle}
               onLogout={handleLogout}
-              isLoggingIn={isLoggingIn}
-              authError={authError}
               favourites={favourites}
               onRemoveFavourite={(listingId) => { void handleToggleFavourite(listingId); }}
               onOpenFavouriteListing={(listingId) => {
@@ -1104,25 +1159,19 @@ function GreenartMobileApp() {
             />
           )}
 
-          {activeTab === 'sell' && (
-            <SellLandFlowView
-              userListings={userSubmittedListings}
-              onSaveListing={handleSaveListing}
-              onSelectListing={handleSelectListing}
-              currentUser={currentUser}
-              onRefreshSellerListings={async () => {
-                const token = authService.getAccessToken();
-                if (!token) return;
-                const [mine, pub] = await Promise.all([
-                  mobileApi.getSellerProperties(token),
-                  mobileApi.browsePublicProperties(),
-                ]);
-                setUserSubmittedListings(mine);
-                setMarketplaceListings(pub);
-              }}
-            />
+          {(sellerWorkspaceVisited || activeTab === 'sell') && (
+            <View style={[{ flex: 1 }, activeTab !== 'sell' && { display: 'none' }]}>
+              <SellLandFlowView key={currentUser?.id} visible={activeTab === 'sell'}
+                listingsLoading={sellerListingsLoading} listingsError={sellerListingsError}
+                userListings={userSubmittedListings} onSelectListing={handleSelectListing} currentUser={currentUser}
+                onRefreshSellerListings={refreshSellerListings} />
+            </View>
           )}
         </View>
+
+        {currentUser && dayPassVisible && authService.getAccessToken() && <PremiumDayPass visible
+          usage={dailyUsage} userId={currentUser.id} token={authService.getAccessToken()!}
+          onClose={() => setDayPassVisible(false)} onVerified={() => void refreshUsage()} />}
 
         {/* Institutional Modals */}
         <PlotDetailModal
@@ -1179,7 +1228,7 @@ export default function App() {
   return (
     <AppFontLoader><SafeAreaProvider initialMetrics={Platform.OS === 'web' ? WEB_INITIAL_METRICS : undefined}>
       <ErrorBoundary>
-        {__DEV__ && process.env.EXPO_PUBLIC_VALUATION_FIXTURES === '1' ? <DevelopmentValuationPreview /> : <GreenartMobileApp />}
+        {__DEV__ && process.env.EXPO_PUBLIC_VALUATION_FIXTURES === '1' ? <DevelopmentValuationPreview /> : <AppUpdateGate><GreenartMobileApp /><ConnectionStatus /></AppUpdateGate>}
       </ErrorBoundary>
     </SafeAreaProvider></AppFontLoader>
   );

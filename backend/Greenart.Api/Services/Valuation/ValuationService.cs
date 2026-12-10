@@ -19,6 +19,10 @@ public sealed record ValuationExecutionOutcome(
     string? ErrorMessage)
 {
     public ValuationDiagnosticsDto? Diagnostics { get; init; }
+    internal Guid? SnapshotId { get; init; }
+    internal bool CanShareLocation { get; init; }
+    internal string? Model { get; init; }
+    internal AiProviderDiagnostics? Usage { get; init; }
 }
 
 public interface IValuationService
@@ -55,7 +59,7 @@ public sealed class ValuationService(
         var flightKey = $"{Math.Round(request.Latitude, 4).ToString("F4", CultureInfo.InvariantCulture)}:{Math.Round(request.Longitude, 4).ToString("F4", CultureInfo.InvariantCulture)}";
         var cacheKey = $"{flightKey}:{request.IncludeIndustrial}:{request.Category?.Trim().ToLowerInvariant() ?? ""}";
 
-        if (!request.Refresh && !request.IncludeDiagnostics && !researchOptions.UsesTavily &&
+        if (!request.IncludeDiagnostics && !researchOptions.UsesTavily &&
             _inMemoryNativeCache.TryGetValue(cacheKey, out var cached) &&
             cached.ExpiresUtc > DateTime.UtcNow)
         {
@@ -72,6 +76,27 @@ public sealed class ValuationService(
                 "A valuation request for this location is already in progress. Please wait for it to complete.");
         }
 
+        try
+        {
+            var outcome = await GenerateValuationAsync(request, cancellationToken);
+            if (!researchOptions.UsesTavily && !request.IncludeDiagnostics &&
+                outcome.CanShareLocation && outcome.Response is { } response && response.Categories.Any(category => category.Status == "Available"))
+            {
+                if (_inMemoryNativeCache.Count >= 200)
+                    _inMemoryNativeCache.Clear();
+                _inMemoryNativeCache[cacheKey] = (DateTime.UtcNow.Add(NativeCacheTtl), response);
+            }
+            return outcome;
+        }
+        finally
+        {
+            _inFlightCoordinates.TryRemove(flightKey, out _);
+        }
+    }
+
+    internal async Task<ValuationExecutionOutcome> GenerateValuationAsync(
+        AreaMarketEstimateRequest request, CancellationToken cancellationToken)
+    {
         var clock = Stopwatch.StartNew();
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         // Stay within the existing mobile request timeout of 185 seconds.
@@ -179,23 +204,13 @@ public sealed class ValuationService(
                     research is not null ? "Land market analysis is temporarily unavailable." :
                         aiResult.ErrorMessage ?? "AI valuation failed.")
                 {
-                    Diagnostics = request.IncludeDiagnostics ? ToDiagnosticsDto(d) : null
+                    Diagnostics = request.IncludeDiagnostics ? ToDiagnosticsDto(d) : null,
+                    Usage = d
                 };
             }
 
             // Step 7-9: Normalize, validate categories independently, and convert units deterministically
             var response = BuildValidatedResponse(request, location, areaContext, aiResult, researchDate);
-            if (request.Refresh && !researchOptions.UsesTavily)
-                _inMemoryNativeCache.TryRemove(cacheKey, out _);
-            if (!researchOptions.UsesTavily && !request.IncludeDiagnostics &&
-                response.Categories.Any(category => category.Status == "Available"))
-            {
-                if (_inMemoryNativeCache.Count >= 200)
-                {
-                    _inMemoryNativeCache.Clear();
-                }
-                _inMemoryNativeCache[cacheKey] = (DateTime.UtcNow.Add(NativeCacheTtl), response);
-            }
             if (response.Diagnostics is not null)
                 response.Diagnostics.TotalElapsedMilliseconds = clock.ElapsedMilliseconds;
             if (research is not null)
@@ -213,15 +228,16 @@ public sealed class ValuationService(
                 response.Categories.Count(category => category.Status == "Available"),
                 aiResult.Diagnostics.ElapsedMilliseconds);
 
-            return new ValuationExecutionOutcome(true, StatusCodes.Status200OK, response, null, null);
+            return new ValuationExecutionOutcome(true, StatusCodes.Status200OK, response, null, null)
+            {
+                CanShareLocation = location.IsCanonicalForValuationCache,
+                Model = aiResult.Diagnostics.Model,
+                Usage = aiResult.Diagnostics
+            };
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && deadline.IsCancellationRequested)
         {
             return FailedResearch(AiFailureKind.Timeout, research?.Diagnostics, request.IncludeDiagnostics, clock.ElapsedMilliseconds);
-        }
-        finally
-        {
-            _inFlightCoordinates.TryRemove(flightKey, out _);
         }
     }
 
@@ -238,6 +254,7 @@ public sealed class ValuationService(
         return new ValuationExecutionOutcome(false, code, null, failure.ToString(),
             "Land market research is temporarily unavailable.")
         {
+            Usage = research is null ? null : new AiProviderDiagnostics { Research = research },
             Diagnostics = includeDiagnostics ? ToDiagnosticsDto(new AiProviderDiagnostics
             {
                 Provider = "Tavily",

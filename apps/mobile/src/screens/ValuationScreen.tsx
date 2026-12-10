@@ -1,9 +1,10 @@
+import { ScreenButton } from '../components/ScreenButton';
 import { AppText as Text, AppTextInput as TextInput } from '../components/AppText';
 import Feather from '@expo/vector-icons/Feather';
 import { Premium as P } from '../theme/premium';
 import { ScreenUI, withScreenStyles } from '../theme/screenUI';
 import { ScreenEntrance } from '../components/ScreenEntrance';
-import { PremiumChoice } from '../components/PremiumChoice';
+import { PremiumTabNavigation, premiumTabScreenBackground } from '../components/PremiumTabNavigation';
 import { PremiumPressable } from '../components/PremiumPressable';
 import { LandValuationCard } from '../components/LandValuationCard';
 import { useReducedMotion } from '../hooks/useReducedMotion';
@@ -46,7 +47,13 @@ const EXTENT_PRESETS: { label: string; cents: number }[] = [
   { label: '5 acres', cents: 500 },
 ];
 
+const sharedUsage = { ...ScreenUI.card, flexDirection: 'row' as const, alignItems: 'center' as const,
+  justifyContent: 'space-between' as const, flexWrap: 'wrap' as const, gap: 8, padding: 12 };
+
 export interface ValuationScreenProps {
+  usageLabel?: string;
+  onOpenDayPass?: () => void;
+
   developmentFixture?: boolean;
   bottomInset: number;
   estimateStep: EstimateStep;
@@ -62,7 +69,7 @@ export interface ValuationScreenProps {
   lngInput: string;
   setLngInput: (s: string) => void;
   handleManualCoordSubmit: () => void;
-  executeCalculation: (lat: number, lng: number, refresh?: boolean) => void;
+  executeCalculation: (lat: number, lng: number) => void;
   loadingEstimate: boolean;
   estimateError: string | null;
   estimate: AreaValuationResponse | null;
@@ -97,6 +104,8 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
   estimate,
   handleGenerateValuationPdf,
   setActiveTab,
+  usageLabel,
+  onOpenDayPass,
   nearbyAskingListings,
   nearbyAskingError,
   loadingNearbyAsks,
@@ -113,11 +122,7 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
       executeCalculation(targetLat, targetLng);
     }
   };
-  const refreshMarketPrices = () => {
-    if (!loadingEstimate) {
-      executeCalculation(targetLat, targetLng, true);
-    }
-  };
+
   const synthetic = developmentFixture || estimate?.isSynthetic === true;
 
   const [selectedCalcCategory, setSelectedCalcCategory] = useState<AreaCategory | null>(null);
@@ -215,19 +220,31 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
 
   return (
     <ScrollView ref={scrollRef}
-      style={{ flex: 1, backgroundColor: '#F7F5FA' }}
+      style={{ flex: 1, backgroundColor: premiumTabScreenBackground }}
       contentContainerStyle={[styles.scrollBody, isCompact && { paddingHorizontal: 14, paddingTop: 14 }, { paddingBottom: 96 + bottomInset }]}
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
       nestedScrollEnabled={true}
     >
       <ScreenEntrance>
-        {!synthetic && <View style={styles.stepTabsRow}>
-          <PremiumChoice variant="segment" label="1. Location" selected={estimateStep === 'selection'} onPress={() => setEstimateStep('selection')} />
-          <PremiumChoice variant="segment" label="2. Valuation Result" selected={estimateStep === 'result'} onPress={() => { if (loadingEstimate) setEstimateStep('result'); else calculate(); }} />
-        </View>}
+        {!synthetic && (
+          <PremiumTabNavigation
+            accessibilityLabel="Valuation steps"
+            items={[
+              { id: 'selection', label: 'Location', icon: 'map-marker-outline' },
+              { id: 'result', label: 'Valuation Result', icon: 'file-chart-outline' },
+            ]}
+            activeTab={estimateStep}
+            onTabChange={setEstimateStep}
+          />
+        )}
 
         {/* STEP 1: SELECTION */}
+        {usageLabel && <View style={sharedUsage}>
+          <Text accessibilityLiveRegion="polite" style={ScreenUI.subtitle}>{usageLabel}</Text>
+          {onOpenDayPass && <ScreenButton label="Premium Day Pass" variant="compact" onPress={onOpenDayPass} />}
+        </View>}
+
         {estimateStep === 'selection' && (
           <View style={[styles.card, isCompact && { padding: 14 }]}>
             {/* Target Location Header */}
@@ -368,7 +385,7 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
                     {!!estimate?.researchDate && (
                       <View style={styles.metaChip}>
                         <Feather accessible={false} name="calendar" size={11} color="#74677F" />
-                        <Text style={styles.metaChipText}>Researched {estimate.researchDate}</Text>
+                        <Text style={styles.metaChipText}>{estimate.cacheStatus === 'OlderResearch' ? 'Older research · ' : 'Researched '}{estimate.researchDate}</Text>
                       </View>
                     )}
                     <TouchableOpacity
@@ -449,7 +466,7 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
 
                     <TouchableOpacity
                       style={[styles.secondaryActionBtn, loadingEstimate && { opacity: 0.6 }, { flexDirection: 'row', gap: 8 }]}
-                      onPress={refreshMarketPrices}
+                      onPress={calculate}
                       activeOpacity={0.8}
                       disabled={loadingEstimate}
                     >
@@ -476,7 +493,7 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
                         </View>
                       </View>
                     )}
-                    <TouchableOpacity style={[styles.primaryActionBtn, loadingEstimate && { opacity: 0.6 }]} onPress={refreshMarketPrices} activeOpacity={0.8} disabled={loadingEstimate}>
+                    <TouchableOpacity style={[styles.primaryActionBtn, loadingEstimate && { opacity: 0.6 }]} onPress={calculate} activeOpacity={0.8} disabled={loadingEstimate}>
                       <Text style={styles.primaryActionBtnText}>Check Again</Text>
                     </TouchableOpacity>
                   </View>
@@ -599,7 +616,8 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
                     )}
 
                     {(() => {
-                      const devConf = getConfidenceStyle(estimate?.developmentAssessment?.confidence);
+                      const confidence = estimate?.developmentAssessment?.confidence;
+                      const devConf = confidence?.toLowerCase() === 'low' ? null : getConfidenceStyle(confidence);
                       return devConf ? (
                         <View style={[styles.metaChip, { alignSelf: 'flex-start', backgroundColor: devConf.bgColor, borderColor: devConf.borderColor }]}>
                           <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: devConf.dotColor }} />
@@ -759,13 +777,6 @@ const styles = withScreenStyles({
     alignSelf: 'center',
     padding: 20,
     gap: 18,
-  },
-  stepTabsRow: {
-    flexDirection: 'row',
-    backgroundColor: '#EDEBF0',
-    borderRadius: 6,
-    padding: 3,
-    gap: 3,
   },
   card: {
     backgroundColor: '#FFFFFF',
@@ -1494,7 +1505,6 @@ const styles = withScreenStyles({
   },
 }, {
   card: ScreenUI.card, cardHeaderRow: { flexWrap: 'wrap', gap: 14 }, cardTitle: { color: P.text, fontSize: 20, lineHeight: 28 }, cardSubtitle: { ...ScreenUI.subtitle, marginTop: 5 }, cardSectionLabel: { ...ScreenUI.section, marginBottom: 4 }, cardDivider: { backgroundColor: P.border, marginVertical: 22 },
-  stepTabsRow: ScreenUI.segments,
   changeLocBtn: ScreenUI.secondary, changeLocBtnText: ScreenUI.secondaryText,
   advancedDrawerToggle: { minHeight: 46, paddingVertical: 12, borderColor: P.border }, advancedDrawerText: { color: P.purple, fontSize: 13 }, advancedDrawerContent: { backgroundColor: P.lavender, borderRadius: 14, padding: 14 }, coordInputsRow: { flexWrap: 'wrap', gap: 12 }, coordTextInput: ScreenUI.input, applyCoordBtn: ScreenUI.secondary, applyCoordBtnText: ScreenUI.secondaryText,
   primaryActionBtn: ScreenUI.primary, primaryActionBtnText: ScreenUI.primaryText, secondaryActionBtn: ScreenUI.secondary, secondaryActionBtnText: ScreenUI.secondaryText,

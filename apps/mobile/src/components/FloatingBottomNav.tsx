@@ -22,7 +22,7 @@ type NavItem = typeof tabs[number];
 // Narrow tonal steps give native and web the same restrained gradient, without a new library.
 const gradientBands = Array.from({ length: 24 }, (_, index) => {
   const amount = index / 23;
-  return { top: `${index * 100 / 24}%`, height: '4.3%', color: `rgb(${Math.round(22 + 14 * amount)},0,${Math.round(38 + 32 * amount)})` };
+  return { top: `${index * 100 / 24}%`, height: '4.3%', color: `rgb(${Math.round(22 + 14 * amount)},0,${Math.round(38 + 32 * amount)})` } as const;
 });
 
 function NavButton({ tab, active, reducedMotion, isCompact, onSelect }: { tab: NavItem; active: boolean; reducedMotion: boolean; isCompact: boolean; onSelect: (tab: MobileTab) => void }) {

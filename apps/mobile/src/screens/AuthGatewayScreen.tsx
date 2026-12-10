@@ -1,3 +1,7 @@
+import { requestGoogleIdentity } from '../services/googleIdentity';
+import { PasswordRecoveryView } from '../components/PasswordRecoveryView';
+import { ScreenButton } from '../components/ScreenButton';
+import { PremiumTabNavigation, premiumTabScreenBackground } from '../components/PremiumTabNavigation';
 import { AppText as Text, AppTextInput as TextInput } from '../components/AppText';
 import React, { useEffect, useState } from 'react';
 import {
@@ -35,6 +39,7 @@ export const AuthGatewayScreen: React.FC<AuthGatewayScreenProps> = ({
 }) => {
   const { width } = useWindowDimensions();
   const isCompact = width < 370;
+  const [recoveringPassword, setRecoveringPassword] = useState(false);
   const [authMode, setAuthModeState] = useState<AuthMode>(persistentAuthMode);
 
   const setAuthMode = (mode: AuthMode) => {
@@ -121,10 +126,14 @@ export const AuthGatewayScreen: React.FC<AuthGatewayScreenProps> = ({
   };
 
   const handleSaveServerUrl = () => {
-    mobileApi.setBaseUrl(serverInputUrl);
-    setErrorMessage(null);
-    setShowServerModal(false);
-    setSuccessMessage(`API host updated to: ${mobileApi.getBaseUrl()}`);
+    if (!__DEV__) return;
+    try {
+      mobileApi.setBaseUrl(serverInputUrl);
+      setShowServerModal(false);
+      setErrorMessage('');
+    } catch (error) {
+      setTestConnResult({ success: false, message: error instanceof Error ? error.message : 'Enter a valid API address.' });
+    }
   };
 
   // ---------------------------------------------------------------------------
@@ -132,8 +141,10 @@ export const AuthGatewayScreen: React.FC<AuthGatewayScreenProps> = ({
   // ---------------------------------------------------------------------------
 
   const handlePasswordLogin = async () => {
+    if (loading) return;
+
     const cleanId = loginIdentifier.trim();
-    const cleanPwd = loginPassword.trim();
+    const cleanPwd = loginPassword;
 
     if (!cleanId || !cleanPwd) {
       setErrorMessage('Please enter your email/username and password.');
@@ -152,146 +163,16 @@ export const AuthGatewayScreen: React.FC<AuthGatewayScreenProps> = ({
     }
   };
 
-  const obtainWebGoogleIdToken = (clientId: string): Promise<string> => {
-    return new Promise((resolve, reject) => {
-      if (typeof window === 'undefined') {
-        reject(new Error('Google Sign-In is only available in a browser session.'));
-        return;
-      }
-
-      const redirectUri = window.location.origin;
-      const nonce = `${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
-      const authUrl =
-        `https://accounts.google.com/o/oauth2/v2/auth` +
-        `?client_id=${encodeURIComponent(clientId)}` +
-        `&redirect_uri=${encodeURIComponent(redirectUri)}` +
-        `&response_type=id_token` +
-        `&scope=${encodeURIComponent('openid email profile')}` +
-        `&nonce=${encodeURIComponent(nonce)}` +
-        `&prompt=select_account`;
-
-      const width = 500;
-      const height = 620;
-      const left = Math.max(0, Math.round((window.screenX || 0) + ((window.outerWidth || 1024) - width) / 2));
-      const top = Math.max(0, Math.round((window.screenY || 0) + ((window.outerHeight || 768) - height) / 2));
-      const popup = window.open(
-        authUrl,
-        'greenart_google_signin',
-        `width=${width},height=${height},left=${left},top=${top},popup=yes`
-      );
-
-      if (!popup) {
-        reject(new Error('Popup was blocked by the browser. Please allow popups and try again.'));
-        return;
-      }
-
-      const startedAt = Date.now();
-      const timer = window.setInterval(() => {
-        try {
-          if (popup.closed) {
-            window.clearInterval(timer);
-            reject(new Error('Google Sign-In was cancelled.'));
-            return;
-          }
-
-          if (Date.now() - startedAt > 120_000) {
-            window.clearInterval(timer);
-            popup.close();
-            reject(new Error('Google Sign-In timed out. Please try again.'));
-            return;
-          }
-
-          const popupHref = popup.location?.href;
-          if (!popupHref || !popupHref.startsWith(redirectUri)) {
-            return;
-          }
-
-          const hash = popup.location.hash || '';
-          const search = popup.location.search || '';
-          const params = new URLSearchParams(hash.startsWith('#') ? hash.slice(1) : search);
-          const idToken = params.get('id_token');
-          const oauthError = params.get('error');
-
-          if (idToken) {
-            window.clearInterval(timer);
-            popup.close();
-            resolve(idToken);
-          } else if (oauthError) {
-            window.clearInterval(timer);
-            popup.close();
-            reject(new Error(`Google Sign-In failed (${oauthError}).`));
-          }
-        } catch {
-          // Cross-origin while user is on accounts.google.com; keep polling until redirected back.
-        }
-      }, 250);
-    });
-  };
-
   const handleGoogleLogin = async () => {
     setLoading(true);
     setErrorMessage(null);
     try {
-      const injectedToken =
-        typeof window !== 'undefined' && typeof (window as any).googleIdToken === 'string'
-          ? (window as any).googleIdToken.trim()
-          : '';
-
-      if (injectedToken) {
-        await authService.loginWithGoogle(injectedToken);
-        onSuccess();
-        return;
-      }
-
-      const webClientId = (process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || '').trim();
-      if (!webClientId) {
-        setErrorMessage('Google Sign-In is not configured yet. Set EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID or sign in with email and password.');
-        return;
-      }
-
-      if (Platform.OS !== 'web') {
-        // Native Android/iOS APK flow via @react-native-google-signin/google-signin
-        let GoogleSignin: any;
-        let statusCodes: any;
-        try {
-          ({ GoogleSignin, statusCodes } = require('@react-native-google-signin/google-signin'));
-        } catch {
-          setErrorMessage('Google Sign-In native module is not available in Expo Go. Build the APK or dev client to use Google Sign-In.');
-          return;
-        }
-
-        try {
-          GoogleSignin.configure({
-            webClientId,
-            offlineAccess: false,
-          });
-          await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
-          const signInResult = await GoogleSignin.signIn();
-          const nativeIdToken = signInResult?.data?.idToken ?? signInResult?.idToken;
-          if (!nativeIdToken) {
-            setErrorMessage('Google Sign-In did not return an ID token. Check your Web Client ID and Android SHA-1 in Google Cloud Console.');
-            return;
-          }
-          await authService.loginWithGoogle(nativeIdToken);
-          onSuccess();
-          return;
-        } catch (nativeErr: any) {
-          if (nativeErr?.code === statusCodes?.SIGN_IN_CANCELLED) {
-            return;
-          }
-          if (nativeErr?.code === statusCodes?.PLAY_SERVICES_NOT_AVAILABLE) {
-            setErrorMessage('Google Play Services are required for Google Sign-In on this device.');
-            return;
-          }
-          throw nativeErr;
-        }
-      }
-
-      const googleIdToken = await obtainWebGoogleIdToken(webClientId);
-      await authService.loginWithGoogle(googleIdToken);
+      const token = await requestGoogleIdentity();
+      if (!token) return;
+      await authService.loginWithGoogle(token);
       onSuccess();
-    } catch (err: any) {
-      setErrorMessage(err?.message || 'Google authentication failed.');
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : 'Google sign-in temporarily unavailable.');
     } finally {
       setLoading(false);
     }
@@ -383,6 +264,15 @@ export const AuthGatewayScreen: React.FC<AuthGatewayScreenProps> = ({
     }
   };
 
+  if (recoveringPassword) {
+    return <PasswordRecoveryView initialEmail={loginIdentifier.includes('@') ? loginIdentifier : ''}
+      onClose={() => setRecoveringPassword(false)} onComplete={() => {
+        setRecoveringPassword(false);
+        setErrorMessage('');
+        setSuccessMessage('Password reset. Sign in with your new password.');
+      }} />;
+  }
+
   return (
     <ScrollView
       style={styles.container}
@@ -397,39 +287,20 @@ export const AuthGatewayScreen: React.FC<AuthGatewayScreenProps> = ({
 
       {/* Main Authentication Card */}
       <View style={[styles.authCard, isCompact && { padding: 18 }]}>
-        {/* Mode Switcher Tabs */}
-        <View style={styles.tabSwitcher}>
-          <TouchableOpacity
-            disabled={loading}
-            accessibilityRole="tab"
-            style={[styles.tabButton, authMode === 'login' && styles.tabButtonActive]}
-            onPress={() => {
-              setAuthMode('login');
+        <View style={styles.authNavigationSpacing}>
+          <PremiumTabNavigation<AuthMode>
+            accessibilityLabel="Account access"
+            items={[
+              { id: 'login', label: 'Sign in', icon: 'login', disabled: loading },
+              { id: 'register', label: 'Create account', icon: 'account-plus-outline', disabled: loading },
+            ]}
+            activeTab={authMode}
+            onTabChange={mode => {
+              setAuthMode(mode);
               setErrorMessage(null);
               setSuccessMessage(null);
             }}
-            activeOpacity={0.8}
-          >
-            <Text style={[styles.tabButtonText, authMode === 'login' && styles.tabButtonTextActive]}>
-              Sign In
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            disabled={loading}
-            accessibilityRole="tab"
-            style={[styles.tabButton, authMode === 'register' && styles.tabButtonActive]}
-            onPress={() => {
-              setAuthMode('register');
-              setErrorMessage(null);
-              setSuccessMessage(null);
-            }}
-            activeOpacity={0.8}
-          >
-            <Text style={[styles.tabButtonText, authMode === 'register' && styles.tabButtonTextActive]}>
-              Create account
-            </Text>
-          </TouchableOpacity>
+          />
         </View>
 
         {/* Global Error Banner */}
@@ -508,21 +379,33 @@ export const AuthGatewayScreen: React.FC<AuthGatewayScreenProps> = ({
                 value={loginPassword}
                 onChangeText={setLoginPassword}
                 secureTextEntry={!showLoginPassword}
+                returnKeyType="go"
+                onSubmitEditing={handlePasswordLogin}
               />
             </View>
 
             <TouchableOpacity
               style={[styles.primaryBtn, loading && styles.buttonDisabled]}
               onPress={handlePasswordLogin}
+              accessibilityRole="button"
+              accessibilityLabel={loading ? 'Signing in' : 'Sign in with password'}
+              accessibilityState={{ disabled: loading, busy: loading }}
+              {...(Platform.OS === 'web' ? { 'aria-busy': loading } : {})}
               disabled={loading}
               activeOpacity={0.85}
             >
               {loading ? (
                 <ActivityIndicator color="#FFFFFF" size="small" />
               ) : (
-                <Text style={styles.primaryBtnText}>Sign In</Text>
+                <Text style={styles.primaryBtnText}>Sign in with password</Text>
               )}
             </TouchableOpacity>
+
+            <ScreenButton label="Forgot Password?" variant="text" disabled={loading} onPress={() => {
+              setRecoveringPassword(true);
+              setErrorMessage('');
+              setSuccessMessage('');
+            }} />
 
             <View style={styles.dividerRow}>
               <View style={styles.dividerLine} />
@@ -798,7 +681,7 @@ export const AuthGatewayScreen: React.FC<AuthGatewayScreenProps> = ({
 
       {/* API Server Configuration Modal */}
       <Modal
-        visible={showServerModal}
+        visible={__DEV__ && showServerModal}
         transparent
         animationType="fade"
         onRequestClose={() => setShowServerModal(false)}
@@ -917,7 +800,7 @@ const styles = StyleSheet.create({
   mutedText: { color: Colors.textMuted },
   container: {
     flex: 1,
-    backgroundColor: Colors.background,
+    backgroundColor: premiumTabScreenBackground,
   },
   scrollContent: {
     flexGrow: 1,
@@ -965,37 +848,7 @@ const styles = StyleSheet.create({
     shadowRadius: 16,
     elevation: 4,
   },
-  tabSwitcher: {
-    flexDirection: 'row',
-    backgroundColor: '#F1F3F7',
-    borderRadius: 10,
-    padding: 3,
-    marginBottom: 18,
-  },
-  tabButton: {
-    minHeight: 44,
-    justifyContent: 'center',
-    flex: 1,
-    paddingVertical: 10,
-    alignItems: 'center',
-    borderRadius: 10,
-  },
-  tabButtonActive: {
-    backgroundColor: '#240046',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0,
-    shadowRadius: 4,
-    elevation: 2,
-  },
-  tabButtonText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#581C87',
-  },
-  tabButtonTextActive: {
-    color: '#FFFFFF',
-  },
+  authNavigationSpacing: { marginBottom: 18 },
   alertError: {
     backgroundColor: '#FEF2F2',
     borderWidth: 1,

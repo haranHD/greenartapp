@@ -6,20 +6,17 @@ import Feather from '@expo/vector-icons/Feather';
 import { Premium as P } from '../theme/premium';
 import { ScreenUI, withScreenStyles } from '../theme/screenUI';
 import { ScreenEntrance } from './ScreenEntrance';
-import { PremiumChoice } from './PremiumChoice';
+import { MarketplaceFilters } from './MarketplaceFilters';
 import { PropertyThumbnail } from './PropertyThumbnail';
 import React, { useState, useMemo } from 'react';
 import {
   View,
   TouchableOpacity,
   ScrollView,
-  Image,
-  StyleSheet,
-  ActivityIndicator,
   Platform,
   useWindowDimensions,
 } from 'react-native';
-import { MarketplaceListing, LandUsageType } from '@greenart/shared-types';
+import { MarketplaceListing } from '@greenart/shared-types';
 
 export interface PlotMarketplaceViewProps {
   listings: MarketplaceListing[];
@@ -45,8 +42,7 @@ export const PlotMarketplaceView: React.FC<PlotMarketplaceViewProps> = ({
   const [selectedUsage, setSelectedUsage] = useState<string>('All');
   const [maxBudget, setMaxBudget] = useState<number | null>(null);
 
-  const districts = ['All', 'Coimbatore', 'Erode', 'Tiruppur', 'Chennai', 'Salem'];
-  const usageTypes = ['All', LandUsageType.Residential, LandUsageType.Commercial, LandUsageType.AgriculturalWet];
+  const districts = useMemo(() => [...new Set(listings.map(listing => listing.district))], [listings]);
 
   const filteredListings = useMemo(() => {
     return listings.filter((item) => {
@@ -122,39 +118,9 @@ export const PlotMarketplaceView: React.FC<PlotMarketplaceViewProps> = ({
           </View>
         </View>
 
-        {/* District Filter Pills */}
-        <View style={styles.filterSection}>
-          <Text style={styles.filterSectionLabel}>DISTRICT</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pillRow}>
-            {districts.map((d) => {
-              const active = selectedDistrict === d;
-              return (
-                <PremiumChoice key={d} label={d} selected={active} onPress={() => setSelectedDistrict(d)} />
-              );
-            })}
-          </ScrollView>
-        </View>
-
-        {/* Land Usage Filter Pills */}
-        <View style={styles.filterSection}>
-          <Text style={styles.filterSectionLabel}>LAND USAGE</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pillRow}>
-            {usageTypes.map((u) => {
-              const active = selectedUsage === u;
-              return (
-                <PremiumChoice key={u} label={u === 'AgriculturalWet' ? 'Agricultural' : u} selected={active} onPress={() => setSelectedUsage(u)} />
-              );
-            })}
-          </ScrollView>
-        </View>
-
-        {/* Results Header */}
-        <View style={styles.resultsCountRow}>
-          <Text style={styles.resultsCountText}>
-            Showing <Text style={styles.resultsCountHighlight}>{filteredListings.length}</Text> available plot{filteredListings.length === 1 ? '' : 's'}
-          </Text>
-
-        </View>
+        <MarketplaceFilters districts={districts} district={selectedDistrict} usage={selectedUsage}
+          resultCount={filteredListings.length} onDistrictChange={setSelectedDistrict}
+          onUsageChange={setSelectedUsage} />
 
         {/* Listing Cards */}
         {filteredListings.length === 0 ? (
@@ -367,60 +333,6 @@ const styles = withScreenStyles({
     fontSize: 14,
     color: '#64748B',
     fontWeight: '600',
-  },
-  filterSection: {
-    marginBottom: 10,
-  },
-  filterSectionLabel: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#64748B',
-    letterSpacing: 0.5,
-    marginBottom: 6,
-  },
-  pillRow: {
-    gap: 8,
-  },
-  pill: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 20,
-  },
-  pillActive: {
-    backgroundColor: '#240046',
-    borderColor: '#D4AF37',
-  },
-  pillText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#475569',
-  },
-  pillTextActive: {
-    color: '#FFFFFF',
-    fontWeight: '700',
-  },
-  resultsCountRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: 8,
-    marginBottom: 12,
-  },
-  resultsCountText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#334155',
-  },
-  resultsCountHighlight: {
-    color: '#240046',
-    fontWeight: '800',
-  },
-  resultsSubtext: {
-    fontSize: 11,
-    color: '#64748B',
   },
   card: {
     backgroundColor: '#FFFFFF',
@@ -676,8 +588,6 @@ const styles = withScreenStyles({
   headerBox: { marginBottom: 0 }, headerBadge: { padding: 0, borderWidth: 0, backgroundColor: 'transparent', marginBottom: 8 },
   headerBadgeText: ScreenUI.eyebrow, headerTitle: ScreenUI.heading, headerSubtitle: { ...ScreenUI.subtitle, marginTop: 8 },
   searchContainer: { marginBottom: 0 }, searchInputWrapper: { borderRadius: 12, minHeight: 54, height: undefined, borderColor: P.border, shadowOpacity: 0 }, searchInput: { minWidth: 0, paddingVertical: 12, color: P.text, fontSize: 14 }, clearBtn: { minHeight: 44, minWidth: 36, alignItems: 'center', justifyContent: 'center' },
-  filterSection: { marginBottom: 0 }, filterSectionLabel: { ...ScreenUI.section, marginBottom: 9 }, pill: ScreenUI.chip, pillActive: ScreenUI.chipActive, pillText: ScreenUI.chipText, pillTextActive: ScreenUI.chipTextActive,
-  resultsCountRow: { marginTop: 0, marginBottom: 0, flexWrap: 'wrap', gap: 8 },
   card: { borderRadius: 20, borderColor: P.border, backgroundColor: P.surface, marginBottom: 0, shadowOpacity: .04 },
   cardTitle: { color: P.text, fontSize: 18, lineHeight: 25 }, cardBody: { padding: 18 }, locationText: { color: P.secondary, flex: 1 }, priceRow: { flexWrap: 'wrap', gap: 12 }, priceTotal: { color: P.violet }, rateValue: { color: P.purple },
   emptyState: { ...ScreenUI.card, alignItems: 'center', marginTop: 0, padding: 24 }, emptyTitle: { color: P.text, fontSize: 18, lineHeight: 25, textAlign: 'center' }, emptyMessage: { ...ScreenUI.subtitle, textAlign: 'center', marginBottom: 18 }, resetFilterBtn: ScreenUI.primary, resetFilterBtnText: ScreenUI.primaryText,

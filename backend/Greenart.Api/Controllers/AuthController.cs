@@ -66,6 +66,12 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
     public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordRequest request, CancellationToken cancellationToken) =>
         ToActionResult(await authService.ForgotPasswordAsync(request, cancellationToken));
 
+    [HttpPost("/api/v1/auth/forgot-password/verify")]
+    [AllowAnonymous]
+    [EnableRateLimiting("AuthRateLimit")]
+    public async Task<IActionResult> VerifyRecovery([FromBody] VerifyRecoveryRequest request, CancellationToken cancellationToken) =>
+        ToActionResult(await authService.VerifyRecoveryAsync(request, cancellationToken));
+
     [HttpPost("/api/v1/auth/reset-password")]
     [AllowAnonymous]
     [EnableRateLimiting("AuthRateLimit")]
@@ -93,7 +99,18 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
         return ToActionResult(await authService.UpdateProfileAsync(userId.Value, request, cancellationToken));
     }
 
+    [HttpPost("/api/v1/me/delete")]
+    [Authorize(Policy = "CustomerPolicy")]
+    [EnableRateLimiting("AuthRateLimit")]
+    public async Task<IActionResult> DeleteMe([FromBody] DeleteAccountRequest request, CancellationToken cancellationToken)
+    {
+        var userId = GetCurrentUserId();
+        if (userId is null) return Unauthorized();
+        return ToActionResult(await authService.DeleteAccountAsync(userId.Value, request, cancellationToken));
+    }
+
     [HttpPost("/api/v1/auth/change-password")]
+    [EnableRateLimiting("AuthRateLimit")]
     [Authorize(Policy = "CustomerPolicy")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordRequest request, CancellationToken cancellationToken)

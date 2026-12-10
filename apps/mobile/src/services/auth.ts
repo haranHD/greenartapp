@@ -1,3 +1,4 @@
+import { connection } from './apiErrors';
 // Secure Authentication Service for Greenart Properties Mobile & Web
 // Handles Google OAuth, OTP Verification, Password Auth, JWT lifecycle,
 // and seamless session persistence.
@@ -147,6 +148,11 @@ class AuthService {
           }
         }
       } catch { }
+    }
+
+    if (connection.issue() && savedUser && accessToken) {
+      this.updateState({ user: savedUser, isAuthenticated: true, isLoading: false });
+      return;
     }
 
     tokenStore.clear();
@@ -344,9 +350,17 @@ class AuthService {
   /**
    * Updates the authenticated user's account password on the server.
    */
-  public async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+  public async changePassword(currentPassword: string, newPassword: string, confirmPassword: string): Promise<void> {
     const token = this.getAccessToken();
-    await mobileApi.changePassword(currentPassword, newPassword, token || undefined);
+    if (!token) throw new Error('Sign in again to change your password.');
+    await mobileApi.changePassword(currentPassword, newPassword, confirmPassword, token);
+  }
+
+  public async deleteAccount(credentials: { password?: string; googleIdToken?: string }): Promise<void> {
+    const token = this.getAccessToken();
+    if (!token) throw new Error('Sign in again to delete your account.');
+    await mobileApi.deleteAccount(token, credentials);
+    await this.logout();
   }
 }
 

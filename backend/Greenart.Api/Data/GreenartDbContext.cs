@@ -21,9 +21,124 @@ public sealed class GreenartDbContext(DbContextOptions<GreenartDbContext> option
     public DbSet<ListingFavouriteEntity> ListingFavourites => Set<ListingFavouriteEntity>();
     public DbSet<ListingEnquiryEntity> ListingEnquiries => Set<ListingEnquiryEntity>();
 
+    public DbSet<ValuationCacheEntry> ValuationCache => Set<ValuationCacheEntry>();
+
+    public DbSet<ValuationSnapshot> ValuationSnapshots => Set<ValuationSnapshot>();
+    public DbSet<ValuationResearchAttempt> ValuationResearchAttempts => Set<ValuationResearchAttempt>();
+
+    public DbSet<ValuationUsageSettings> ValuationUsageSettings => Set<ValuationUsageSettings>();
+    public DbSet<ValuationUsageRequest> ValuationUsageRequests => Set<ValuationUsageRequest>();
+    public DbSet<ValuationDayPass> ValuationDayPasses => Set<ValuationDayPass>();
+    public DbSet<ValuationCheckoutHold> ValuationCheckoutHolds => Set<ValuationCheckoutHold>();
+    public DbSet<ValuationUsageAudit> ValuationUsageAudit => Set<ValuationUsageAudit>();
+
+    public DbSet<AppVersionPolicy> AppVersionPolicies => Set<AppVersionPolicy>();
+
+    public DbSet<TitleVaultDocument> TitleDocuments => Set<TitleVaultDocument>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+        modelBuilder.Entity<ValuationUsageRequest>().HasKey(row => new { row.UserId, row.RequestId });
+
+        modelBuilder.Entity<AppVersionPolicy>(entity =>
+        {
+            entity.ToTable("app_version_policies", "public");
+            entity.HasKey(policy => policy.Platform);
+            entity.Property(policy => policy.Platform).HasColumnName("platform");
+            entity.Property(policy => policy.LatestVersion).HasColumnName("latest_version");
+            entity.Property(policy => policy.LatestBuild).HasColumnName("latest_build");
+            entity.Property(policy => policy.MinimumBuild).HasColumnName("minimum_build");
+            entity.Property(policy => policy.Title).HasColumnName("title");
+            entity.Property(policy => policy.Description).HasColumnName("description");
+            entity.Property(policy => policy.ReleaseNotes).HasColumnName("release_notes");
+            entity.Property(policy => policy.Mode).HasColumnName("mode");
+            entity.Property(policy => policy.StoreUrl).HasColumnName("store_url");
+            entity.Property(policy => policy.Enabled).HasColumnName("enabled");
+            entity.Property(policy => policy.EffectiveAt).HasColumnName("effective_at");
+            entity.Property(policy => policy.UpdatedAt).HasColumnName("updated_at");
+            entity.Property(policy => policy.UpdatedById).HasColumnName("updated_by_id");
+            entity.Property(policy => policy.Revision).HasColumnName("revision").IsConcurrencyToken();
+        });
+
+        modelBuilder.Entity<TitleVaultDocument>(entity =>
+        {
+            entity.ToTable("title_vault_documents", "public");
+            entity.HasKey(row => row.Id);
+            entity.Property(row => row.Id).HasColumnName("id");
+            entity.Property(row => row.UserId).HasColumnName("user_id");
+            entity.Property(row => row.FileName).HasColumnName("file_name");
+            entity.Property(row => row.DocumentType).HasColumnName("document_type");
+            entity.Property(row => row.Content).HasColumnName("content");
+            entity.Property(row => row.FileSizeBytes).HasColumnName("file_size_bytes");
+            entity.Property(row => row.FileChecksumSha256).HasColumnName("file_checksum_sha256");
+            entity.Property(row => row.Status).HasColumnName("status").IsConcurrencyToken();
+            entity.Property(row => row.SurveyNumber).HasColumnName("survey_number");
+            entity.Property(row => row.Locality).HasColumnName("locality");
+            entity.Property(row => row.District).HasColumnName("district");
+            entity.Property(row => row.ReviewNotes).HasColumnName("review_notes");
+            entity.Property(row => row.ReviewedById).HasColumnName("reviewed_by_id");
+            entity.Property(row => row.SubmittedAt).HasColumnName("submitted_at");
+            entity.Property(row => row.ReviewedAt).HasColumnName("reviewed_at");
+        });
+
+
+        modelBuilder.Entity<ValuationCacheEntry>(entity =>
+        {
+            entity.ToTable("valuation_cache", "public");
+            entity.HasKey(row => row.LocationKey);
+            entity.Property(row => row.LocationKey).HasColumnName("location_key");
+            entity.Property(row => row.ValuationId).HasColumnName("valuation_id");
+            entity.HasIndex(row => row.ValuationId).IsUnique();
+            entity.Property(row => row.Latitude).HasColumnName("latitude");
+            entity.Property(row => row.Longitude).HasColumnName("longitude");
+            entity.Property(row => row.ResearchProvider).HasColumnName("research_provider");
+            entity.Property(row => row.Model).HasColumnName("model");
+            entity.Property(row => row.MethodologyVersion).HasColumnName("methodology_version");
+            entity.Property(row => row.CreatedUtc).HasColumnName("created_utc");
+            entity.Property(row => row.ExpiresUtc).HasColumnName("expires_utc");
+            entity.Property(row => row.NextRefreshUtc).HasColumnName("next_refresh_utc");
+            entity.Property(row => row.CacheHits).HasColumnName("cache_hits");
+            entity.HasOne(row => row.Snapshot).WithMany().HasForeignKey(row => row.ValuationId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.Property(row => row.RetryAfterUtc).HasColumnName("retry_after_utc");
+        });
+
+        modelBuilder.Entity<ValuationSnapshot>(entity =>
+        {
+            entity.ToTable("valuation_snapshots", "public");
+            entity.HasKey(row => row.ValuationId);
+            entity.Property(row => row.ValuationId).HasColumnName("valuation_id");
+            entity.Property(row => row.LocationKey).HasColumnName("location_key");
+            entity.Property(row => row.Latitude).HasColumnName("latitude");
+            entity.Property(row => row.Longitude).HasColumnName("longitude");
+            entity.Property(row => row.ResearchProvider).HasColumnName("research_provider");
+            entity.Property(row => row.Model).HasColumnName("model");
+            entity.Property(row => row.MethodologyVersion).HasColumnName("methodology_version");
+            entity.Property(row => row.CreatedUtc).HasColumnName("created_utc");
+            entity.Property(row => row.ExpiresUtc).HasColumnName("expires_utc");
+            entity.Property(row => row.NextRefreshUtc).HasColumnName("next_refresh_utc");
+            entity.Property(row => row.ResponseJson).HasColumnName("response_json").HasColumnType("jsonb");
+            entity.Property(row => row.ProvenanceJson).HasColumnName("provenance_json").HasColumnType("jsonb");
+        });
+
+        modelBuilder.Entity<ValuationResearchAttempt>(entity =>
+        {
+            entity.ToTable("valuation_research_attempts", "public");
+            entity.HasKey(row => row.Id);
+            entity.Property(row => row.Id).HasColumnName("id");
+            entity.Property(row => row.LocationKey).HasColumnName("location_key");
+            entity.Property(row => row.DueUtc).HasColumnName("due_utc");
+            entity.Property(row => row.StartedUtc).HasColumnName("started_utc");
+            entity.Property(row => row.FinishedUtc).HasColumnName("finished_utc");
+            entity.Property(row => row.Status).HasColumnName("status");
+            entity.Property(row => row.ReservedCostUsd).HasColumnName("reserved_cost_usd");
+            entity.Property(row => row.EstimatedCostUsd).HasColumnName("estimated_cost_usd");
+            entity.Property(row => row.AiCalls).HasColumnName("ai_calls");
+            entity.Property(row => row.InputTokens).HasColumnName("input_tokens");
+            entity.Property(row => row.OutputTokens).HasColumnName("output_tokens");
+            entity.Property(row => row.TavilyCalls).HasColumnName("tavily_calls");
+        });
 
         modelBuilder.Entity<UserEntity>(entity =>
         {
@@ -45,6 +160,8 @@ public sealed class GreenartDbContext(DbContextOptions<GreenartDbContext> option
             entity.Property(u => u.LastLoginAtUtc).HasColumnName("last_login_at_utc").HasColumnType("timestamp with time zone");
             entity.Property(u => u.PasswordHash).HasColumnName("password_hash").HasMaxLength(256);
             entity.Property(u => u.PasswordSalt).HasColumnName("password_salt").HasMaxLength(128);
+            entity.Property(u => u.RecoveryAttempts).HasColumnName("recovery_attempts");
+            entity.Property(u => u.RecoveryRequestedAt).HasColumnName("recovery_requested_at");
             entity.Property(u => u.OtpHash).IsConcurrencyToken().HasColumnName("otp_hash").HasMaxLength(256);
             entity.Property(u => u.OtpExpiresAtUtc).HasColumnName("otp_expires_at_utc").HasColumnType("timestamp with time zone");
             entity.Property(u => u.IsEmailVerified).HasColumnName("is_email_verified").IsRequired().HasDefaultValue(false);

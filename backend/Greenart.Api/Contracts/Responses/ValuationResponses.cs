@@ -174,6 +174,7 @@ public sealed class AreaMarketEstimateResponse
 
     // Extended provider-independent valuation contract fields
     public string ResearchDate { get; set; } = string.Empty;
+    public string? CacheStatus { get; set; }
     public string Currency { get; set; } = "INR";
     public string PriceBasis { get; set; } = "AdvertisedAskingPrices";
     public DevelopmentAssessmentDto DevelopmentAssessment { get; set; } = new();

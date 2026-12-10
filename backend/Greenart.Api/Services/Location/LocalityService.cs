@@ -37,7 +37,7 @@ public sealed class LocalityService(
 
         if (string.IsNullOrWhiteSpace(_options.ApiKey))
         {
-            return new(false, StatusCodes.Status503ServiceUnavailable, null, "geocoding_unconfigured", "Google Maps API key is not configured.");
+            return new(false, StatusCodes.Status503ServiceUnavailable, null, "geocoding_unconfigured", "Location search is temporarily unavailable.");
         }
 
         try
@@ -75,7 +75,7 @@ public sealed class LocalityService(
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Google Places Autocomplete failed.");
+            logger.LogWarning("Google Places Autocomplete failed ({FailureType}).", ex.GetType().Name);
             return new(false, StatusCodes.Status502BadGateway, null, "geocoding_error", "Location search failed.");
         }
     }
@@ -90,7 +90,7 @@ public sealed class LocalityService(
 
         if (string.IsNullOrWhiteSpace(_options.ApiKey))
         {
-            return new(false, StatusCodes.Status503ServiceUnavailable, null, "geocoding_unconfigured", "Google Maps API key is not configured.");
+            return new(false, StatusCodes.Status503ServiceUnavailable, null, "geocoding_unconfigured", "Location search is temporarily unavailable.");
         }
 
         try
@@ -130,7 +130,7 @@ public sealed class LocalityService(
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Google Places Details failed.");
+            logger.LogWarning("Google Places Details failed ({FailureType}).", ex.GetType().Name);
             return new(false, StatusCodes.Status502BadGateway, null, "geocoding_error", "Could not load place details.");
         }
     }
@@ -145,7 +145,7 @@ public sealed class LocalityService(
 
         if (string.IsNullOrWhiteSpace(_options.ApiKey))
         {
-            return new(false, StatusCodes.Status503ServiceUnavailable, null, "geocoding_unconfigured", "Google Maps API key is not configured.");
+            return new(false, StatusCodes.Status503ServiceUnavailable, null, "geocoding_unconfigured", "Location search is temporarily unavailable.");
         }
 
         try
@@ -178,7 +178,7 @@ public sealed class LocalityService(
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Google Forward Geocoding failed.");
+            logger.LogWarning("Google Forward Geocoding failed ({FailureType}).", ex.GetType().Name);
             return new(false, StatusCodes.Status502BadGateway, null, "geocoding_error", "Address geocoding failed.");
         }
     }

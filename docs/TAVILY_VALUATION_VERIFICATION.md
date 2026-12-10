@@ -4,7 +4,7 @@ Tavily mode uses the existing authenticated `POST /api/v1/estimates/area-market`
 
 ## Configuration and source approval
 
-- Use the backend-only settings in `.env.example`. Set `LAND_RESEARCH_PROVIDER=Tavily`, `AI_PROVIDER=Claude`, and `ANTHROPIC_MODEL=claude-haiku-5-5`. Retain medium effort and disabled storage.
+- Use the backend-only settings in `.env.example`. Set `LAND_RESEARCH_PROVIDER=Tavily`, `AI_PROVIDER=Claude`, and `ANTHROPIC_MODEL=claude-haiku-5-5`. Retain medium effort and disabled storage for this live verification run. See the [cache rollout guide](VALUATION_CACHE_AND_CREDENTIALS.md) for the separate approval needed for derived persistence.
 - `TAVILY_DISCOVERY_SOURCE_HOSTS` is the list of candidate publishers to review. Live discovery requires a documented host-level `AllowDiscovery` grant covering Tavily Search and its standard snippet response. GreenArt returns only the category and result URL path, strips query strings and fragments, and discards snippets without forwarding or storing them. Discovery never calls Extract or Claude.
 - `TAVILY_APPROVED_SOURCE_HOSTS` enables market evidence for exact hostnames with documented permission for Tavily Search and Extract, third-party AI processing, and display of derived commercial estimates. An empty value leaves the market route unavailable before external calls. A discovery-only grant can be used with an empty extraction list.
 - `TAVILY_CONTEXT_SOURCE_HOSTS` identifies context hosts. Register each approved dataset under its exact host and path. Context entries are excluded from both property search operations and do not feed market estimates. The API currently reports the licensed context references in preflight. There is no automatic context ingestion.

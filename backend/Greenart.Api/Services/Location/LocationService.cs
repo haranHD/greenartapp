@@ -42,7 +42,7 @@ public sealed class LocationService(
 
         if (string.IsNullOrWhiteSpace(_options.ApiKey))
         {
-            fallback.Limitation = "Google Maps API key is not configured.";
+            fallback.Limitation = "Location search is temporarily unavailable.";
             return fallback;
         }
 
@@ -60,7 +60,7 @@ public sealed class LocationService(
             if (!response.IsSuccessStatusCode)
             {
                 logger.LogWarning("Google Reverse Geocoding returned HTTP {StatusCode}", (int)response.StatusCode);
-                fallback.Limitation = $"Google Reverse Geocoding failed with HTTP {(int)response.StatusCode}.";
+                fallback.Limitation = "Location details are temporarily unavailable.";
                 return fallback;
             }
 
@@ -74,7 +74,7 @@ public sealed class LocationService(
             if (!string.Equals(status, "OK", StringComparison.OrdinalIgnoreCase))
             {
                 logger.LogWarning("Google Reverse Geocoding status: {Status}", status ?? "Unknown");
-                fallback.Limitation = $"Google Reverse Geocoding returned status '{status ?? "Unknown"}'.";
+                fallback.Limitation = "Location details could not be found.";
                 return fallback;
             }
 
@@ -82,7 +82,7 @@ public sealed class LocationService(
                 results.ValueKind != JsonValueKind.Array ||
                 results.GetArrayLength() == 0)
             {
-                fallback.Limitation = "Google Reverse Geocoding returned no address results.";
+                fallback.Limitation = "Location details could not be found.";
                 return fallback;
             }
 
@@ -90,14 +90,14 @@ public sealed class LocationService(
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            logger.LogWarning("Google Reverse Geocoding timed out.");
-            fallback.Limitation = "Google Reverse Geocoding timed out.";
+            logger.LogWarning("Location search took too long. Try again.");
+            fallback.Limitation = "Location search took too long. Try again.";
             return fallback;
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Google Reverse Geocoding failed unexpectedly.");
-            fallback.Limitation = "Google Reverse Geocoding failed.";
+            logger.LogWarning("Google Reverse Geocoding failed unexpectedly ({FailureType}).", ex.GetType().Name);
+            fallback.Limitation = "Location details are temporarily unavailable.";
             return fallback;
         }
     }
@@ -217,7 +217,9 @@ public sealed class LocationService(
                 .Where(n => !string.Equals(n, resolvedLocality, StringComparison.OrdinalIgnoreCase))
                 .Take(4)
                 .ToList(),
-            IsResolved = true
+            IsResolved = true,
+            IsCanonicalForValuationCache = (sublocality ?? locality) is not null && district is not null &&
+                state is not null && (taluk is not null || NullIfBlank(hint?.Taluk) is null)
         };
     }
 

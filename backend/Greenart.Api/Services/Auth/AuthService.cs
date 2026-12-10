@@ -11,6 +11,7 @@ using Greenart.Api.Contracts.Responses;
 using Greenart.Api.Data;
 using Greenart.Api.Models;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.IdentityModel.Tokens;
 
 namespace Greenart.Api.Services.Auth;
@@ -30,6 +31,8 @@ public interface IAuthService
     Task<AuthServiceResult<UserProfileDto>> UpdateProfileAsync(Guid userId, UpdateProfileRequest request, CancellationToken cancellationToken);
     Task<AuthServiceResult<object>> ChangePasswordAsync(Guid userId, ChangePasswordRequest request, CancellationToken cancellationToken);
     Task<AuthServiceResult<RequestOtpResponse>> ForgotPasswordAsync(ForgotPasswordRequest request, CancellationToken cancellationToken);
+    Task<AuthServiceResult<RecoveryAuthorizationResponse>> VerifyRecoveryAsync(VerifyRecoveryRequest request, CancellationToken cancellationToken);
+    Task<AuthServiceResult<object>> DeleteAccountAsync(Guid userId, DeleteAccountRequest request, CancellationToken cancellationToken);
     Task<AuthServiceResult<object>> ResetPasswordAsync(ResetPasswordRequest request, CancellationToken cancellationToken);
 }
 
@@ -38,8 +41,7 @@ public sealed class AuthService(
     AuthOptions authOptions,
     IEmailSender emailSender,
     IHttpClientFactory httpClientFactory,
-    IHostEnvironment environment,
-    ILogger<AuthService> logger) : IAuthService
+    ILogger<AuthService> logger, RecoveryEmailQueue? recoveryQueue = null) : IAuthService
 {
     private const int AccessTokenMinutes = 60;
     private const int RefreshTokenDays = 30;
@@ -48,6 +50,8 @@ public sealed class AuthService(
     private const int MaxOtpAttempts = 5;
     private const string RegistrationTokenPrefix = "registration:";
     private const string ResetOtpPrefix = "reset-otp:";
+    private const string RecoveryTokenPrefix = "reset-authorized:";
+    private const int RecoveryResendSeconds = 60;
 
     private static readonly ConcurrentDictionary<string, int> OtpFailedAttempts = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> RefreshLocks = new(StringComparer.Ordinal);
@@ -147,7 +151,8 @@ public sealed class AuthService(
 
         if (user is null || string.IsNullOrWhiteSpace(user.OtpHash) ||
             user.OtpHash.StartsWith(RegistrationTokenPrefix, StringComparison.Ordinal) ||
-            user.OtpHash.StartsWith(ResetOtpPrefix, StringComparison.Ordinal))
+            user.OtpHash.StartsWith(ResetOtpPrefix, StringComparison.Ordinal) ||
+            user.OtpHash.StartsWith(RecoveryTokenPrefix, StringComparison.Ordinal))
         {
             return new AuthServiceResult<VerifyOtpResponse>(false, StatusCodes.Status400BadRequest, null, "No pending verification code found for this email.");
         }
@@ -250,19 +255,20 @@ public sealed class AuthService(
         if (db is null) return DbUnavailable<AuthResponse>();
 
         var identifier = request.EmailOrUsername.Trim().ToLowerInvariant();
-        UserEntity? user;
+        Guid userId;
         if (identifier.Contains('@'))
         {
-            user = await db.Users.FirstOrDefaultAsync(u => u.Email == identifier, cancellationToken);
+            userId = await db.Users.Where(row => row.Email == identifier).Select(row => row.Id)
+                .FirstOrDefaultAsync(cancellationToken);
         }
         else
         {
-            var matches = await db.Users
-                .Where(u => u.Email.StartsWith(identifier + "@"))
-                .Take(2)
-                .ToListAsync(cancellationToken);
-            user = matches.Count == 1 ? matches[0] : null;
+            var matches = await db.Users.Where(row => row.Email.StartsWith(identifier + "@"))
+                .Select(row => row.Id).Take(2).ToListAsync(cancellationToken);
+            userId = matches.Count == 1 ? matches[0] : Guid.Empty;
         }
+        await using var transaction = userId == Guid.Empty ? null : await LockAccountAsync(db, userId, null, cancellationToken);
+        var user = userId == Guid.Empty ? null : await db.Users.FirstOrDefaultAsync(row => row.Id == userId, cancellationToken);
 
         if (user is null || string.IsNullOrWhiteSpace(user.PasswordHash) || string.IsNullOrWhiteSpace(user.PasswordSalt))
         {
@@ -285,7 +291,9 @@ public sealed class AuthService(
         }
 
         user.LastLoginAtUtc = DateTime.UtcNow;
-        return await IssueSessionAsync(db, user, cancellationToken);
+        var issued = await IssueSessionAsync(db, user, cancellationToken);
+        if (issued.IsSuccess && transaction is not null) await transaction.CommitAsync(cancellationToken);
+        return issued;
     }
 
     public async Task<AuthServiceResult<AuthResponse>> LoginWithGoogleAsync(
@@ -367,6 +375,11 @@ public sealed class AuthService(
         await gate.WaitAsync(cancellationToken);
         try
         {
+            var userId = await db.UserRefreshTokens.Where(row => row.TokenHash == tokenHash)
+                .Select(row => row.UserId).FirstOrDefaultAsync(cancellationToken);
+            if (userId == Guid.Empty)
+                return new(false, StatusCodes.Status401Unauthorized, null, "Invalid or expired refresh token.");
+            await using var transaction = await LockAccountAsync(db, userId, null, cancellationToken);
             var existing = await db.UserRefreshTokens
                 .Include(t => t.User)
                 .FirstOrDefaultAsync(t => t.TokenHash == tokenHash, cancellationToken);
@@ -386,6 +399,7 @@ public sealed class AuthService(
             db.UserRefreshTokens.Add(refreshEntity);
             await db.SaveChangesAsync(cancellationToken);
 
+            if (transaction is not null) await transaction.CommitAsync(cancellationToken);
             var accessToken = GenerateAccessToken(existing.User);
             return new AuthServiceResult<AuthTokensResponse>(
                 true,
@@ -466,132 +480,198 @@ public sealed class AuthService(
     }
 
     public async Task<AuthServiceResult<object>> ChangePasswordAsync(
-        Guid userId,
-        ChangePasswordRequest request,
-        CancellationToken cancellationToken)
+        Guid userId, ChangePasswordRequest request, CancellationToken ct)
     {
         var db = TryGetDbContext();
         if (db is null) return DbUnavailable<object>();
+        await using var transaction = await LockAccountAsync(db, userId, null, ct);
+        var user = await db.Users.FirstOrDefaultAsync(row => row.Id == userId, ct);
+        if (!CanRecover(user))
+            return new(false, StatusCodes.Status400BadRequest, null, "This account uses Google sign-in.");
+        if (!VerifyPassword(request.CurrentPassword, user!.PasswordHash!, user.PasswordSalt!))
+            return new(false, StatusCodes.Status400BadRequest, null, "Current password is incorrect.");
+        if (request.CurrentPassword == request.NewPassword)
+            return new(false, StatusCodes.Status400BadRequest, null, "Choose a password different from your current password.");
+        if (request.NewPassword.Length is < 8 or > 128 ||
+            (request.ConfirmPassword is not null && request.NewPassword != request.ConfirmPassword))
+            return new(false, StatusCodes.Status400BadRequest, null, "Enter matching new passwords of at least eight characters.");
 
-        var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId, cancellationToken);
-        if (user is null)
-        {
-            return new AuthServiceResult<object>(false, StatusCodes.Status404NotFound, null, "User not found.");
-        }
-
-        if (!string.IsNullOrWhiteSpace(user.PasswordHash) && !string.IsNullOrWhiteSpace(user.PasswordSalt))
-        {
-            if (!VerifyPassword(request.CurrentPassword, user.PasswordHash, user.PasswordSalt))
-            {
-                return new AuthServiceResult<object>(false, StatusCodes.Status400BadRequest, null, "Current password is incorrect.");
-            }
-        }
-
-        var (newHash, newSalt) = HashPassword(request.NewPassword);
-        user.PasswordHash = newHash;
-        user.PasswordSalt = newSalt;
-        await RevokeAllActiveTokensAsync(db, user.Id, cancellationToken);
-        await db.SaveChangesAsync(cancellationToken);
-
-        return new AuthServiceResult<object>(true, StatusCodes.Status200OK, new { message = "Password updated successfully." }, null);
+        await SavePasswordAsync(db, user, request.NewPassword, ct);
+        if (transaction is not null) await transaction.CommitAsync(ct);
+        return new(true, StatusCodes.Status200OK, new { message = "Password updated successfully." }, null);
     }
 
     public async Task<AuthServiceResult<RequestOtpResponse>> ForgotPasswordAsync(
-        ForgotPasswordRequest request,
-        CancellationToken cancellationToken)
+        ForgotPasswordRequest request, CancellationToken ct)
     {
         var db = TryGetDbContext();
         if (db is null) return DbUnavailable<RequestOtpResponse>();
-
-        var email = request.Email.Trim().ToLowerInvariant();
-        var user = await db.Users.FirstOrDefaultAsync(u => u.Email == email, cancellationToken);
-
-        if (user is null || user.AccountStatus != AccountStatus.Active)
+        var email = NormalizeRecoveryEmail(request.Email);
+        string? code = null;
+        string? name = null;
+        var now = DateTime.UtcNow;
+        await using (var transaction = await LockAccountAsync(db, null, email, ct))
         {
-            // Return generic response to prevent account enumeration
-            return new AuthServiceResult<RequestOtpResponse>(
-                true,
-                StatusCodes.Status200OK,
-                new RequestOtpResponse
-                {
-                    Message = "If an active account exists for this email, a password reset code has been sent.",
-                    Email = email
-                },
-                null);
+            var user = await db.Users.FirstOrDefaultAsync(row => row.Email == email, ct);
+            if (CanRecover(user) && (user!.RecoveryRequestedAt is null ||
+                user.RecoveryRequestedAt <= now.AddSeconds(-RecoveryResendSeconds)))
+            {
+                code = RandomNumberGenerator.GetInt32(100000, 1000000).ToString("D6", CultureInfo.InvariantCulture);
+                user.OtpHash = ResetOtpPrefix + HashRecoveryCode(user.Id, code);
+                user.OtpExpiresAtUtc = now.AddMinutes(OtpLifetimeMinutes);
+                user.RecoveryRequestedAt = now;
+                user.RecoveryAttempts = 0;
+                name = user.FullName;
+                await db.SaveChangesAsync(ct);
+            }
+            if (transaction is not null) await transaction.CommitAsync(ct);
         }
 
-        var otpCode = RandomNumberGenerator.GetInt32(100000, 1000000).ToString("D6", CultureInfo.InvariantCulture);
-        user.OtpHash = $"{ResetOtpPrefix}{HashSha256(otpCode)}";
-        user.OtpExpiresAtUtc = DateTime.UtcNow.AddMinutes(OtpLifetimeMinutes);
-        OtpFailedAttempts.TryRemove($"reset:{email}", out _);
-        await db.SaveChangesAsync(cancellationToken);
-
-        var sent = await emailSender.SendOtpEmailAsync(email, user.FullName, otpCode, cancellationToken);
-        var devHint = !sent && environment.IsDevelopment() ? otpCode : null;
-
-        return new AuthServiceResult<RequestOtpResponse>(
-            true,
-            StatusCodes.Status200OK,
-            new RequestOtpResponse
-            {
-                Message = "If an active account exists for this email, a password reset code has been sent.",
-                Email = email,
-                DevOtpHint = devHint
-            },
-            null);
+        // Use the same response for missing, cooldown-limited, and Google-only accounts.
+        if (code is not null)
+        {
+            if (recoveryQueue is null)
+                await emailSender.SendOtpEmailAsync(email, name!, code, ct);
+            else if (!recoveryQueue.Enqueue(email, name!, code, now.AddMinutes(OtpLifetimeMinutes)))
+                logger.LogWarning("Password recovery delivery queue is full.");
+        }
+        return new(true, StatusCodes.Status200OK, new RequestOtpResponse
+        {
+            Message = "If this email can receive a recovery code, we’ll send one shortly.",
+            Email = email,
+            ExpiresIn = OtpLifetimeMinutes * 60,
+            ResendAfter = RecoveryResendSeconds
+        }, null);
     }
 
-    public async Task<AuthServiceResult<object>> ResetPasswordAsync(
-        ResetPasswordRequest request,
-        CancellationToken cancellationToken)
+    public async Task<AuthServiceResult<RecoveryAuthorizationResponse>> VerifyRecoveryAsync(
+        VerifyRecoveryRequest request, CancellationToken ct)
     {
         var db = TryGetDbContext();
-        if (db is null) return DbUnavailable<object>();
+        if (db is null) return DbUnavailable<RecoveryAuthorizationResponse>();
+        var email = NormalizeRecoveryEmail(request.Email);
+        await using var transaction = await LockAccountAsync(db, null, email, ct);
+        var user = await db.Users.FirstOrDefaultAsync(row => row.Email == email, ct);
+        var invalid = new AuthServiceResult<RecoveryAuthorizationResponse>(false, StatusCodes.Status400BadRequest, null,
+            "The code is incorrect or expired. Request a new code if needed.");
+        var now = DateTime.UtcNow;
+        if (!CanRecover(user) || user!.OtpHash is not { } hash || !hash.StartsWith(ResetOtpPrefix, StringComparison.Ordinal) ||
+            user.OtpExpiresAtUtc is not { } expiry || expiry <= now || user.RecoveryAttempts >= MaxOtpAttempts)
+            return invalid;
 
-        var email = request.Email.Trim().ToLowerInvariant();
-        var user = await db.Users.FirstOrDefaultAsync(u => u.Email == email, cancellationToken);
-
-        if (user is null || string.IsNullOrWhiteSpace(user.OtpHash) ||
-            !user.OtpHash.StartsWith(ResetOtpPrefix, StringComparison.Ordinal))
+        if (!FixedEquals(hash, ResetOtpPrefix + HashRecoveryCode(user.Id, request.Otp)))
         {
-            return new AuthServiceResult<object>(false, StatusCodes.Status400BadRequest, null, "No active password reset code found for this email.");
-        }
-
-        if (!user.OtpExpiresAtUtc.HasValue || user.OtpExpiresAtUtc.Value < DateTime.UtcNow)
-        {
-            return new AuthServiceResult<object>(false, StatusCodes.Status400BadRequest, null, "Password reset code has expired. Please request a new one.");
-        }
-
-        var attemptKey = $"reset:{email}";
-        var storedOtpHash = user.OtpHash[ResetOtpPrefix.Length..];
-        var providedHash = HashSha256(request.Otp.Trim());
-        if (!FixedEquals(providedHash, storedOtpHash))
-        {
-            var attempts = OtpFailedAttempts.AddOrUpdate(attemptKey, 1, (_, prev) => prev + 1);
-            if (attempts >= MaxOtpAttempts)
+            user.RecoveryAttempts++;
+            if (user.RecoveryAttempts == MaxOtpAttempts)
             {
                 user.OtpHash = null;
                 user.OtpExpiresAtUtc = null;
-                await db.SaveChangesAsync(cancellationToken);
-                OtpFailedAttempts.TryRemove(attemptKey, out _);
-                return new AuthServiceResult<object>(false, StatusCodes.Status429TooManyRequests, null, "Too many invalid attempts. Please request a new reset code.");
             }
-
-            return new AuthServiceResult<object>(false, StatusCodes.Status400BadRequest, null, "Invalid password reset code.");
+            await db.SaveChangesAsync(ct);
+            if (transaction is not null) await transaction.CommitAsync(ct);
+            return invalid;
         }
 
-        OtpFailedAttempts.TryRemove(attemptKey, out _);
-        var (newHash, newSalt) = HashPassword(request.NewPassword);
-        user.PasswordHash = newHash;
-        user.PasswordSalt = newSalt;
-        user.IsEmailVerified = true;
+        var recoveryToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        user.OtpHash = RecoveryTokenPrefix + HashSha256(recoveryToken);
+        user.OtpExpiresAtUtc = now.AddMinutes(OtpLifetimeMinutes);
+        await db.SaveChangesAsync(ct);
+        if (transaction is not null) await transaction.CommitAsync(ct);
+        return new(true, StatusCodes.Status200OK, new(recoveryToken, OtpLifetimeMinutes * 60), null);
+    }
+
+    public async Task<AuthServiceResult<object>> ResetPasswordAsync(ResetPasswordRequest request, CancellationToken ct)
+    {
+        var db = TryGetDbContext();
+        if (db is null) return DbUnavailable<object>();
+        var email = NormalizeRecoveryEmail(request.Email);
+        await using var transaction = await LockAccountAsync(db, null, email, ct);
+        var user = await db.Users.FirstOrDefaultAsync(row => row.Email == email, ct);
+        if (!CanRecover(user) || user!.OtpHash is not { } hash ||
+            user.OtpExpiresAtUtc is not { } expiry || expiry <= DateTime.UtcNow ||
+            !FixedEquals(hash, RecoveryTokenPrefix + HashSha256(request.RecoveryToken)))
+            return new(false, StatusCodes.Status400BadRequest, null, "Password recovery has expired. Request a new code.");
+        if (request.NewPassword.Length is < 8 or > 128 || request.NewPassword != request.ConfirmPassword)
+            return new(false, StatusCodes.Status400BadRequest, null, "Enter matching new passwords of at least eight characters.");
+
+        await SavePasswordAsync(db, user, request.NewPassword, ct);
+        if (transaction is not null) await transaction.CommitAsync(ct);
+        return new(true, StatusCodes.Status200OK, new { message = "Password reset successfully. Sign in with your new password." }, null);
+    }
+
+    public async Task<AuthServiceResult<object>> DeleteAccountAsync(Guid userId, DeleteAccountRequest request, CancellationToken ct)
+    {
+        var db = TryGetDbContext();
+        if (db is null) return DbUnavailable<object>();
+        var google = string.IsNullOrEmpty(request.GoogleIdToken) ? null : await ValidateGoogleIdTokenAsync(request.GoogleIdToken, ct);
+        await using var transaction = await LockAccountAsync(db, userId, null, ct);
+        var user = await db.Users.FirstOrDefaultAsync(row => row.Id == userId, ct);
+        if (user is not { AccountStatus: AccountStatus.Active, Role: UserRole.Customer })
+            return new(false, StatusCodes.Status403Forbidden, null, "Account deletion is unavailable.");
+        var verified = CanRecover(user)
+            ? request.Password is not null && VerifyPassword(request.Password, user.PasswordHash!, user.PasswordSalt!)
+            : google is { IssuedAtSeconds: var issued } && google.Subject == user.GoogleSubjectId &&
+              issued >= DateTimeOffset.UtcNow.AddMinutes(-5).ToUnixTimeSeconds() &&
+              issued <= DateTimeOffset.UtcNow.AddMinutes(1).ToUnixTimeSeconds();
+        if (!verified)
+            return new(false, StatusCodes.Status400BadRequest, null, "Confirm your identity to delete the account.");
+
+        user.AccountStatus = AccountStatus.Deactivated;
+        user.Email = $"deleted-{user.Id:N}@accounts.invalid";
+        user.GoogleSubjectId = $"deleted:{user.Id:N}";
+        user.FullName = "Deleted account";
+        user.PhoneNumber = null;
+        user.AvatarUrl = null;
+        user.PasswordHash = null;
+        user.PasswordSalt = null;
+        user.IsEmailVerified = false;
+        user.IsSellerVerified = false;
         user.OtpHash = null;
         user.OtpExpiresAtUtc = null;
+        user.RecoveryAttempts = 0;
+        await RevokeAllActiveTokensAsync(db, user.Id, ct);
+        await db.SaveChangesAsync(ct);
+        if (transaction is not null) await transaction.CommitAsync(ct);
+        return new(true, StatusCodes.Status200OK, new { message = "Account deleted." }, null);
+    }
 
-        await RevokeAllActiveTokensAsync(db, user.Id, cancellationToken);
-        await db.SaveChangesAsync(cancellationToken);
+    private static string NormalizeRecoveryEmail(string email) => email.Trim().ToLowerInvariant();
 
-        return new AuthServiceResult<object>(true, StatusCodes.Status200OK, new { message = "Password reset successfully. Please sign in with your new password." }, null);
+    private static bool CanRecover(UserEntity? user) => user is { AccountStatus: AccountStatus.Active, IsEmailVerified: true } &&
+        !string.IsNullOrEmpty(user.PasswordHash) && !string.IsNullOrEmpty(user.PasswordSalt);
+
+    private string HashRecoveryCode(Guid user, string otp) =>
+        Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(authOptions.JwtSecretKey),
+            Encoding.UTF8.GetBytes($"{user:N}:{otp}")));
+
+    private static async Task<IDbContextTransaction?> LockAccountAsync(GreenartDbContext db, Guid? id,
+        string? email, CancellationToken ct)
+    {
+        if (!db.Database.IsRelational()) return null;
+        var transaction = await db.Database.BeginTransactionAsync(ct);
+        try
+        {
+            if (id is { } userId)
+                await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM public.users WHERE id = {userId} FOR UPDATE", ct);
+            else
+                await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM public.users WHERE email = {email} FOR UPDATE", ct);
+            return transaction;
+        }
+        catch
+        {
+            await transaction.DisposeAsync();
+            throw;
+        }
+    }
+
+    private static async Task SavePasswordAsync(GreenartDbContext db, UserEntity user, string password, CancellationToken ct)
+    {
+        (user.PasswordHash, user.PasswordSalt) = HashPassword(password);
+        user.OtpHash = null;
+        user.OtpExpiresAtUtc = null;
+        user.RecoveryAttempts = 0;
+        await RevokeAllActiveTokensAsync(db, user.Id, ct);
+        await db.SaveChangesAsync(ct);
     }
 
     private static async Task RevokeAllActiveTokensAsync(
@@ -716,7 +796,8 @@ public sealed class AuthService(
             ? (expEl.ValueKind == JsonValueKind.Number ? expEl.GetInt64() : long.TryParse(expEl.GetString(), out var p) ? p : 0L)
             : 0L;
         var verified = root.TryGetProperty("email_verified", out var verEl) &&
-                       (verEl.ValueKind == JsonValueKind.True || string.Equals(verEl.GetString(), "true", StringComparison.OrdinalIgnoreCase));
+                       (verEl.ValueKind == JsonValueKind.True || verEl.ValueKind == JsonValueKind.String &&
+                        string.Equals(verEl.GetString(), "true", StringComparison.OrdinalIgnoreCase));
 
         if (string.IsNullOrWhiteSpace(sub) || string.IsNullOrWhiteSpace(email) || !verified)
         {
@@ -742,7 +823,11 @@ public sealed class AuthService(
 
         var name = root.TryGetProperty("name", out var nameEl) ? nameEl.GetString() : null;
         var picture = root.TryGetProperty("picture", out var picEl) ? picEl.GetString() : null;
-        return new GoogleTokenPayload(sub.Trim(), email.Trim().ToLowerInvariant(), name, picture);
+        var issued = root.TryGetProperty("iat", out var issuedAt)
+            ? (issuedAt.ValueKind == JsonValueKind.Number ? issuedAt.GetInt64() :
+                issuedAt.ValueKind == JsonValueKind.String && long.TryParse(issuedAt.GetString(), out var parsed) ? parsed : 0L)
+            : 0L;
+        return new GoogleTokenPayload(sub.Trim(), email.Trim().ToLowerInvariant(), name, picture, issued);
     }
 
     internal static (string Hash, string Salt) HashPassword(string password)
@@ -792,6 +877,7 @@ public sealed class AuthService(
         AvatarUrl = user.AvatarUrl,
         Role = user.Role.ToString(),
         AccountStatus = user.AccountStatus.ToString(),
+        HasPassword = CanRecover(user),
         IsSellerVerified = user.IsSellerVerified,
         SellerType = user.SellerType.ToString(),
         CreatedAtUtc = user.CreatedAtUtc.ToString("O", CultureInfo.InvariantCulture),
@@ -799,7 +885,7 @@ public sealed class AuthService(
     };
 
     private static AuthServiceResult<T> DbUnavailable<T>() =>
-        new(false, StatusCodes.Status503ServiceUnavailable, default, "PostgreSQL database is not configured.");
+        new(false, StatusCodes.Status503ServiceUnavailable, default, "The account service is temporarily unavailable.");
 
-    internal sealed record GoogleTokenPayload(string Subject, string Email, string? Name, string? Picture);
+    internal sealed record GoogleTokenPayload(string Subject, string Email, string? Name, string? Picture, long IssuedAtSeconds);
 }

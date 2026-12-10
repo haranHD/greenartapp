@@ -7,11 +7,21 @@
     "packages/*"
   ],
   "overrides": {
-    "react": "18.3.1",
-    "react-dom": "18.3.1"
+    "vite": "6.4.6",
+    "cross-spawn@^7.0.0": "7.1.2",
+    "default-gateway": {
+      "cross-spawn": "6.0.10"
+    }
   },
   "devDependencies": {
-    "react-native": "0.74.5"
-  }
+    "react-native": "0.86.3",
+    "expo": "57.0.34",
+    "react": "19.2.3",
+    "react-dom": "19.2.3"
+  },
+  "engines": {
+    "node": ">=22.13.0",
+    "npm": ">=10"
+  },
+  "packageManager": "npm@10.9.11"
 }
-

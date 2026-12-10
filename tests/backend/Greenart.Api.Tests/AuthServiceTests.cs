@@ -36,7 +36,6 @@ public sealed class AuthServiceTests
             authOptions,
             emailSender,
             new NoOpHttpClientFactory(),
-            new FakeHostEnvironment { EnvironmentName = envName },
             Microsoft.Extensions.Logging.Abstractions.NullLogger<AuthService>.Instance);
 
         return (service, db, emailSender);
@@ -252,13 +251,28 @@ public sealed class AuthServiceTests
         var forgot = await service.ForgotPasswordAsync(new ForgotPasswordRequest { Email = "reset@example.com" }, CancellationToken.None);
         Assert.True(forgot.IsSuccess);
 
-        var reset = await service.ResetPasswordAsync(new ResetPasswordRequest
+        var code = emailSender.LastOtp!;
+        var proof = await service.VerifyRecoveryAsync(new VerifyRecoveryRequest
         {
-            Email = "reset@example.com",
-            Otp = emailSender.LastOtp!,
-            NewPassword = "NewPassword#2"
+            Email = "reset@example.com", Otp = code
         }, CancellationToken.None);
-        Assert.True(reset.IsSuccess);
+        Assert.True(proof.IsSuccess);
+        Assert.False((await service.VerifyRecoveryAsync(new VerifyRecoveryRequest
+        {
+            Email = "reset@example.com", Otp = code
+        }, CancellationToken.None)).IsSuccess);
+
+        var request = new ResetPasswordRequest
+        {
+            Email = "reset@example.com", RecoveryToken = proof.Data!.RecoveryToken,
+            NewPassword = "NewPassword#2", ConfirmPassword = "NewPassword#2"
+        };
+        Assert.True((await service.ResetPasswordAsync(request, CancellationToken.None)).IsSuccess);
+        Assert.False((await service.ResetPasswordAsync(request, CancellationToken.None)).IsSuccess);
+        Assert.False((await service.LoginWithPasswordAsync(new PasswordLoginRequest
+        {
+            EmailOrUsername = "reset@example.com", Password = "OldPassword#1"
+        }, CancellationToken.None)).IsSuccess);
 
         // Previous refresh token must be revoked after password reset
         var refreshAttempt = await service.RefreshAsync(new RefreshTokenRequest { RefreshToken = activeRefresh }, CancellationToken.None);
@@ -272,6 +286,64 @@ public sealed class AuthServiceTests
             Password = "NewPassword#2"
         }, CancellationToken.None);
         Assert.True(login.IsSuccess);
+    }
+
+    [Fact]
+    public async Task ChangePassword_PreservesExactPasswordAndVerifiesCurrentPassword()
+    {
+        var (service, db, _) = CreateHarness();
+        var (hash, salt) = AuthService.HashPassword("original password");
+        var user = new UserEntity
+        {
+            Id = Guid.NewGuid(), Email = "change@example.test", FullName = "Password Tester",
+            GoogleSubjectId = "fixture:password-change", PasswordHash = hash, PasswordSalt = salt, IsEmailVerified = true
+        };
+        db.Users.Add(user);
+        await db.SaveChangesAsync();
+        var change = new ChangePasswordRequest
+        {
+            CurrentPassword = "invalid", NewPassword = "  new password  ", ConfirmPassword = "  new password  "
+        };
+        Assert.False((await service.ChangePasswordAsync(user.Id, change, CancellationToken.None)).IsSuccess);
+        change.CurrentPassword = "original password";
+        Assert.True((await service.ChangePasswordAsync(user.Id, change, CancellationToken.None)).IsSuccess);
+        Assert.False((await service.LoginWithPasswordAsync(new()
+        {
+            EmailOrUsername = user.Email, Password = "original password"
+        }, CancellationToken.None)).IsSuccess);
+        Assert.True((await service.LoginWithPasswordAsync(new()
+        {
+            EmailOrUsername = user.Email, Password = "  new password  "
+        }, CancellationToken.None)).IsSuccess);
+    }
+
+    [Fact]
+    public async Task PasswordRecovery_RejectsExpiredCodesAndDoesNotEmailGoogleOnlyAccounts()
+    {
+        var (service, db, email) = CreateHarness();
+        var (hash, salt) = AuthService.HashPassword("existing password");
+        var owner = new UserEntity
+        {
+            Id = Guid.NewGuid(), Email = "expires@example.test", FullName = "Expiry Tester",
+            GoogleSubjectId = "fixture:recovery-expiry", PasswordHash = hash, PasswordSalt = salt, IsEmailVerified = true
+        };
+        var google = new UserEntity
+        {
+            Id = Guid.NewGuid(), Email = "google@example.test", FullName = "Google Tester",
+            GoogleSubjectId = "fixture:recovery-google", IsEmailVerified = true
+        };
+        db.Users.AddRange(owner, google);
+        await db.SaveChangesAsync();
+        Assert.True((await service.ForgotPasswordAsync(new() { Email = google.Email }, CancellationToken.None)).IsSuccess);
+        Assert.Null(email.LastOtp);
+        Assert.True((await service.ForgotPasswordAsync(new() { Email = owner.Email }, CancellationToken.None)).IsSuccess);
+        owner.OtpExpiresAtUtc = DateTime.UtcNow.AddMinutes(-1);
+        await db.SaveChangesAsync();
+        Assert.False((await service.VerifyRecoveryAsync(new()
+        {
+            Email = owner.Email, Otp = email.LastOtp!
+        }, CancellationToken.None)).IsSuccess);
+        Assert.Null(google.PasswordHash);
     }
 
     [Fact]

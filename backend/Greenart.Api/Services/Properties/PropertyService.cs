@@ -6,6 +6,7 @@ using Greenart.Api.Data;
 using Greenart.Api.Models;
 using Microsoft.EntityFrameworkCore;
 using NetTopologySuite.Geometries;
+using Npgsql;
 
 namespace Greenart.Api.Services.Properties;
 
@@ -45,7 +46,7 @@ public interface IPropertyService
         double latitude, double longitude, double radiusMeters, LandUsage? landUsage, int page, int pageSize, CancellationToken ct);
     Task<PropertyServiceResult<PublicPropertyDetailDto>> GetPublicDetailAsync(Guid listingId, CancellationToken ct);
 
-    Task<PropertyServiceResult<PagedResponse<AdminPropertyDto>>> GetAdminQueueAsync(Guid adminId, ListingStatus? status, int page, int pageSize, CancellationToken ct);
+    Task<PropertyServiceResult<PagedResponse<AdminPropertyDto>>> GetAdminQueueAsync(Guid adminId, ListingStatus? status, int page, int pageSize, CancellationToken ct, string? search = null, ListingSaleStatus? saleStatus = null);
     Task<PropertyServiceResult<AdminPropertyDto>> GetAdminDetailAsync(Guid adminId, Guid listingId, CancellationToken ct);
     Task<PropertyServiceResult<AdminPropertyDto>> ModerateAsync(Guid adminId, Guid listingId, ModeratePropertyRequest request, CancellationToken ct);
 }
@@ -171,7 +172,7 @@ public sealed class PropertyService(GreenartDbContext db) : IPropertyService
         {
             return PropertyServiceResult<SellerPropertyDto>.Fail(StatusCodes.Status403Forbidden, "You do not own this property listing.");
         }
-        if (listing.Status is ListingStatus.PendingReview or ListingStatus.Archived or ListingStatus.Suspended)
+        if (listing.Status is ListingStatus.PendingReview or ListingStatus.Archived or ListingStatus.Suspended or ListingStatus.Sold)
         {
             return PropertyServiceResult<SellerPropertyDto>.Fail(StatusCodes.Status409Conflict, "This listing cannot be edited in its current status.");
         }
@@ -192,11 +193,23 @@ public sealed class PropertyService(GreenartDbContext db) : IPropertyService
         var now = DateTime.UtcNow;
         var materialChange =
             !string.Equals(listing.Title, request.Title.Trim(), StringComparison.Ordinal) ||
+            (Clean(request.Description) is { } description && listing.Description != description) ||
+            !string.Equals(listing.District, request.District.Trim(), StringComparison.OrdinalIgnoreCase) ||
+            (Clean(request.State) is { } state && !string.Equals(listing.State, state, StringComparison.OrdinalIgnoreCase)) ||
+            listing.Village != Clean(request.Village) || listing.Taluk != Clean(request.Taluk) ||
+            listing.StreetAddress != Clean(request.StreetAddress) || listing.SurveyNumber != Clean(request.SurveyNumber) ||
+            listing.Landmark != Clean(request.Landmark) || listing.LandClassification != Clean(request.LandClassification) ||
+            listing.SellerRelationship != Clean(request.SellerRelationship) || listing.Features.ApprovalDetails != Clean(request.ApprovalDetails) ||
+            listing.Features.RoadAccess != Clean(request.RoadAccess) || listing.Features.RoadWidthFeet != request.RoadWidthFeet ||
+            listing.Features.RoadFrontageFeet != request.RoadFrontageFeet || listing.Features.WaterAvailable != request.WaterAvailable ||
+            listing.Features.ElectricityAvailable != request.ElectricityAvailable || listing.Features.Fenced != request.Fenced ||
+            listing.Features.PlotDimensions != Clean(request.PlotDimensions) ||
             listing.LandUsage != request.LandUsage ||
             listing.ExtentCent != extentCent ||
             listing.AskingPriceTotal != request.AskingPriceTotal ||
-            Math.Abs(listing.Coordinates.Latitude - Math.Round(request.Latitude, 6)) > 0.0001 ||
-            Math.Abs(listing.Coordinates.Longitude - Math.Round(request.Longitude, 6)) > 0.0001 ||
+            listing.Negotiable != request.Negotiable || listing.PricingNotes != Clean(request.PricingNotes) ||
+            listing.Coordinates.Latitude != Math.Round(request.Latitude, 6) ||
+            listing.Coordinates.Longitude != Math.Round(request.Longitude, 6) ||
             !string.Equals(listing.Locality, request.Locality.Trim(), StringComparison.OrdinalIgnoreCase);
 
         if (listing.AskingPriceTotal != request.AskingPriceTotal)
@@ -253,29 +266,28 @@ public sealed class PropertyService(GreenartDbContext db) : IPropertyService
         if (listing.Status == ListingStatus.Active && materialChange)
         {
             var prev = listing.Status;
-            listing.Status = ListingStatus.PendingReview;
+            listing.Status = request.SavePrivately || !await HasSubmissionMediaAsync(listing.Id, ct)
+                ? ListingStatus.NeedsChanges
+                : ListingStatus.PendingReview;
             listing.PublishedAtUtc = null;
+            listing.RejectionReason = listing.Status == ListingStatus.NeedsChanges
+                ? "Listing details changed. Submit the property for a new review."
+                : null;
             db.ListingModerationChanges.Add(new ListingModerationChangeEntity
             {
                 Id = Guid.NewGuid(),
                 ListingId = listing.Id,
                 ActorUserId = sellerId,
                 PreviousStatus = prev,
-                NewStatus = ListingStatus.PendingReview,
+                NewStatus = listing.Status,
                 ListingVersion = listing.Version,
                 Reason = "Material changes require re-review.",
                 CreatedAtUtc = now
             });
         }
 
-        try
-        {
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
+        if (!await SaveListingChangeAsync(ct))
             return PropertyServiceResult<SellerPropertyDto>.Fail(StatusCodes.Status409Conflict, "Listing has changed. Reload and try again.");
-        }
 
         var media = await LoadMediaAsync(listing.Id, null, ct);
         return PropertyServiceResult<SellerPropertyDto>.Ok(ToSellerDto(listing, media));
@@ -306,10 +318,15 @@ public sealed class PropertyService(GreenartDbContext db) : IPropertyService
             return PropertyServiceResult<SellerPropertyDto>.Fail(StatusCodes.Status409Conflict, "Only draft, rejected, or needs-changes listings can be submitted for review.");
         }
 
+        if (!await HasSubmissionMediaAsync(listing.Id, ct))
+            return PropertyServiceResult<SellerPropertyDto>.Fail(StatusCodes.Status400BadRequest,
+                "Add at least one property photo and one private verification document before submitting.");
+
         var prev = listing.Status;
         var now = DateTime.UtcNow;
         listing.Status = ListingStatus.PendingReview;
         listing.RejectionReason = null;
+        listing.PublishedAtUtc = null;
         listing.ReviewedSellerApplicationId = profile!.CurrentApplicationId;
         listing.UpdatedAtUtc = now;
         listing.Version++;
@@ -326,7 +343,8 @@ public sealed class PropertyService(GreenartDbContext db) : IPropertyService
             CreatedAtUtc = now
         });
 
-        await db.SaveChangesAsync(ct);
+        if (!await SaveListingChangeAsync(ct))
+            return PropertyServiceResult<SellerPropertyDto>.Fail(StatusCodes.Status409Conflict, "Listing changed while submitting. Reload and try again.");
         var media = await LoadMediaAsync(listing.Id, null, ct);
         return PropertyServiceResult<SellerPropertyDto>.Ok(ToSellerDto(listing, media));
     }
@@ -350,6 +368,11 @@ public sealed class PropertyService(GreenartDbContext db) : IPropertyService
         {
             return PropertyServiceResult<SellerPropertyDto>.Fail(StatusCodes.Status409Conflict, "Listing has changed. Reload and try again.");
         }
+
+        if (!Enum.IsDefined(request.SaleStatus))
+            return PropertyServiceResult<SellerPropertyDto>.Fail(StatusCodes.Status400BadRequest, "Unsupported sale status.");
+        if (listing.Status == ListingStatus.Suspended && request.SaleStatus != ListingSaleStatus.Archived)
+            return PropertyServiceResult<SellerPropertyDto>.Fail(StatusCodes.Status409Conflict, "Suspended listings are held for administrator review.");
 
         var now = DateTime.UtcNow;
         if (request.SaleStatus == ListingSaleStatus.Sold)
@@ -386,7 +409,8 @@ public sealed class PropertyService(GreenartDbContext db) : IPropertyService
 
         listing.UpdatedAtUtc = now;
         listing.Version++;
-        await db.SaveChangesAsync(ct);
+        if (!await SaveListingChangeAsync(ct))
+            return PropertyServiceResult<SellerPropertyDto>.Fail(StatusCodes.Status409Conflict, "Listing has changed. Reload and try again.");
 
         var media = await LoadMediaAsync(listing.Id, null, ct);
         return PropertyServiceResult<SellerPropertyDto>.Ok(ToSellerDto(listing, media));
@@ -468,6 +492,9 @@ public sealed class PropertyService(GreenartDbContext db) : IPropertyService
             return PropertyServiceResult<PropertyMediaDto>.Fail(StatusCodes.Status403Forbidden, "You do not own this property listing.");
         }
 
+        if (!CanEditListingMedia(listing.Status))
+            return PropertyServiceResult<PropertyMediaDto>.Fail(StatusCodes.Status409Conflict, "Attachments cannot be changed in this listing status.");
+
         if (bytes.Length == 0 || bytes.Length > MaxBytesPerFile)
         {
             return PropertyServiceResult<PropertyMediaDto>.Fail(StatusCodes.Status400BadRequest, "File must be between 1 byte and 10 MB.");
@@ -517,7 +544,9 @@ public sealed class PropertyService(GreenartDbContext db) : IPropertyService
 
         db.ListingMedia.Add(media);
         db.ListingMediaBlobs.Add(blob);
-        await db.SaveChangesAsync(ct);
+        RecordMediaChange(listing, sellerId);
+        if (!await SaveListingChangeAsync(ct))
+            return PropertyServiceResult<PropertyMediaDto>.Fail(StatusCodes.Status409Conflict, "Listing changed while uploading. Reload and try again.");
 
         return PropertyServiceResult<PropertyMediaDto>.Ok(ToMediaDto(media), StatusCodes.Status201Created);
     }
@@ -544,16 +573,15 @@ public sealed class PropertyService(GreenartDbContext db) : IPropertyService
         var isOwner = requesterUserId.HasValue && listing.SellerId == requesterUserId.Value;
         if (media.Kind == ListingMediaKind.VerificationDocument)
         {
-            if (!isOwner && !isAdmin)
+            if (!isAdmin && (!isOwner || !await db.Users.AnyAsync(
+                user => user.Id == requesterUserId && user.AccountStatus == AccountStatus.Active, ct)))
             {
                 return PropertyServiceResult<MediaFilePayload>.Fail(StatusCodes.Status403Forbidden, "Private documents are restricted to the owner and administrators.");
             }
         }
         else if (!isOwner && !isAdmin)
         {
-            var sellerApproved = await db.SellerProfiles.AsNoTracking()
-                .AnyAsync(p => p.UserId == listing.SellerId && p.Status == SellerStatus.Approved, ct);
-            if (listing.Status != ListingStatus.Active || listing.SaleStatus != ListingSaleStatus.Available || !sellerApproved)
+            if (!await PublicEligibleListingsQuery().AnyAsync(row => row.Listing.Id == listing.Id, ct))
             {
                 return PropertyServiceResult<MediaFilePayload>.Fail(StatusCodes.Status404NotFound, "Media is not publicly available.");
             }
@@ -574,7 +602,7 @@ public sealed class PropertyService(GreenartDbContext db) : IPropertyService
         ReorderPropertyMediaRequest request,
         CancellationToken ct)
     {
-        var listing = await db.MarketplaceListings.AsNoTracking().FirstOrDefaultAsync(l => l.Id == listingId, ct);
+        var listing = await db.MarketplaceListings.FirstOrDefaultAsync(l => l.Id == listingId, ct);
         if (listing is null)
         {
             return PropertyServiceResult<List<PropertyMediaDto>>.Fail(StatusCodes.Status404NotFound, "Property listing not found.");
@@ -583,6 +611,9 @@ public sealed class PropertyService(GreenartDbContext db) : IPropertyService
         {
             return PropertyServiceResult<List<PropertyMediaDto>>.Fail(StatusCodes.Status403Forbidden, "You do not own this property listing.");
         }
+
+        if (!CanEditListingMedia(listing.Status))
+            return PropertyServiceResult<List<PropertyMediaDto>>.Fail(StatusCodes.Status409Conflict, "Attachments cannot be changed in this listing status.");
 
         var photos = await db.ListingMedia
             .Where(m => m.ListingId == listingId && m.Kind == ListingMediaKind.Photo)
@@ -608,7 +639,9 @@ public sealed class PropertyService(GreenartDbContext db) : IPropertyService
             }
         }
 
-        await db.SaveChangesAsync(ct);
+        RecordMediaChange(listing, sellerId);
+        if (!await SaveListingChangeAsync(ct))
+            return PropertyServiceResult<List<PropertyMediaDto>>.Fail(StatusCodes.Status409Conflict, "Listing changed while updating media. Reload and try again.");
         var all = await LoadMediaAsync(listingId, null, ct);
         return PropertyServiceResult<List<PropertyMediaDto>>.Ok(all);
     }
@@ -619,7 +652,7 @@ public sealed class PropertyService(GreenartDbContext db) : IPropertyService
         Guid mediaId,
         CancellationToken ct)
     {
-        var listing = await db.MarketplaceListings.AsNoTracking().FirstOrDefaultAsync(l => l.Id == listingId, ct);
+        var listing = await db.MarketplaceListings.FirstOrDefaultAsync(l => l.Id == listingId, ct);
         if (listing is null)
         {
             return PropertyServiceResult<object>.Fail(StatusCodes.Status404NotFound, "Property listing not found.");
@@ -629,6 +662,9 @@ public sealed class PropertyService(GreenartDbContext db) : IPropertyService
             return PropertyServiceResult<object>.Fail(StatusCodes.Status403Forbidden, "You do not own this property listing.");
         }
 
+        if (!CanEditListingMedia(listing.Status))
+            return PropertyServiceResult<object>.Fail(StatusCodes.Status409Conflict, "Attachments cannot be changed in this listing status.");
+
         var media = await db.ListingMedia.FirstOrDefaultAsync(m => m.Id == mediaId && m.ListingId == listingId, ct);
         if (media is null)
         {
@@ -637,20 +673,22 @@ public sealed class PropertyService(GreenartDbContext db) : IPropertyService
 
         var wasCover = media.IsCover;
         db.ListingMedia.Remove(media);
-        await db.SaveChangesAsync(ct);
 
         if (wasCover)
         {
             var nextPhoto = await db.ListingMedia
-                .Where(m => m.ListingId == listingId && m.Kind == ListingMediaKind.Photo)
+                .Where(m => m.ListingId == listingId && m.Kind == ListingMediaKind.Photo && m.Id != mediaId)
                 .OrderBy(m => m.SortOrder)
                 .FirstOrDefaultAsync(ct);
             if (nextPhoto is not null)
             {
                 nextPhoto.IsCover = true;
-                await db.SaveChangesAsync(ct);
             }
         }
+
+        RecordMediaChange(listing, sellerId);
+        if (!await SaveListingChangeAsync(ct))
+            return PropertyServiceResult<object>.Fail(StatusCodes.Status409Conflict, "Listing changed while removing media. Reload and try again.");
 
         return PropertyServiceResult<object>.Ok(new { deleted = true });
     }
@@ -807,7 +845,9 @@ public sealed class PropertyService(GreenartDbContext db) : IPropertyService
         ListingStatus? status,
         int page,
         int pageSize,
-        CancellationToken ct)
+        CancellationToken ct,
+        string? search = null,
+        ListingSaleStatus? saleStatus = null)
     {
         if (!await IsActiveAdminAsync(adminId, ct))
         {
@@ -817,12 +857,18 @@ public sealed class PropertyService(GreenartDbContext db) : IPropertyService
         page = Math.Clamp(page, 1, 10000);
         pageSize = Math.Clamp(pageSize, 1, 50);
 
+        var text = Clean(search)?.ToLowerInvariant();
         var query = from listing in db.MarketplaceListings.AsNoTracking()
                     join user in db.Users.AsNoTracking() on listing.SellerId equals user.Id
                     join profile in db.SellerProfiles.AsNoTracking() on listing.SellerId equals profile.UserId into profiles
                     from profile in profiles.DefaultIfEmpty()
-                    where !status.HasValue || listing.Status == status.Value
-                    orderby listing.UpdatedAtUtc descending
+                    where (!status.HasValue || listing.Status == status.Value) &&
+                          (!saleStatus.HasValue || listing.SaleStatus == saleStatus.Value) &&
+                          (text == null || listing.Title.ToLower().Contains(text) ||
+                           listing.Locality.ToLower().Contains(text) || listing.District.ToLower().Contains(text) ||
+                           user.FullName.ToLower().Contains(text) || user.Email.ToLower().Contains(text) ||
+                           (listing.SurveyNumber != null && listing.SurveyNumber.ToLower().Contains(text)))
+                    orderby listing.UpdatedAtUtc descending, listing.Id
                     select new { listing, user, sellerStatus = profile != null ? profile.Status : SellerStatus.NotApplied };
 
         var rows = await query.Skip((page - 1) * pageSize).Take(pageSize + 1).ToListAsync(ct);
@@ -924,6 +970,16 @@ public sealed class PropertyService(GreenartDbContext db) : IPropertyService
             return PropertyServiceResult<AdminPropertyDto>.Fail(StatusCodes.Status400BadRequest, "Unsupported moderation decision.");
         }
 
+        var allowed = request.Decision switch
+        {
+            ListingStatus.Suspended => listing.Status == ListingStatus.Active,
+            ListingStatus.NeedsChanges => listing.Status is ListingStatus.PendingReview or ListingStatus.Suspended,
+            ListingStatus.Active or ListingStatus.Rejected => listing.Status == ListingStatus.PendingReview,
+            _ => false
+        };
+        if (!allowed)
+            return PropertyServiceResult<AdminPropertyDto>.Fail(StatusCodes.Status409Conflict, "This decision is unavailable for the current listing status.");
+
         var reason = Clean(request.Reason);
         var notes = Clean(request.Notes);
         if (request.Decision != ListingStatus.Active && string.IsNullOrWhiteSpace(reason))
@@ -931,14 +987,23 @@ public sealed class PropertyService(GreenartDbContext db) : IPropertyService
             return PropertyServiceResult<AdminPropertyDto>.Fail(StatusCodes.Status400BadRequest, "A reason is required when rejecting, requesting corrections, or suspending a listing.");
         }
 
+        if (reason?.Length > 1000 || notes?.Length > 1000)
+            return PropertyServiceResult<AdminPropertyDto>.Fail(StatusCodes.Status400BadRequest, "Reasons and notes may contain up to 1,000 characters.");
+
         if (request.Decision == ListingStatus.Active)
         {
-            var sellerApproved = await db.SellerProfiles.AsNoTracking()
-                .AnyAsync(p => p.UserId == listing.SellerId && p.Status == SellerStatus.Approved, ct);
+            var sellerApproved = await (from profile in db.SellerProfiles.AsNoTracking()
+                join owner in db.Users.AsNoTracking() on profile.UserId equals owner.Id
+                where profile.UserId == listing.SellerId && profile.Status == SellerStatus.Approved &&
+                      owner.AccountStatus == AccountStatus.Active
+                select owner.Id).AnyAsync(ct);
             if (!sellerApproved)
             {
                 return PropertyServiceResult<AdminPropertyDto>.Fail(StatusCodes.Status409Conflict, "Cannot publish a listing whose seller is not currently approved.");
             }
+            if (!await HasSubmissionMediaAsync(listing.Id, ct))
+                return PropertyServiceResult<AdminPropertyDto>.Fail(StatusCodes.Status409Conflict,
+                    "Request corrections for listings without a property photo and private verification document.");
         }
 
         var prev = listing.Status;
@@ -973,16 +1038,60 @@ public sealed class PropertyService(GreenartDbContext db) : IPropertyService
             CreatedAtUtc = now
         });
 
+        if (!await SaveListingChangeAsync(ct))
+            return PropertyServiceResult<AdminPropertyDto>.Fail(StatusCodes.Status409Conflict, "Listing has changed. Reload before moderating.");
+
+        return await GetAdminDetailAsync(adminId, listingId, ct);
+    }
+
+    private async Task<bool> HasSubmissionMediaAsync(Guid listingId, CancellationToken ct)
+    {
+        var kinds = await db.ListingMedia.Where(media => media.ListingId == listingId)
+            .Select(media => media.Kind).Distinct().ToListAsync(ct);
+        return kinds.Contains(ListingMediaKind.Photo) && kinds.Contains(ListingMediaKind.VerificationDocument);
+    }
+
+    private static bool CanEditListingMedia(ListingStatus status) =>
+        status is ListingStatus.Draft or ListingStatus.Rejected or ListingStatus.NeedsChanges or ListingStatus.Active;
+
+    private void RecordMediaChange(MarketplaceListingEntity listing, Guid sellerId)
+    {
+        var now = DateTime.UtcNow;
+        listing.UpdatedAtUtc = now;
+        listing.Version++;
+        if (listing.Status != ListingStatus.Active) return;
+
+        listing.Status = ListingStatus.NeedsChanges;
+        listing.PublishedAtUtc = null;
+        listing.RejectionReason = "Attachments changed. Submit the property for a new review.";
+        db.ListingModerationChanges.Add(new ListingModerationChangeEntity
+        {
+            Id = Guid.NewGuid(), ListingId = listing.Id, ActorUserId = sellerId,
+            PreviousStatus = ListingStatus.Active, NewStatus = ListingStatus.NeedsChanges,
+            ListingVersion = listing.Version, Reason = listing.RejectionReason, CreatedAtUtc = now
+        });
+    }
+
+    private async Task<bool> SaveListingChangeAsync(CancellationToken ct)
+    {
         try
         {
             await db.SaveChangesAsync(ct);
+            return true;
         }
         catch (DbUpdateConcurrencyException)
         {
-            return PropertyServiceResult<AdminPropertyDto>.Fail(StatusCodes.Status409Conflict, "Listing has changed. Reload before moderating.");
+            return false;
         }
-
-        return await GetAdminDetailAsync(adminId, listingId, ct);
+        catch (DbUpdateException exception) when (exception.InnerException is PostgresException
+        {
+            SqlState: PostgresErrorCodes.UniqueViolation,
+            ConstraintName: "IX_listing_moderation_changes_listing_id_listing_version"
+        })
+        {
+            // PostgreSQL can see the conflicting history insert before the versioned update.
+            return false;
+        }
     }
 
     private sealed class PublicRow
@@ -1212,6 +1321,7 @@ public sealed class PropertyService(GreenartDbContext db) : IPropertyService
         Landmark = listing.Landmark,
         SurveyNumber = listing.SurveyNumber,
         LandClassification = listing.LandClassification,
+        SellerRelationship = listing.SellerRelationship,
         RoadAccess = listing.Features.RoadAccess,
         RoadWidthFeet = listing.Features.RoadWidthFeet,
         RoadFrontageFeet = listing.Features.RoadFrontageFeet,

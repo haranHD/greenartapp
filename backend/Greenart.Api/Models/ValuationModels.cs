@@ -32,6 +32,7 @@ public sealed class ResolvedLocation
     public string? PostalCode { get; set; }
     public List<string> NearbyLocalities { get; set; } = [];
     public bool IsResolved { get; set; }
+    internal bool IsCanonicalForValuationCache { get; set; }
     public string? Limitation { get; set; }
 }
 

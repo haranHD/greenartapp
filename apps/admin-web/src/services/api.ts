@@ -1,10 +1,81 @@
+import type { UsageMonetizationData, UsageSettings } from '../components/UsageMonetizationView';
+import type { AppPlatform, AppVersionPolicy, AppVersionPolicyInput } from '@greenart/shared-types';
 // Centralized Typed API Client for Greenart Properties Admin Console
-import { MarketplaceListing } from '@greenart/shared-types';
+import { DocumentStatus, DocumentSubmission, MarketplaceListing } from '@greenart/shared-types';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ||
-  (typeof window !== 'undefined' && window.location.hostname.includes('vercel.app')
-    ? 'https://greenartapp-1.onrender.com/api/v1'
-    : 'http://localhost:5039/api/v1');
+const hostedApi = 'https://greenartapp-1.onrender.com/api/v1';
+const localHosts = ['localhost', '127.0.0.1', '[::1]'];
+const localBrowser = typeof window !== 'undefined' && localHosts.includes(window.location.hostname);
+const configuredApi = import.meta.env.VITE_API_BASE_URL?.trim();
+const apiUrl = new URL(configuredApi || (localBrowser ? 'http://localhost:5039/api/v1' : hostedApi));
+if (apiUrl.username || apiUrl.password || apiUrl.search || apiUrl.hash ||
+    (apiUrl.protocol !== 'https:' && !(apiUrl.protocol === 'http:' && (import.meta.env.DEV ||
+      (localBrowser && localHosts.includes(apiUrl.hostname)))))) {
+  throw new Error('Configure an HTTPS GreenArt API URL without credentials or query parameters.');
+}
+const API_BASE_URL = apiUrl.toString().replace(/\/$/, '');
+
+export interface ArchivedLandRecord {
+  id: string;
+  locality: string;
+  district: string;
+  landUsage: string;
+  sourceCategory: string;
+  verificationStatus: string;
+  ratePerCent: number;
+  observationDate: string;
+  isSynthetic: boolean;
+}
+
+export interface ValuationMarketRow {
+  locationKey: string;
+  valuationId: string;
+  locality?: string;
+  district?: string;
+  category: string;
+  centralPerCent: number;
+  lowPerCent?: number;
+  highPerCent?: number;
+  confidence?: string;
+  evidenceType?: string;
+  evidenceScope?: string;
+  comparableCount?: number;
+  researchDate?: string;
+  createdUtc: string;
+  expiresUtc: string;
+  nextRefreshUtc: string;
+  provider: string;
+  model?: string;
+  attribution: string;
+  refreshStatus?: string;
+  monthlyChangePercent?: number;
+  yearlyChangePercent?: number;
+}
+
+export interface ValuationMarketPage {
+  items: ValuationMarketRow[];
+  hasMore: boolean;
+}
+
+export interface ValuationDatabasePage extends ValuationMarketPage {
+  summary: {
+    locations: number;
+    currentRecords: number;
+    snapshots: number;
+    historicalRecords: number;
+    due: number;
+    cacheHits: number;
+    lastResearchUtc?: string;
+    successfulRefreshes: number;
+    failedRefreshes: number;
+    aiCalls: number;
+    inputTokens: number;
+    outputTokens: number;
+    tavilyCalls: number;
+    estimatedCostUsd: number;
+  };
+  remainingEstimatedRefreshUsd: number;
+}
 
 export interface HealthCheckResponse {
   status: string;
@@ -339,11 +410,48 @@ export interface AdminSessionUser {
   role: string;
 }
 
+export type PropertyDecision = 'Active' | 'Rejected' | 'NeedsChanges' | 'Suspended';
+
+export interface PropertyReviewMedia {
+  id: string;
+  kind: string | number;
+  url: string;
+  contentType: string;
+}
+
+export interface AdminPropertyReview {
+  sellerName: string;
+  sellerEmail: string;
+  sellerPhone?: string;
+  isSellerVerified: boolean;
+  listing: {
+    id: string; title: string; description: string; landUsage: number | string;
+    locality: string; district: string; state: string; taluk?: string; village?: string;
+    streetAddress?: string; landmark?: string; surveyNumber?: string; landClassification?: string;
+    latitude: number; longitude: number; extentCent: number; extentSqFt: number;
+    askingPriceTotal: number; askingRatePerCent: number; negotiable: boolean; pricingNotes?: string;
+    roadAccess?: string; roadWidthFeet?: number; roadFrontageFeet?: number; waterAvailable: boolean;
+    electricityAvailable: boolean; fenced: boolean; plotDimensions?: string; approvalDetails?: string;
+    status: number | string; saleStatus: number | string; rejectionReason?: string;
+    version: number; updatedAtUtc: string; publishedAtUtc?: string; media: PropertyReviewMedia[];
+  };
+  moderationHistory: { previousStatus: number | string; newStatus: number | string; listingVersion: number;
+    reason?: string; notes?: string; createdAtUtc: string }[];
+}
+
 class ApiClient {
   private accessToken = '';
   private currentAdmin: AdminSessionUser | null = null;
   private refreshPromise: Promise<AdminSessionUser | null> | null = null;
   private unauthorizedHandler: (() => void) | null = null;
+
+  constructor() {
+    try {
+      if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem('greenart_admin_api_key');
+    } catch {
+      // Session storage may be blocked by browser settings.
+    }
+  }
 
   setUnauthorizedHandler(handler: (() => void) | null): void {
     this.unauthorizedHandler = handler;
@@ -356,7 +464,6 @@ class ApiClient {
   priceResearch<T>(path = '', body?: unknown): Promise<T> {
     return this.request<T>(`/admin/price-research/${path}`, {
       method: body === undefined ? 'GET' : 'POST',
-      headers: { 'X-Admin-Key': this.getAdminKey() },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
   }
@@ -378,7 +485,7 @@ class ApiClient {
     }
 
     try {
-      const response = await fetch(url, { ...options, headers, credentials: 'include' });
+      const response = await fetch(url, { ...options, headers, redirect: 'error', credentials: 'include' });
 
       if (
         response.status === 401 &&
@@ -391,7 +498,7 @@ class ApiClient {
             ...headers,
             Authorization: `Bearer ${this.accessToken}`,
           };
-          const retryResp = await fetch(url, { ...options, headers: retryHeaders, credentials: 'include' });
+          const retryResp = await fetch(url, { ...options, headers: retryHeaders, redirect: 'error', credentials: 'include' });
           if (retryResp.ok) {
             return (await retryResp.json()) as T;
           }
@@ -476,24 +583,6 @@ class ApiClient {
     });
   }
 
-  // Legacy optional X-Admin-Key (never hardcoded in bundle)
-  getAdminKey(): string {
-    if (typeof sessionStorage !== 'undefined') {
-      return sessionStorage.getItem('greenart_admin_api_key') || '';
-    }
-    return '';
-  }
-
-  setAdminKey(key: string): void {
-    if (typeof sessionStorage !== 'undefined') {
-      if (key && key.trim()) {
-        sessionStorage.setItem('greenart_admin_api_key', key.trim());
-      } else {
-        sessionStorage.removeItem('greenart_admin_api_key');
-      }
-    }
-  }
-
   // Short-lived Access Token held strictly in memory (HttpOnly cookie manages refresh)
   getAuthToken(): string {
     return this.accessToken;
@@ -541,6 +630,7 @@ class ApiClient {
       try {
         const res = await fetch(`${API_BASE_URL}/admin/auth/refresh`, {
           method: 'POST',
+          redirect: 'error',
           credentials: 'include',
           headers: {
             Accept: 'application/json',
@@ -573,6 +663,7 @@ class ApiClient {
     try {
       await fetch(`${API_BASE_URL}/admin/auth/logout`, {
         method: 'POST',
+        redirect: 'error',
         credentials: 'include',
         headers: {
           Accept: 'application/json',
@@ -620,11 +711,9 @@ class ApiClient {
 
   // 6. Create and Persist New Land Record
   async createLandRecord(payload: CreateLandRecordPayload): Promise<ApiLandRecord> {
-    const key = this.getAdminKey();
     return this.request<ApiLandRecord>('/land-records', {
       method: 'POST',
       body: JSON.stringify(payload),
-      headers: key ? { 'X-Admin-Key': key } : {},
     });
   }
 
@@ -634,11 +723,9 @@ class ApiClient {
     status: number, // 1 = PendingReview, 2 = Verified, 3 = Rejected, 4 = Archived
     auditNote?: string
   ): Promise<ApiLandRecord> {
-    const key = this.getAdminKey();
     return this.request<ApiLandRecord>(`/land-records/${id}/verification`, {
       method: 'PATCH',
       body: JSON.stringify({ status, auditNote }),
-      headers: key ? { 'X-Admin-Key': key } : {},
     });
   }
 
@@ -646,10 +733,8 @@ class ApiClient {
   async importCsv(
     file: File,
     dryRun: boolean = false,
-    skipDuplicates: boolean = true,
-    adminKey?: string
+    skipDuplicates: boolean = true
   ): Promise<BatchImportSummaryResponse> {
-    const key = adminKey || this.getAdminKey();
     const formData = new FormData();
     formData.append('file', file);
 
@@ -661,9 +746,6 @@ class ApiClient {
     return this.request<BatchImportSummaryResponse>(`/land-records/import/csv?${query.toString()}`, {
       method: 'POST',
       body: formData,
-      headers: {
-        'X-Admin-Key': key,
-      },
     });
   }
 
@@ -730,14 +812,21 @@ class ApiClient {
     return this.request<MlReadinessAuditReport>('/ml/readiness');
   }
 
+  async getValuations(filters: { q: string; district: string; category: string }, page: number, signal: AbortSignal) {
+    const params = new URLSearchParams({ ...filters, page: String(page) });
+    return this.request<ValuationDatabasePage>(`/admin/valuations?${params}`, { signal });
+  }
+
+  async getValuationHistory(locationKey: string, category: string, page: number, signal: AbortSignal) {
+    const params = new URLSearchParams({ locationKey, category, page: String(page) });
+    return this.request<ValuationMarketPage>(`/admin/valuations/history?${params}`, { signal });
+  }
+
   // 14. Registered User Accounts
   async getUsers(search?: string): Promise<AdminUserRecord[]> {
-    const adminKey = this.getAdminKey();
     const params = new URLSearchParams({ pageSize: '100' });
     if (search && search.trim()) params.set('q', search.trim());
-    const page = await this.request<{ items: AdminUserRecord[] }>(`/admin/users?${params.toString()}`, {
-      headers: adminKey ? { 'X-Admin-Key': adminKey } : {},
-    });
+    const page = await this.request<{ items: AdminUserRecord[] }>(`/admin/users?${params.toString()}`);
     return Array.isArray(page?.items) ? page.items : [];
   }
 
@@ -746,172 +835,108 @@ class ApiClient {
     accountStatus: 'Active' | 'Suspended' | 'Deactivated',
     reason: string
   ): Promise<AdminUserRecord> {
-    const adminKey = this.getAdminKey();
     return this.request<AdminUserRecord>(`/admin/users/${userId}/status`, {
       method: 'PATCH',
-      headers: adminKey ? { 'X-Admin-Key': adminKey } : {},
       body: JSON.stringify({ accountStatus, reason }),
     });
   }
 
   async getDashboardSummary(): Promise<AdminDashboardSummary> {
-    const adminKey = this.getAdminKey();
-    return this.request<AdminDashboardSummary>('/admin/dashboard', {
-      headers: adminKey ? { 'X-Admin-Key': adminKey } : {},
-    });
+    return this.request<AdminDashboardSummary>('/admin/dashboard');
   }
 
   async getAuditLog(entityType?: string, page = 1, pageSize = 30): Promise<{ items: AdminAuditEntry[]; hasMore: boolean }> {
-    const adminKey = this.getAdminKey();
     const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
     if (entityType) params.set('entityType', entityType);
-    return this.request<{ items: AdminAuditEntry[]; hasMore: boolean }>(`/admin/audit?${params.toString()}`, {
-      headers: adminKey ? { 'X-Admin-Key': adminKey } : {},
-    });
+    return this.request<{ items: AdminAuditEntry[]; hasMore: boolean }>(`/admin/audit?${params.toString()}`);
   }
 
   async reinstateSeller(userId: string, reason: string): Promise<unknown> {
-    const adminKey = this.getAdminKey();
     return this.request(`/admin/sellers/${userId}/reinstate`, {
       method: 'PATCH',
-      headers: adminKey ? { 'X-Admin-Key': adminKey } : {},
       body: JSON.stringify({ reason }),
     });
   }
 
-  async fetchAuthorizedMediaObjectUrl(mediaUrl: string): Promise<string> {
-    const baseRoot = API_BASE_URL.replace(/\/api\/v1$/, '');
-    const fullUrl = mediaUrl.startsWith('http') ? mediaUrl : `${baseRoot}${mediaUrl}`;
-    const adminKey = this.getAdminKey();
-    const headers: Record<string, string> = {};
-    if (adminKey) headers['X-Admin-Key'] = adminKey;
-    const token = this.getAuthToken();
-    if (token) headers['Authorization'] = `Bearer ${token}`;
-
-    const res = await fetch(fullUrl, { headers, credentials: 'include', cache: 'no-store' });
-    if (!res.ok) {
-      throw new Error(`Unable to load protected media (HTTP ${res.status}).`);
-    }
-    const blob = await res.blob();
-    return URL.createObjectURL(blob);
+  async getArchivedLandRecords(search: string, page: number, signal?: AbortSignal) {
+    const params = new URLSearchParams({ q: search, page: String(page) });
+    return this.request<{ items: ArchivedLandRecord[]; hasMore: boolean }>(`/admin/land-records?${params}`, { signal });
   }
 
-  // 15. Marketplace Moderation (Phase 2 Property Endpoints)
-  async getAdminProperties(status?: string): Promise<(MarketplaceListing & { version?: number })[]> {
-    const adminKey = this.getAdminKey();
-    const params = new URLSearchParams({ pageSize: '50' });
-    if (status) params.set('status', status);
-    const page = await this.request<{ items: any[] }>(`/admin/properties?${params.toString()}`, {
-      headers: adminKey ? { 'X-Admin-Key': adminKey } : {},
-    });
-    const baseRoot = API_BASE_URL.replace(/\/api\/v1$/, '');
-    return (page.items || []).map((row) => {
-      const l = row.listing || {};
-      return {
-        id: l.id,
-        title: l.title || 'Untitled Plot',
-        description: l.description || '',
-        sellerId: row.sellerId || '',
-        sellerName: row.sellerName || 'Seller',
-        sellerPhone: row.sellerPhone || undefined,
-        sellerEmail: row.sellerEmail || undefined,
-        sellerType: row.sellerType,
-        isSellerVerified: row.isSellerVerified === true,
-        state: l.state || 'Tamil Nadu',
-        district: l.district || '',
-        taluk: l.taluk || undefined,
-        locality: l.locality || '',
-        streetAddress: l.streetAddress || undefined,
-        surveyNumber: l.surveyNumber || undefined,
-        coordinates: { latitude: Number(l.latitude ?? 0), longitude: Number(l.longitude ?? 0) },
-        landUsage: l.landUsage,
-        extentCent: Number(l.extentCent ?? 0),
-        extentSqFt: Number(l.extentSqFt ?? 0),
-        roadWidthFeet: l.roadWidthFeet ?? undefined,
-        askingPriceTotal: Number(l.askingPriceTotal ?? 0),
-        askingRatePerCent: Number(l.askingRatePerCent ?? 0),
-        askingRatePerSqFt: Number(l.askingRatePerSqFt ?? 0),
-        status: l.status,
-        rejectionReason: l.rejectionReason || undefined,
-        moderationNotes: l.moderationNotes || undefined,
-        version: Number(l.version ?? 1),
-        images: Array.isArray(l.media)
-          ? l.media.filter((m: any) => m.kind === 'Photo' || m.kind === 0).map((m: any) => `${baseRoot}${m.url}`)
-          : [],
-        documentsAvailable: Array.isArray(l.media)
-          ? l.media
-            .filter((m: any) => m.kind === 'VerificationDocument' || m.kind === 1)
-            .map((m: any, idx: number) => ({
-              type: 'PropertyDocument' as any,
-              verified: false,
-              documentName: `Verification Document #${idx + 1} (${m.contentType || 'file'})`,
-              surveyNumber: `${baseRoot}${m.url}`,
-            }))
-          : [],
-        createdAt: l.createdAtUtc || new Date().toISOString(),
-        updatedAt: l.updatedAtUtc || new Date().toISOString(),
-      } as MarketplaceListing & { version?: number };
-    });
+  async getTitleDocuments(page: number, signal?: AbortSignal) {
+    return this.request<{ items: DocumentSubmission[]; hasMore: boolean }>(`/admin/documents?page=${page}`, { signal });
   }
 
-  async moderateProperty(
-    id: string,
-    decision: 'Active' | 'Rejected' | 'NeedsChanges' | 'Suspended',
-    version: number,
-    reason?: string,
-    notes?: string
-  ): Promise<MarketplaceListing & { version?: number }> {
-    const adminKey = this.getAdminKey();
-    const row = await this.request<any>(`/admin/properties/${id}/moderation`, {
+  async getPendingTitleDocumentCount(signal?: AbortSignal) {
+    const result = await this.request<{ pending: number }>('/admin/documents/summary', { signal });
+    return result.pending;
+  }
+
+  async reviewTitleDocument(id: string, decision: DocumentStatus.Verified | DocumentStatus.Rejected, notes?: string) {
+    return this.request<DocumentSubmission>(`/admin/documents/${encodeURIComponent(id)}/review`, {
       method: 'PATCH',
-      headers: adminKey ? { 'X-Admin-Key': adminKey } : {},
-      body: JSON.stringify({ decision, version, reason, notes }),
+      body: JSON.stringify({ decision, notes }),
     });
-    const l = row.listing || {};
-    const baseRoot = API_BASE_URL.replace(/\/api\/v1$/, '');
-    return {
-      id: l.id,
-      title: l.title || 'Untitled Plot',
-      description: l.description || '',
-      sellerId: row.sellerId || '',
-      sellerName: row.sellerName || 'Seller',
-      sellerPhone: row.sellerPhone || undefined,
-      sellerEmail: row.sellerEmail || undefined,
-      sellerType: row.sellerType,
-      isSellerVerified: row.isSellerVerified === true,
-      state: l.state || 'Tamil Nadu',
-      district: l.district || '',
-      taluk: l.taluk || undefined,
-      locality: l.locality || '',
-      streetAddress: l.streetAddress || undefined,
-      surveyNumber: l.surveyNumber || undefined,
-      coordinates: { latitude: Number(l.latitude ?? 0), longitude: Number(l.longitude ?? 0) },
-      landUsage: l.landUsage,
-      extentCent: Number(l.extentCent ?? 0),
-      extentSqFt: Number(l.extentSqFt ?? 0),
-      roadWidthFeet: l.roadWidthFeet ?? undefined,
-      askingPriceTotal: Number(l.askingPriceTotal ?? 0),
-      askingRatePerCent: Number(l.askingRatePerCent ?? 0),
-      askingRatePerSqFt: Number(l.askingRatePerSqFt ?? 0),
-      status: l.status,
-      rejectionReason: l.rejectionReason || undefined,
-      moderationNotes: l.moderationNotes || undefined,
-      version: Number(l.version ?? 1),
-      images: Array.isArray(l.media)
-        ? l.media.filter((m: any) => m.kind === 'Photo' || m.kind === 0).map((m: any) => `${baseRoot}${m.url}`)
-        : [],
-      documentsAvailable: [],
-      createdAt: l.createdAtUtc || new Date().toISOString(),
-      updatedAt: l.updatedAtUtc || new Date().toISOString(),
-    };
+  }
+
+  getUsageMonetization(filters: URLSearchParams, signal?: AbortSignal) {
+    return this.request<UsageMonetizationData>(`/admin/valuation-monetization?${filters}`, { signal });
+  }
+
+  saveUsageMonetization(settings: UsageSettings) {
+    return this.request<UsageSettings>('/admin/valuation-monetization/settings',
+      { method: 'PUT', body: JSON.stringify(settings) });
+  }
+
+  async getAppVersionPolicies(signal?: AbortSignal): Promise<AppVersionPolicy[]> {
+    const response = await this.request<{ items: AppVersionPolicy[] }>('/admin/app-versions', { signal });
+    return response.items;
+  }
+
+  saveAppVersionPolicy(platform: AppPlatform, policy: AppVersionPolicyInput) {
+    return this.request<AppVersionPolicy>(`/admin/app-versions/${platform}`, { method: 'PUT', body: JSON.stringify(policy) });
+  }
+
+  async fetchAuthorizedMediaObjectUrl(mediaUrl: string): Promise<string> {
+    const base = new URL(API_BASE_URL, window.location.origin);
+    const url = new URL(mediaUrl, base.origin);
+    const apiPath = base.pathname.replace(/\/$/, '');
+    const uuid = '[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}';
+    const protectedPath = new RegExp(`^/(?:properties/${uuid}/media/${uuid}|admin/documents/${uuid}/file)$`, 'i');
+    if (url.origin !== base.origin || url.username || url.password || url.search || url.hash ||
+        !url.pathname.startsWith(apiPath + '/') || !protectedPath.test(url.pathname.slice(apiPath.length))) {
+      throw new Error('Invalid protected media address.');
+    }
+
+    const requestFile = () => fetch(url, {
+      headers: this.accessToken ? { Authorization: `Bearer ${this.accessToken}` } : {},
+      credentials: 'same-origin',
+      cache: 'no-store',
+      redirect: 'error',
+    });
+    let response = await requestFile();
+    if (response.status === 401 && await this.adminRefresh()) response = await requestFile();
+    if (!response.ok) throw new Error(`Unable to load protected media (HTTP ${response.status}).`);
+    return URL.createObjectURL(await response.blob());
+  }
+
+  getAdminProperties(params: URLSearchParams, signal?: AbortSignal) {
+    return this.request<{ items: AdminPropertyReview[]; hasMore: boolean }>(`/admin/properties?${params}`, { signal });
+  }
+
+  getAdminProperty(id: string, signal?: AbortSignal) {
+    return this.request<AdminPropertyReview>(`/admin/properties/${encodeURIComponent(id)}`, { signal });
+  }
+
+  moderateProperty(id: string, decision: PropertyDecision, version: number, reason?: string) {
+    return this.request<AdminPropertyReview>(`/admin/properties/${encodeURIComponent(id)}/moderation`, {
+      method: 'PATCH', body: JSON.stringify({ decision, version, reason }),
+    });
   }
 
   // Legacy Marketplace Moderation
   async getPendingMarketplaceListings(): Promise<MarketplaceListing[]> {
-    const adminKey = this.getAdminKey();
-    return this.request<MarketplaceListing[]>('/admin/marketplace/listings/pending', {
-      headers: adminKey ? { 'X-Admin-Key': adminKey } : {},
-    });
+    return this.request<MarketplaceListing[]>('/admin/marketplace/listings/pending');
   }
 
   async reviewMarketplaceListing(
@@ -920,33 +945,26 @@ class ApiClient {
     reason?: string,
     notes?: string
   ): Promise<MarketplaceListing> {
-    const adminKey = this.getAdminKey();
     return this.request<MarketplaceListing>(`/admin/marketplace/listings/${id}/review`, {
       method: 'POST',
-      headers: adminKey ? { 'X-Admin-Key': adminKey } : {},
       body: JSON.stringify({ action, reason, notes }),
     });
   }
 
   // 16. Location Surveys for Broker Ground Rate Verification
   async getAdminSurveys(status?: string): Promise<SurveyVerificationRequestDto[]> {
-    const adminKey = this.getAdminKey();
     const query = status ? `?status=${encodeURIComponent(status)}` : '';
-    return this.request<SurveyVerificationRequestDto[]>(`/admin/surveys${query}`, {
-      headers: adminKey ? { 'X-Admin-Key': adminKey } : {},
-    });
+    return this.request<SurveyVerificationRequestDto[]>(`/admin/surveys${query}`);
   }
 
   async confirmAdminSurvey(
     id: string,
     request: ConfirmSurveyRequest
   ): Promise<{ message: string; survey: SurveyVerificationRequestDto; recordId: string }> {
-    const adminKey = this.getAdminKey();
     return this.request<{ message: string; survey: SurveyVerificationRequestDto; recordId: string }>(
       `/admin/surveys/${id}/confirm`,
       {
         method: 'POST',
-        headers: adminKey ? { 'X-Admin-Key': adminKey } : {},
         body: JSON.stringify(request),
       }
     );
@@ -954,38 +972,28 @@ class ApiClient {
 
   // 17. Seller Verification & Onboarding
   async getSellerApplications(status?: string, page = 1, pageSize = 25): Promise<SellerApplicationQueueResponse> {
-    const adminKey = this.getAdminKey();
     const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
     if (status) params.set('status', status);
-    return this.request<SellerApplicationQueueResponse>(`/admin/sellers/applications?${params.toString()}`, {
-      headers: adminKey ? { 'X-Admin-Key': adminKey } : {},
-    });
+    return this.request<SellerApplicationQueueResponse>(`/admin/sellers/applications?${params.toString()}`);
   }
 
   async getSellerApplicationDetail(id: string): Promise<SellerApplicationDetailResponse> {
-    const adminKey = this.getAdminKey();
-    return this.request<SellerApplicationDetailResponse>(`/admin/sellers/applications/${id}`, {
-      headers: adminKey ? { 'X-Admin-Key': adminKey } : {},
-    });
+    return this.request<SellerApplicationDetailResponse>(`/admin/sellers/applications/${id}`);
   }
 
   async reviewSellerApplication(
     id: string,
     payload: { decision: 'Approved' | 'Rejected' | 'NeedsInformation'; applicantFeedback?: string; reviewNotes?: string; version: number }
   ): Promise<unknown> {
-    const adminKey = this.getAdminKey();
     return this.request(`/admin/sellers/applications/${id}`, {
       method: 'PATCH',
-      headers: adminKey ? { 'X-Admin-Key': adminKey } : {},
       body: JSON.stringify(payload),
     });
   }
 
   async suspendSeller(userId: string, reason: string): Promise<unknown> {
-    const adminKey = this.getAdminKey();
     return this.request(`/admin/sellers/${userId}/suspend`, {
       method: 'PATCH',
-      headers: adminKey ? { 'X-Admin-Key': adminKey } : {},
       body: JSON.stringify({ reason }),
     });
   }
@@ -998,26 +1006,21 @@ class ApiClient {
     page?: number;
     pageSize?: number;
   }): Promise<AdminEnquiryQueueResponse> {
-    const adminKey = this.getAdminKey();
     const qs = new URLSearchParams();
     if (params?.status) qs.set('status', params.status);
     if (params?.listingId) qs.set('listingId', params.listingId);
     if (params?.sellerId) qs.set('sellerId', params.sellerId);
     qs.set('page', String(params?.page ?? 1));
     qs.set('pageSize', String(params?.pageSize ?? 25));
-    return this.request<AdminEnquiryQueueResponse>(`/admin/properties/enquiries?${qs.toString()}`, {
-      headers: adminKey ? { 'X-Admin-Key': adminKey } : {},
-    });
+    return this.request<AdminEnquiryQueueResponse>(`/admin/properties/enquiries?${qs.toString()}`);
   }
 
   async updateAdminEnquiryStatus(
     id: string,
     status: 'Submitted' | 'Contacted' | 'Closed' | 'Spam'
   ): Promise<AdminEnquiryDto> {
-    const adminKey = this.getAdminKey();
     return this.request<AdminEnquiryDto>(`/admin/properties/enquiries/${id}`, {
       method: 'PATCH',
-      headers: adminKey ? { 'X-Admin-Key': adminKey } : {},
       body: JSON.stringify({ status }),
     });
   }

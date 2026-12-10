@@ -1,490 +1,164 @@
+import { useEffect, useState } from 'react';
+import { StyleSheet, TouchableOpacity, View } from 'react-native';
+import * as DocumentPicker from 'expo-document-picker';
+import { DOCUMENT_TYPE_LABELS, DocumentSubmission, DocumentType } from '@greenart/shared-types';
 import { AppText as Text, AppTextInput as TextInput } from './AppText';
-import { Premium as P } from '../theme/premium';
-import { ScreenUI, withScreenStyles } from '../theme/screenUI';
-import React, { useState } from 'react';
-import {
-  View,
-  TouchableOpacity,
-  ScrollView,
-  StyleSheet,
-  Alert,
-} from 'react-native';
-import {
-  DocumentSubmission,
-  DocumentType,
-  DocumentStatus,
-} from '@greenart/shared-types';
+import { authService } from '../services/auth';
+import { mobileApi } from '../services/api';
+import { ScreenUI } from '../theme/screenUI';
 
-export interface DocumentVaultViewProps {
-  documents: DocumentSubmission[];
-  onUploadDocument: (doc: DocumentSubmission) => void;
-}
+const MaxBytes = 8 * 1024 * 1024;
 
-export const DocumentVaultView: React.FC<DocumentVaultViewProps> = ({
-  documents,
-  onUploadDocument,
-}) => {
-  const [showUploadModal, setShowUploadModal] = useState(false);
-  const [docType, setDocType] = useState<DocumentType>(DocumentType.PattaChitta);
-  const [fileName, setFileName] = useState('');
+export const DocumentVaultView = () => {
+  const [documents, setDocuments] = useState<DocumentSubmission[]>([]);
+  const [file, setFile] = useState<DocumentPicker.DocumentPickerAsset | null>(null);
+  const [documentType, setDocumentType] = useState(DocumentType.PattaChitta);
   const [surveyNumber, setSurveyNumber] = useState('');
   const [locality, setLocality] = useState('');
-  const [district, setDistrict] = useState('Coimbatore');
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
+  const [reload, setReload] = useState(0);
+  const [loadError, setLoadError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [uploading, setUploading] = useState(false);
+  const [status, setStatus] = useState('');
+  const [error, setError] = useState('');
 
-  const handleUpload = () => {
-    if (!fileName.trim()) {
-      alert('File name / document title is required.');
-      return;
+  useEffect(() => {
+    const token = authService.getAccessToken();
+    if (!token) return;
+    const controller = new AbortController();
+    setLoading(true);
+    setLoadError('');
+    mobileApi.getTitleDocuments(token, page, controller.signal).then(result => {
+      if (controller.signal.aborted) return;
+      setDocuments(current => {
+        if (page === 1) return result.items;
+        const knownIds = new Set(current.map(document => document.id));
+        return [...current, ...result.items.filter(document => !knownIds.has(document.id))];
+      });
+      setHasMore(result.hasMore);
+    }).catch((reason: unknown) => {
+      if (!controller.signal.aborted) setLoadError(reason instanceof Error ? reason.message : 'Could not load title documents.');
+    }).finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
+    return () => controller.abort();
+  }, [page, reload]);
+
+  const chooseFile = async () => {
+    setError('');
+    setStatus('');
+    try {
+      const result = await DocumentPicker.getDocumentAsync({ type: 'application/pdf', copyToCacheDirectory: true });
+      if (result.canceled) return;
+      const selected = result.assets[0];
+      if (!selected || (selected.size != null && selected.size > MaxBytes)) {
+        setFile(null);
+        setError('Choose a PDF file of up to 8 MB.');
+        return;
+      }
+      setFile(selected);
+    } catch {
+      setError('The file could not be opened.');
     }
+  };
 
-    const newDoc: DocumentSubmission = {
-      id: `DOC-SUB-USR-${Date.now()}`,
-      userId: 'CURRENT-LOGGED-IN-USER',
-      uploaderName: 'Verified Property Owner',
-      fileName: fileName.trim().endsWith('.pdf') ? fileName.trim() : `${fileName.trim()}.pdf`,
-      fileSizeBytes: Math.floor(Math.random() * 2000000) + 500000,
-      fileChecksumSha256: Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join(''),
-      documentType: docType,
-      status: DocumentStatus.Pending,
-      surveyNumber: surveyNumber.trim() || undefined,
-      locality: locality.trim() || undefined,
-      district,
-      submittedAt: new Date().toISOString(),
-    };
-
-    onUploadDocument(newDoc);
-    setFileName('');
-    setSurveyNumber('');
-    setLocality('');
-    setShowUploadModal(false);
-    alert('Document securely submitted to the administrative verification queue.');
+  const submit = async () => {
+    const token = authService.getAccessToken();
+    if (!token || !file || uploading) return;
+    setUploading(true);
+    setError('');
+    setStatus('');
+    try {
+      await mobileApi.uploadTitleDocument(token, file, { documentType, surveyNumber, locality, district: '' });
+      setFile(null);
+      setSurveyNumber('');
+      setLocality('');
+      setPage(1);
+      setReload(value => value + 1);
+      setStatus('Document submitted for review.');
+    } catch (reason: unknown) {
+      setError(reason instanceof Error ? reason.message : 'Could not submit the document.');
+    } finally {
+      setUploading(false);
+    }
   };
 
   return (
-    <View style={styles.container}>
-      {/* Header */}
-      <View style={styles.header}>
-        <View style={styles.badge}>
-          <Text style={styles.badgeText}>TITLE VAULT</Text>
+    <View style={styles.content}>
+      <Text style={styles.heading}>Title documents</Text>
+      <Text style={styles.subtitle}>Submit a PDF and check its review status here.</Text>
+
+      <View style={styles.card}>
+        <Text style={styles.label}>Document type</Text>
+        <View style={styles.types}>
+          {Object.entries(DOCUMENT_TYPE_LABELS).map(([value, label]) => (
+            <TouchableOpacity key={value} style={styles.option} disabled={uploading} accessibilityRole="button"
+              accessibilityState={{ selected: documentType === value }} onPress={() => setDocumentType(value as DocumentType)}>
+              <Text style={documentType === value ? styles.selected : styles.text}>{label}</Text>
+            </TouchableOpacity>
+          ))}
         </View>
-        <Text style={styles.title}>Legal Document Submissions</Text>
-        <Text style={styles.subtitle}>
-          Review your property document details and their current verification status before relying on them as title evidence.
-        </Text>
+        <TextInput accessibilityLabel="Survey number" placeholder="Survey number (optional)"
+          style={styles.input} maxLength={100} value={surveyNumber} onChangeText={setSurveyNumber} editable={!uploading} />
+        <TextInput accessibilityLabel="Locality" placeholder="Locality (optional)"
+          style={styles.input} maxLength={150} value={locality} onChangeText={setLocality} editable={!uploading} />
+        <TouchableOpacity accessibilityRole="button" disabled={uploading} onPress={chooseFile} style={styles.option}>
+          <Text style={styles.selected}>Choose a PDF (up to 8 MB)</Text>
+        </TouchableOpacity>
+        {file && <Text style={styles.text}>{file.name}</Text>}
+        <TouchableOpacity accessibilityRole="button" accessibilityState={{ disabled: !file || uploading, busy: uploading }}
+          disabled={!file || uploading} onPress={submit} style={[styles.primary, (!file || uploading) && styles.disabled]}>
+          <Text style={styles.primaryText}>{uploading ? 'Submitting…' : 'Submit document'}</Text>
+        </TouchableOpacity>
+        {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
+        {!!status && <Text accessibilityLiveRegion="polite" style={styles.text}>{status}</Text>}
       </View>
 
-      {/* Upload Trigger Button */}
-      <TouchableOpacity
-        style={styles.uploadBtn}
-        onPress={() => setShowUploadModal(!showUploadModal)}
-        activeOpacity={0.85}
-      >
-        <Text style={styles.uploadBtnText}>
-          {showUploadModal ? '✕ Cancel Submission' : '+ Submit New Land Document'}
-        </Text>
-      </TouchableOpacity>
-
-      {/* Upload Form Card */}
-      {showUploadModal && (
-        <View style={styles.uploadCard}>
-          <Text style={styles.uploadCardTitle}>Submit Document for Legal Review</Text>
-
-          <View style={styles.formGroup}>
-            <Text style={styles.formLabel}>DOCUMENT CLASSIFICATION *</Text>
-            <View style={styles.typeGrid}>
-              {[
-                DocumentType.PattaChitta,
-                DocumentType.RegisteredSaleDeed,
-                DocumentType.FMBPlan,
-                DocumentType.EncumbranceCertificate,
-              ].map((t) => (
-                <TouchableOpacity
-                  key={t}
-                  style={[styles.typePill, docType === t && styles.typePillActive]}
-                  onPress={() => setDocType(t)}
-                >
-                  <Text style={[styles.typePillText, docType === t && styles.typePillTextActive]}>
-                    {t.replace('Registered', '').replace('Certificate', ' EC')}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-          </View>
-
-          <View style={styles.formGroup}>
-            <Text style={styles.formLabel}>DOCUMENT / FILE TITLE *</Text>
-            <TextInput
-              style={styles.textInput}
-              placeholder="e.g. Patta_Record_Saravanampatti_318.pdf"
-              placeholderTextColor="#94A3B8"
-              value={fileName}
-              onChangeText={setFileName}
-            />
-          </View>
-
-          <View style={styles.twoCol}>
-            <View style={[styles.formGroup, { flex: 1 }]}>
-              <Text style={styles.formLabel}>SURVEY NUMBER</Text>
-              <TextInput
-                style={styles.textInput}
-                placeholder="e.g. 318/2B"
-                placeholderTextColor="#94A3B8"
-                value={surveyNumber}
-                onChangeText={setSurveyNumber}
-              />
-            </View>
-            <View style={[styles.formGroup, { flex: 1 }]}>
-              <Text style={styles.formLabel}>LOCALITY</Text>
-              <TextInput
-                style={styles.textInput}
-                placeholder="e.g. Saravanampatti"
-                placeholderTextColor="#94A3B8"
-                value={locality}
-                onChangeText={setLocality}
-              />
-            </View>
-          </View>
-
-          <TouchableOpacity style={styles.confirmUploadBtn} onPress={handleUpload} activeOpacity={0.85}>
-            <Text style={styles.confirmUploadBtnText}>Confirm Document Upload →</Text>
-          </TouchableOpacity>
+      {loading && <Text accessibilityLiveRegion="polite" style={styles.text}>Loading documents…</Text>}
+      {!!loadError && <Text accessibilityRole="alert" style={styles.error}>{loadError}</Text>}
+      {!loading && documents.length === 0 && !loadError && <Text style={styles.text}>You have no submitted documents.</Text>}
+      {documents.map(document => (
+        <View style={styles.card} key={document.id}>
+          <Text style={styles.label}>{document.fileName}</Text>
+          <Text style={styles.text}>{DOCUMENT_TYPE_LABELS[document.documentType] ?? document.documentType} · {document.status}</Text>
+          <Text style={styles.text}>Submitted {new Date(document.submittedAt).toLocaleDateString()}</Text>
+          {!!document.reviewNotes && <Text style={styles.text}>{document.reviewNotes}</Text>}
         </View>
-      )}
-
-      {/* Document List */}
-      <ScrollView contentContainerStyle={styles.docList}>
-        {documents.length === 0 ? (
-          <View style={{ paddingVertical: 36, alignItems: 'center', paddingHorizontal: 20 }}>
-            <Text style={{ fontSize: 13.5, fontWeight: '700', color: '#475569' }}>
-              No title documents in vault
-            </Text>
-            <Text style={{ fontSize: 11.5, color: '#94A3B8', marginTop: 4, textAlign: 'center', lineHeight: 17 }}>
-              Submit your Patta, Chitta, Registered Sale Deed, or FMB sketch to initiate administrative verification.
-            </Text>
-          </View>
-        ) : (
-          documents.map((doc) => {
-            const isVerified = doc.status === DocumentStatus.Verified;
-            const isPending = doc.status === DocumentStatus.Pending;
-            const isRejected = doc.status === DocumentStatus.Rejected;
-
-            return (
-              <View key={doc.id} style={styles.docCard}>
-                <View style={styles.docCardTop}>
-                  <View style={styles.docTypeBadge}>
-                    <Text style={styles.docTypeBadgeText}>{doc.documentType}</Text>
-                  </View>
-                  <View
-                    style={[
-                      styles.statusPill,
-                      isVerified && styles.statusVerified,
-                      isPending && styles.statusPending,
-                      isRejected && styles.statusRejected,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.statusPillText,
-                        isVerified && styles.textGreen,
-                        isPending && styles.textAmber,
-                        isRejected && styles.textRed,
-                      ]}
-                    >
-                      {doc.status.toUpperCase()}
-                    </Text>
-                  </View>
-                </View>
-
-                <Text style={styles.docFileName}>{doc.fileName}</Text>
-
-                <View style={styles.metaRow}>
-                  <Text style={styles.metaText}>
-                    Survey No: <Text style={styles.metaHighlight}>{doc.surveyNumber || 'Not specified'}</Text>
-                  </Text>
-                  <Text style={styles.metaText}>
-                    Size: {(doc.fileSizeBytes / 1024 / 1024).toFixed(2)} MB
-                  </Text>
-                </View>
-
-                {doc.reviewNotes && (
-                  <View style={[styles.notesBox, isRejected ? styles.notesBoxRed : styles.notesBoxGreen]}>
-                    <Text style={[styles.notesTitle, isRejected ? styles.textRed : styles.textGreen]}>
-                      {isRejected ? 'Action Required / Rejection Reason:' : 'Auditor Verification Note:'}
-                    </Text>
-                    <Text style={styles.notesBody}>{doc.reviewNotes}</Text>
-                    {doc.reviewedBy && (
-                      <Text style={styles.reviewedByText}>Reviewed by: {doc.reviewedBy}</Text>
-                    )}
-                  </View>
-                )}
-
-                <View style={styles.docCardFooter}>
-                  <Text style={styles.checksumText}>
-                    SHA-256: {doc.fileChecksumSha256.slice(0, 16)}...
-                  </Text>
-                  <Text style={styles.dateText}>
-                    {new Date(doc.submittedAt).toLocaleDateString()}
-                  </Text>
-                </View>
-              </View>
-            );
-          }))}
-      </ScrollView>
+      ))}
+      <View style={styles.types}>
+        <TouchableOpacity accessibilityRole="button" disabled={loading} style={styles.option} onPress={() => {
+          setError('');
+          setPage(1);
+          setReload(value => value + 1);
+        }}><Text style={styles.selected}>Refresh documents</Text></TouchableOpacity>
+        {!!loadError && <TouchableOpacity accessibilityRole="button" disabled={loading} style={styles.option}
+          onPress={() => setReload(value => value + 1)}>
+          <Text style={styles.selected}>Retry loading documents</Text>
+        </TouchableOpacity>}
+        {hasMore && !loadError && <TouchableOpacity accessibilityRole="button" disabled={loading} style={styles.option}
+          onPress={() => { setError(''); setPage(value => value + 1); }}>
+          <Text style={styles.selected}>Load more</Text>
+        </TouchableOpacity>}
+      </View>
     </View>
   );
 };
 
-const styles = withScreenStyles({
-  container: {
-    flex: 1,
-    backgroundColor: '#F8FAFC',
-    padding: 16,
-  },
-  header: {
-    marginBottom: 14,
-  },
-  badge: {
-    alignSelf: 'flex-start',
-    backgroundColor: '#FEFCE8',
-    borderWidth: 1,
-    borderColor: '#FDE68A',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 4,
-    marginBottom: 6,
-  },
-  badgeText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#B45309',
-  },
-  title: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: '#0F172A',
-  },
-  subtitle: {
-    fontSize: 12,
-    color: '#475569',
-    marginTop: 4,
-    lineHeight: 18,
-  },
-  uploadBtn: {
-    backgroundColor: '#240046',
-    borderRadius: 8,
-    paddingVertical: 10,
-    alignItems: 'center',
-    marginBottom: 14,
-    borderWidth: 1,
-    borderColor: '#D4AF37',
-  },
-  uploadBtnText: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  uploadCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#E9D5FF',
-    padding: 14,
-    marginBottom: 14,
-    gap: 10,
-  },
-  uploadCardTitle: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: '#0F172A',
-  },
-  formGroup: {
-    gap: 4,
-  },
-  formLabel: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#64748B',
-  },
-  typeGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  typePill: {
-    backgroundColor: '#FAF5FF',
-    borderWidth: 1,
-    borderColor: '#E9D5FF',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 4,
-  },
-  typePillActive: {
-    backgroundColor: '#240046',
-    borderColor: '#D4AF37',
-  },
-  typePillText: {
-    fontSize: 10,
-    fontWeight: '600',
-    color: '#475569',
-  },
-  typePillTextActive: {
-    color: '#FFFFFF',
-    fontWeight: '700',
-  },
-  textInput: {
-    backgroundColor: '#FAF5FF',
-    borderWidth: 1,
-    borderColor: '#E9D5FF',
-    borderRadius: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    fontSize: 12,
-    color: '#0F172A',
-  },
-  twoCol: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  confirmUploadBtn: {
-    backgroundColor: '#240046',
-    borderRadius: 6,
-    paddingVertical: 8,
-    alignItems: 'center',
-    marginTop: 4,
-    borderWidth: 1,
-    borderColor: '#D4AF37',
-  },
-  confirmUploadBtnText: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  docList: {
-    gap: 12,
-    paddingBottom: 80,
-  },
-  docCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    padding: 12,
-    gap: 6,
-  },
-  docCardTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  docTypeBadge: {
-    backgroundColor: '#F1F5F9',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
-  },
-  docTypeBadgeText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#475569',
-  },
-  statusPill: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
-  },
-  statusVerified: {
-    backgroundColor: '#FEFCE8',
-    borderWidth: 1,
-    borderColor: '#FDE68A',
-  },
-  statusPending: {
-    backgroundColor: '#FEF3C7',
-    borderWidth: 1,
-    borderColor: '#FDE68A',
-  },
-  statusRejected: {
-    backgroundColor: '#FEE2E2',
-    borderWidth: 1,
-    borderColor: '#FECACA',
-  },
-  statusPillText: {
-    fontSize: 9,
-    fontWeight: '800',
-  },
-  textGreen: {
-    color: '#B45309',
-  },
-  textAmber: {
-    color: '#B45309',
-  },
-  textRed: {
-    color: '#DC2626',
-  },
-  docFileName: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#0F172A',
-  },
-  metaRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
-  metaText: {
-    fontSize: 11,
-    color: '#64748B',
-  },
-  metaHighlight: {
-    fontWeight: '700',
-    color: '#0F172A',
-  },
-  notesBox: {
-    borderRadius: 6,
-    padding: 8,
-    borderWidth: 1,
-    marginTop: 2,
-  },
-  notesBoxRed: {
-    backgroundColor: '#FEF2F2',
-    borderColor: '#FECACA',
-  },
-  notesBoxGreen: {
-    backgroundColor: '#FEFCE8',
-    borderColor: '#FDE68A',
-  },
-  notesTitle: {
-    fontSize: 10,
-    fontWeight: '700',
-    marginBottom: 2,
-  },
-  notesBody: {
-    fontSize: 11,
-    color: '#334155',
-    lineHeight: 15,
-  },
-  reviewedByText: {
-    fontSize: 9,
-    color: '#64748B',
-    marginTop: 2,
-  },
-  docCardFooter: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
-    paddingTop: 6,
-    marginTop: 2,
-  },
-  checksumText: {
-    fontSize: 9,
-    color: '#94A3B8',
-    fontFamily: 'monospace',
-  },
-  dateText: {
-    fontSize: 9,
-    color: '#94A3B8',
-  },
-}, {
-  container: { flex: undefined, padding: 0, backgroundColor: 'transparent' }, header: { marginBottom: 16 }, badge: { padding: 0, borderWidth: 0, backgroundColor: 'transparent', marginBottom: 6 }, badgeText: ScreenUI.eyebrow, title: { ...ScreenUI.heading, fontSize: 20, lineHeight: 28 }, subtitle: { ...ScreenUI.subtitle, marginTop: 6 },
-  uploadBtn: ScreenUI.primary, uploadBtnText: ScreenUI.primaryText, uploadCard: ScreenUI.card, confirmUploadBtn: ScreenUI.primary, confirmUploadBtnText: ScreenUI.primaryText, docCard: ScreenUI.card, docList: { gap: 14, paddingBottom: 20 },
+const styles = StyleSheet.create({
+  content: { gap: 12 },
+  heading: { ...ScreenUI.heading, fontSize: 20 },
+  subtitle: ScreenUI.subtitle,
+  card: { ...ScreenUI.card, gap: 10 },
+  label: { color: '#240046', fontWeight: '700' },
+  text: { color: '#475569' },
+  error: { color: '#991B1B' },
+  types: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  option: { borderWidth: 1, borderColor: '#E7E1ED', borderRadius: 8, padding: 10 },
+  selected: { color: '#240046', fontWeight: '700' },
+  input: { borderWidth: 1, borderColor: '#E7E1ED', borderRadius: 8, padding: 10, color: '#240046' },
+  primary: ScreenUI.primary,
+  primaryText: ScreenUI.primaryText,
+  disabled: { opacity: 0.5 },
 });
-

@@ -16,8 +16,6 @@ export interface NativeInteractiveMapProps {
   circleRadius?: number;
 }
 
-const DEFAULT_GOOGLE_MAPS_KEY = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY || 'AIzaSyB8mXEv9un7VEaew89x8VFO5qDAdK1CrW4';
-
 export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
   targetLat,
   targetLng,
@@ -41,7 +39,7 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
   const [mapType, setMapType] = useState<'roadmap' | 'satellite' | 'hybrid'>('roadmap');
   const googleFailedRef = useRef(false);
 
-  const effectiveKey = apiKey || process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY || DEFAULT_GOOGLE_MAPS_KEY;
+  const effectiveKey = apiKey || process.env.EXPO_PUBLIC_GOOGLE_MAPS_WEB_KEY || '';
   const mapHeight = style?.height || height || 420;
 
   // -------------------------------------------------------------------------
@@ -88,7 +86,7 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
   }, []);
 
   const fallbackToLeaflet = useCallback((reason: string) => {
-    console.warn(`[Greenart Map Engine] ${reason} -> Fallback to OpenStreetMap/Leaflet`);
+    if (__DEV__) console.debug('Using the fallback map.', reason);
     googleFailedRef.current = true;
     loadLeafletScriptAndCss();
   }, [loadLeafletScriptAndCss]);
@@ -126,7 +124,7 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
     if (!script) {
       script = document.createElement('script');
       script.id = scriptId;
-      script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(effectiveKey)}&libraries=places,geometry`;
+      script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(effectiveKey)}&libraries=geometry`;
       script.async = true;
       script.defer = true;
 
@@ -523,7 +521,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   loadingOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(250, 245, 255, 0.85)',
     justifyContent: 'center',
     alignItems: 'center',

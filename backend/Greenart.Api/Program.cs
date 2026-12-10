@@ -12,6 +12,8 @@ using Greenart.Api.Services.AI;
 using Greenart.Api.Services.Auth;
 using Greenart.Api.Services.Location;
 using Greenart.Api.Services.Marketplace;
+using Greenart.Api.Services.Payments;
+using Microsoft.AspNetCore.DataProtection;
 using Greenart.Api.Services.Properties;
 using Greenart.Api.Services.Research;
 using Greenart.Api.Services.Sellers;
@@ -62,25 +64,57 @@ else
 }
 
 // HTTP clients and domain services
-builder.Services.AddHttpClient<ILocationService, LocationService>();
-builder.Services.AddHttpClient<ILocalityService, LocalityService>();
-builder.Services.AddHttpClient<IAreaContextService, AreaContextService>();
-builder.Services.AddHttpClient<OpenAiValuationProvider>(c => c.Timeout = Timeout.InfiniteTimeSpan);
+// Google geocoding requests include the server key and location inputs in the URL.
+builder.Services.AddHttpClient<ILocationService, LocationService>().RemoveAllLoggers();
+builder.Services.AddHttpClient<ILocalityService, LocalityService>().RemoveAllLoggers();
+builder.Services.AddHttpClient<IAreaContextService, AreaContextService>().RedactLoggedHeaders(_ => true);
+builder.Services.AddHttpClient<OpenAiValuationProvider>(c => c.Timeout = Timeout.InfiniteTimeSpan)
+    .RedactLoggedHeaders(_ => true);
 builder.Services.AddHttpClient<ClaudeValuationProvider>(c =>
 {
     c.Timeout = Timeout.InfiniteTimeSpan;
     c.MaxResponseContentBufferSize = 2 * 1024 * 1024;
-}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+}).RedactLoggedHeaders(_ => true)
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddHttpClient<ILandResearchProvider, TavilyLandResearchProvider>(c =>
 {
     c.BaseAddress = new Uri("https://api.tavily.com/");
     c.Timeout = Timeout.InfiniteTimeSpan;
     c.MaxResponseContentBufferSize = 1024 * 1024;
-}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+}).RedactLoggedHeaders(_ => true)
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 
 builder.Services.AddSingleton<IValuationPromptService, ValuationPromptService>();
 builder.Services.AddScoped<IAiProviderSelector, AiProviderSelector>();
-builder.Services.AddScoped<IValuationService, ValuationService>();
+builder.Services.AddScoped<ValuationService>();
+builder.Services.AddSingleton<ValuationCachePolicy>();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddMemoryCache();
+builder.Services.AddScoped<ValuationUsageService>();
+builder.Services.AddSingleton<RecoveryEmailQueue>();
+builder.Services.AddHostedService(services => services.GetRequiredService<RecoveryEmailQueue>());
+builder.Services.AddScoped<IStorePurchaseVerifier, StorePurchaseVerifier>();
+builder.Services.AddScoped<ValuationPaymentService>();
+builder.Services.AddHostedService<ValuationPaymentReconciler>();
+builder.Services.AddHttpClient("StoreBilling", client => client.Timeout = TimeSpan.FromSeconds(12))
+    .RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+var paymentProtection = builder.Services.AddDataProtection().SetApplicationName("Greenart");
+if (builder.Configuration["VALUATION_PAYMENT_KEY_RING"] is { Length: > 0 } keyRing)
+    paymentProtection.PersistKeysToFileSystem(new DirectoryInfo(keyRing));
+var persistentValuations = aiOptions.ValuationStorageEnabled &&
+    (!landResearchOptions.UsesTavily || new LandSourceRegistry(landResearchOptions).AllowsDerivedValuationStorage());
+var refreshOptions = new ValuationRefreshOptions(builder.Configuration);
+builder.Services.AddSingleton(refreshOptions);
+builder.Services.AddSingleton<MonthlyValuationBudget>();
+builder.Services.AddScoped<PersistentValuationService>(services => new(
+    services.GetService<GreenartDbContext>(), services.GetRequiredService<ValuationCachePolicy>(),
+    services.GetRequiredService<ValuationService>(), services.GetRequiredService<TimeProvider>(),
+    services.GetRequiredService<IHostApplicationLifetime>(), services.GetRequiredService<ILogger<PersistentValuationService>>(),
+    refreshOptions, services.GetRequiredService<MonthlyValuationBudget>()));
+builder.Services.AddScoped<IValuationService>(services => persistentValuations
+    ? services.GetRequiredService<PersistentValuationService>() : services.GetRequiredService<ValuationService>());
+if (persistentValuations && refreshOptions.Enabled && !string.IsNullOrWhiteSpace(postgresConnectionString))
+    builder.Services.AddHostedService<MonthlyValuationWorker>();
 var emailProvider = builder.Configuration["EMAIL_PROVIDER"]?.Trim().ToLowerInvariant();
 switch (emailProvider)
 {
@@ -89,7 +123,8 @@ switch (emailProvider)
         {
             client.Timeout = TimeSpan.FromSeconds(10);
             client.MaxResponseContentBufferSize = 64 * 1024;
-        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+        }).RedactLoggedHeaders(_ => true)
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
         break;
     case null or "" or "smtp" or "gmail":
         builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
@@ -104,6 +139,7 @@ builder.Services.AddScoped<IMarketplaceInteractionService, MarketplaceInteractio
 builder.Services.AddSingleton<IAdminSecurityAuditStore, AdminSecurityAuditStore>();
 builder.Services.AddScoped<IAdminOperationsService, AdminOperationsService>();
 builder.Services.AddSingleton<IAuthorizationHandler, ActiveAdministratorHandler>();
+builder.Services.AddScoped<IAuthorizationHandler, ActiveValuationAccountHandler>();
 
 // Authentication & Authorization (Production requires valid JWT; Development allows isolated local testing)
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -124,19 +160,12 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     });
 
 builder.Services.AddAuthorizationBuilder()
-    .AddPolicy("CustomerPolicy", policy => policy.RequireAuthenticatedUser())
+    .AddPolicy("CustomerPolicy", policy => policy.RequireAuthenticatedUser()
+        .Requirements.Add(new ActiveValuationAccountRequirement()))
     .AddPolicy("AdministratorPolicy", policy => policy.Requirements.Add(new ActiveAdministratorRequirement()))
-    .AddPolicy("ValuationAccessPolicy", policy =>
-    {
-        if (builder.Environment.IsDevelopment() && !landResearchOptions.UsesTavily)
-        {
-            policy.RequireAssertion(_ => true);
-        }
-        else
-        {
-            policy.RequireAuthenticatedUser();
-        }
-    });
+    .AddPolicy("ValuationAccessPolicy", policy => policy
+        .RequireAuthenticatedUser()
+        .Requirements.Add(new ActiveValuationAccountRequirement()));
 
 // Rate limiting for valuation and authentication endpoints
 builder.Services.AddRateLimiter(options =>
@@ -193,14 +222,11 @@ builder.Services.AddCors(options =>
                 .AllowAnyMethod()
                 .AllowCredentials();
         }
-        else
-        {
-            policy.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod();
-        }
     });
 });
 
 builder.Services.AddControllers()
+    .ConfigureApiBehaviorOptions(options => options.SuppressConsumesConstraintForFormFileParameters = true)
     .AddJsonOptions(options =>
     {
         options.JsonSerializerOptions.DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull;
@@ -263,7 +289,6 @@ if (args.Contains("--provision-admin", StringComparer.OrdinalIgnoreCase))
 
 try
 {
-
     app.Run();
 }
 catch (IOException ex) when (ex.Message.Contains("address already in use", StringComparison.OrdinalIgnoreCase))

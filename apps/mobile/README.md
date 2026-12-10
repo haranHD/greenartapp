@@ -4,14 +4,17 @@ Native customer mobile application for **Greenart Properties: Land Market Rate A
 
 ## Technology Stack
 - **Framework:** React Native
-- **Runtime & Tooling:** Expo SDK 51, TypeScript
+- **Runtime & Tooling:** Expo SDK 57, TypeScript
 - **Mapping:** `react-native-maps` / Leaflet web fallback
 - **Target OS:** Android & iOS
 
 ## Running Locally
+
+Use Node 22.13 or later and npm 10 or later. Run these commands from the repository root.
+
 ```bash
-npm install   # When dependencies are installed
-npx expo start
+npm ci
+npm run start --workspace @greenart/mobile
 ```
 - Press `a` to open Android Emulator / connected device.
 - Press `i` to open iOS Simulator.

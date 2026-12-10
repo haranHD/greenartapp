@@ -10,10 +10,8 @@ desktop.ini
 
 # Environment Variables & Secrets (NEVER COMMIT SECRETS)
 .env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
+.env.*
+!.env.example
 *.pem
 *.key
 *.pfx
@@ -46,6 +44,7 @@ lerna-debug.log*
 # Expo / React Native
 .expo/
 .expo-shared/
+.vite/
 web-build/
 *.jks
 *.p12
@@ -72,5 +71,10 @@ coverage/
 *.sqlite-journal
 *.dump
 *.backup
+*.sql.gz
 postgres-data/
 
+# Local research exports and private document staging
+/local-artifacts/
+/private-uploads/
+/research-responses/

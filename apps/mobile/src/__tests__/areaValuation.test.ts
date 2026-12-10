@@ -19,11 +19,11 @@ test('area valuation sends confirmed coordinates with all categories and parses 
     global.fetch = async (input, init) => {
       assert.ok(String(input).endsWith('/estimates/area-market'));
       assert.equal(init?.method, 'POST');
-      assert.deepEqual(JSON.parse(String(init?.body)), { ...palani, includeIndustrial: true, refresh: true });
+      assert.deepEqual(JSON.parse(String(init?.body)), { ...palani, includeIndustrial: true, acceptOlderResearch: true });
       assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer test-token');
       return Response.json({ selectedLocation: palani, categories });
     };
-    const result = await mobileApi.getAreaValuation(palani, 'test-token', undefined, true);
+    const result = await mobileApi.getAreaValuation(palani, 'test-token');
     assert.equal(result.categories[0].central?.perCent, 200000);
     assert.equal(result.categories[1].status, 'Queued');
     assert.equal(result.categories[2].central, null);
@@ -183,7 +183,7 @@ test('area valuation maps billing, provider, timeout, and network errors to cust
     );
     await assert.rejects(
       mobileApi.getAreaValuation(palani, 'test-token'),
-      (err: any) => err?.message === 'Live market valuation is temporarily unavailable. Please try again later.' &&
+      (err: any) => err?.message === 'This feature is temporarily unavailable. Please try again later.' &&
         !String(err?.message).includes('req_123') &&
         !String(err?.message).includes('OpenAI')
     );
@@ -194,19 +194,19 @@ test('area valuation maps billing, provider, timeout, and network errors to cust
     );
     await assert.rejects(
       mobileApi.getAreaValuation(palani, 'test-token'),
-      /Live market valuation is temporarily unavailable/
+      /The service is temporarily unavailable/
     );
 
     global.fetch = async () => Response.json({ error: 'Timeout' }, { status: 504 });
     await assert.rejects(
       mobileApi.getAreaValuation(palani, 'test-token'),
-      /timed out/
+      /took too long/
     );
 
     global.fetch = async () => { throw new Error('Network request failed'); };
     await assert.rejects(
       mobileApi.getAreaValuation(palani, 'test-token'),
-      /Unable to connect/
+      /trouble connecting/
     );
   } finally {
     global.fetch = original;
@@ -258,6 +258,33 @@ test('area valuation preserves all 5 categories, extentValues, developmentAssess
     assert.equal(result.categories[4].status, 'Unavailable');
     assert.equal(result.developmentAssessment?.status, 'Moderately Developing');
     assert.deepEqual(result.locationAdvantages, ['NH-544 access']);
+  } finally {
+    global.fetch = original;
+  }
+});
+
+test('expired saved prices display only as explicitly labelled older evidence-backed research', async () => {
+  const original = global.fetch;
+  const row = {
+    ...categories[0], origin: 'Cache',
+    expiresUtc: new Date(Date.now() - 60_000).toISOString(), usableComparablesCount: 2,
+  };
+  try {
+    global.fetch = async () => Response.json({
+      selectedLocation: palani, cacheStatus: 'OlderResearch', researchDate: '2026-12-08',
+      categories: [row, ...categories.slice(1)],
+    });
+    const saved = await mobileApi.getAreaValuation(palani, 'test-token');
+    assert.equal(saved.cacheStatus, 'OlderResearch');
+    assert.equal(saved.researchDate, '2026-12-08');
+    assert.equal(saved.categories[0].usableComparablesCount, 2);
+    assert.equal(saved.categories[0].central?.perCent, 200000);
+
+    global.fetch = async () => Response.json({
+      selectedLocation: palani, cacheStatus: 'OlderResearch', researchDate: '2026-12-08',
+      categories: [{ ...row, usableComparablesCount: 0 }, ...categories.slice(1)],
+    });
+    await assert.rejects(mobileApi.getAreaValuation(palani, 'test-token'), /could not be verified/);
   } finally {
     global.fetch = original;
   }

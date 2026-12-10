@@ -18,8 +18,6 @@ public sealed class LandResearchOptions
         if (ai.GetSelectedProvider() != SelectedAiProvider.Claude ||
             !ai.Anthropic.Model.Equals("claude-haiku-5-5", StringComparison.OrdinalIgnoreCase))
             return "Tavily research requires Claude Haiku 5.5.";
-        if (ai.ValuationStorageEnabled)
-            return "Tavily land research requires VALUATION_STORAGE_ENABLED=false.";
         return ValidateValuationResearch();
     }
 

@@ -24,6 +24,7 @@ public sealed class LandSourcePermission
     public bool AllowExtraction { get; set; }
     public bool AllowThirdPartyAi { get; set; }
     public bool AllowDerivedCommercialDisplay { get; set; }
+    public bool AllowDerivedValuationStorage { get; set; }
     public string Attribution { get; set; } = "";
     public string Retention { get; set; } = "";
     public string VerifiedOn { get; set; } = "";

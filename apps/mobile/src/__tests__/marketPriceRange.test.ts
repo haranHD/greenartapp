@@ -50,7 +50,7 @@ test('generation preserves saved result and no-estimate status without supplying
 
 test('an older backend missing the pricing route is identified instead of reported as missing price data', async () => {
   globalThis.fetch = async () => new Response('', { status: 404 });
-  await assert.rejects(mobileApi.getMarketPriceRange(11.4471, 77.684, 1, 'Road'), /updated backend.*Restart the backend/);
+  await assert.rejects(mobileApi.getMarketPriceRange(11.4471, 77.684, 1, 'Road'), /Price research is temporarily unavailable/);
 });
 
 test('legacy text-only AI prices cannot be presented as evidence-backed asking research', async () => {

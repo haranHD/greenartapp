@@ -80,6 +80,7 @@ public sealed class SellerPropertyDto
     public string? Landmark { get; set; }
     public string? SurveyNumber { get; set; }
     public string? LandClassification { get; set; }
+    public string? SellerRelationship { get; set; }
 
     public string? RoadAccess { get; set; }
     public decimal? RoadWidthFeet { get; set; }

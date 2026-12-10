@@ -7,8 +7,9 @@ COPY ["backend/Greenart.Api/Greenart.Api.csproj", "backend/Greenart.Api/"]
 
 RUN dotnet restore "backend/Greenart.Api/Greenart.Api.csproj"
 
-# Copy full source and publish release
-COPY . .
+# Copy the API source and shared build settings.
+COPY Directory.Build.targets ./
+COPY backend/Greenart.Api/ backend/Greenart.Api/
 WORKDIR "/src/backend/Greenart.Api"
 RUN dotnet publish "Greenart.Api.csproj" -c Release -o /app/publish /p:UseAppHost=false
 

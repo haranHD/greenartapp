@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using Greenart.Api.Contracts.Requests;
@@ -20,11 +21,13 @@ public sealed class AdminPropertiesController(IPropertyService propertyService) 
         [FromQuery] ListingStatus? status = null,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 25,
+        [FromQuery, StringLength(120)] string? q = null,
+        [FromQuery] ListingSaleStatus? saleStatus = null,
         CancellationToken cancellationToken = default)
     {
         var adminId = GetCurrentUserId();
         if (adminId is null) return Unauthorized(new { error = "Invalid user identity." });
-        return ToActionResult(await propertyService.GetAdminQueueAsync(adminId.Value, status, page, pageSize, cancellationToken));
+        return ToActionResult(await propertyService.GetAdminQueueAsync(adminId.Value, status, page, pageSize, cancellationToken, q, saleStatus));
     }
 
     [HttpGet("pending")]

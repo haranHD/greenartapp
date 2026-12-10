@@ -1,0 +1,136 @@
+.valuation-database {
+  min-width: 0;
+}
+
+.valuation-summary,
+.valuation-filters,
+.valuation-record {
+  display: grid;
+  gap: 0.75rem 1rem;
+}
+
+.valuation-summary {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.valuation-filters {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  align-items: end;
+  margin: 1rem 0 1.25rem;
+}
+
+.valuation-filters label {
+  display: grid;
+  gap: 0.3rem;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.valuation-filters input,
+.valuation-filters select {
+  width: 100%;
+  min-width: 0;
+  min-height: 2.5rem;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  background: var(--surface-card);
+  font: inherit;
+  font-weight: 400;
+}
+
+.valuation-filters input:focus-visible,
+.valuation-filters select:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.valuation-filters .btn {
+  justify-self: start;
+  min-height: 2.5rem;
+}
+
+.valuation-records {
+  display: grid;
+  gap: 0.65rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.valuation-record {
+  align-items: start;
+  min-width: 0;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--surface-card);
+  overflow-wrap: anywhere;
+}
+
+.valuation-current-record {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+}
+
+.valuation-history-record {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+}
+
+.valuation-record-title,
+.valuation-record-group,
+.valuation-record-actions {
+  display: grid;
+  min-width: 0;
+  gap: 0.45rem;
+}
+
+.valuation-record-title span,
+.valuation-database dt {
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+}
+
+.valuation-database dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.valuation-record .valuation-price {
+  color: var(--primary-900);
+  font-variant-numeric: tabular-nums;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.valuation-trends {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.35rem;
+}
+
+.valuation-record-actions .btn {
+  justify-self: start;
+}
+
+.valuation-history {
+  margin-top: 1.25rem;
+}
+
+.valuation-history-heading,
+.valuation-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.valuation-history-heading {
+  justify-content: space-between;
+  margin-bottom: 0.75rem;
+}
+
+.valuation-pagination {
+  margin-top: 0.75rem;
+}

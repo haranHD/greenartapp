@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Greenart.Api.Models;
 
 namespace Greenart.Api.Contracts.Requests;
@@ -36,11 +37,13 @@ public sealed class PropertyUpsertRequest
     public string? ApprovalDetails { get; set; }
 
     public Guid? CreationRequestId { get; set; }
+    public bool SavePrivately { get; set; }
     public int Version { get; set; } = 1;
 }
 
 public sealed class ModeratePropertyRequest
 {
+    [JsonConverter(typeof(JsonStringEnumConverter<ListingStatus>))]
     public ListingStatus Decision { get; set; }
     public string? Reason { get; set; }
     public string? Notes { get; set; }
@@ -49,6 +52,7 @@ public sealed class ModeratePropertyRequest
 
 public sealed class UpdateSaleStatusRequest
 {
+    [JsonConverter(typeof(JsonStringEnumConverter<ListingSaleStatus>))]
     public ListingSaleStatus SaleStatus { get; set; }
     public int Version { get; set; } = 1;
 }

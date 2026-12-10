@@ -258,6 +258,11 @@ public sealed class AdminOperationsService(
             return AdminServiceResult<AdminUserItemDto>.Fail(StatusCodes.Status400BadRequest, "Administrators cannot disable or suspend their own account.");
         }
 
+        if (!Enum.IsDefined(request.AccountStatus))
+        {
+            return AdminServiceResult<AdminUserItemDto>.Fail(StatusCodes.Status400BadRequest, "Choose a supported account status.");
+        }
+
         if (string.IsNullOrWhiteSpace(request.Reason) || request.Reason.Trim().Length > 1000)
         {
             return AdminServiceResult<AdminUserItemDto>.Fail(StatusCodes.Status400BadRequest, "A reason (1 to 1000 characters) is required for account status changes.");

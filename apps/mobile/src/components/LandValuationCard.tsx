@@ -115,7 +115,8 @@ export const LandValuationCard: React.FC<LandValuationCardProps> = ({
   const high = row.high;
   const hasRange = !!low && !!high;
   const markerPct = computeRangeMarkerPercent(low?.perCent, central.perCent, high?.perCent);
-  const conf = getConfidenceStyle(row.reliability);
+  const limitedData = row.reliability?.toLowerCase() === 'low';
+  const conf = limitedData ? null : getConfidenceStyle(row.reliability);
   const hasInsights = !!row.limitation || (row.sources?.length ?? 0) > 0;
   const disclaimer = row.evidenceType === 'VerifiedTransaction'
     ? 'Based on verified transaction evidence.'
@@ -249,9 +250,9 @@ export const LandValuationCard: React.FC<LandValuationCardProps> = ({
         </View>
       </View>
 
-      {isClaudeEstimate && (
-        <Text style={styles.disclaimerText}>Claude estimate based on available market context. Local prices may vary.</Text>
-      )}
+      <Text style={styles.disclaimerText}>{limitedData
+        ? 'Indicative estimate — limited market data available.'
+        : 'Market estimate. Actual property prices may vary.'}</Text>
 
       {/* Collapsible Market Insights & Sources */}
       {hasInsights && (

@@ -5,6 +5,14 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Greenart.Api.Configuration;
 using Greenart.Api.Contracts.Requests;
+using Greenart.Api.Data;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Configuration;
+using Greenart.Api.Controllers;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Hosting;
+using Npgsql;
 using Greenart.Api.Models;
 using Greenart.Api.Services.AI;
 using Greenart.Api.Services.Location;
@@ -211,6 +219,328 @@ public sealed class TavilyValuationIntegrationTests
         Assert.Equal(6, response.Diagnostics.Research!.SearchCredits + response.Diagnostics.Research.ExtractionCredits);
     }
 
+    [PostgresCacheFact]
+    public async Task PersistentCache_SharesResearchAndPreservesEvidenceAcrossRefreshFailures()
+    {
+        var connection = new NpgsqlConnectionStringBuilder(
+            Environment.GetEnvironmentVariable(PostgresCacheFact.Variable));
+        Assert.Contains(connection.Host, new[] { "localhost", "127.0.0.1", "::1" });
+        Assert.StartsWith("greenart_cache_test_", connection.Database);
+        var dbOptions = new DbContextOptionsBuilder<GreenartDbContext>()
+            .UseNpgsql(connection.ConnectionString, npgsql => npgsql.UseNetTopologySuite()).Options;
+
+        var tavilyCalls = 0;
+        var claudeCalls = 0;
+        var failClaude = false;
+        var indicativeOnly = false;
+        var price = 11280000;
+        var researchStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var allowResearch = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var tavily = Client(async (request, token) =>
+        {
+            Interlocked.Increment(ref tavilyCalls);
+            researchStarted.TrySetResult();
+            await allowResearch.Task.WaitAsync(token);
+            if (request.RequestUri!.AbsolutePath == "/search")
+                return Reply(new { results = indicativeOnly ? Array.Empty<object>() : new[] { Hit(SharedUrl, DryOne) } });
+            var evidence = $"{DryOne.Replace("11280000", price.ToString(CultureInfo.InvariantCulture))} [...] " +
+                           DryTwo.Replace("11280000", price.ToString(CultureInfo.InvariantCulture));
+            return Reply(new { results = new[] { new { url = SharedUrl, raw_content = evidence } } });
+        });
+        using var claude = Client(async (request, token) =>
+        {
+            Interlocked.Increment(ref claudeCalls);
+            if (failClaude)
+                return new HttpResponseMessage(HttpStatusCode.InternalServerError);
+            if (indicativeOnly)
+                return Reply(new { stop_reason = "end_turn", model = "claude-haiku-5-5", content = new[]
+                {
+                    new { type = "text", text = """
+                        {"nearbyComparisons":[],"categories":[{"landCategory":"Residential","lowPerCent":200000,"highPerCent":600000,"estimationBasis":"Indicative district market range."}]}
+                        """ }
+                } });
+            var json = await ReadAsync(request, token);
+            using var data = JsonDocument.Parse(json.GetProperty("messages")[0].GetProperty("content").GetString()!);
+            var candidates = data.RootElement.GetProperty("evidence").EnumerateArray()
+                .Where(item => item.GetProperty("Provenance").GetString() == "TavilyExtract")
+                .Select(item =>
+                {
+                    var excerpt = item.GetProperty("Text").GetString()!;
+                    return DryCandidate(excerpt.Contains("MDR01") ? "MDR01" : "MDR02",
+                        item.GetProperty("id").GetString()!, excerpt, price);
+                }).ToArray();
+            return Reply(new { stop_reason = "end_turn", model = "claude-haiku-5-5",
+                content = new[] { new { type = "text", text = JsonSerializer.Serialize(new { nearbyComparisons = candidates }) } } });
+        });
+        var research = Options();
+        Assert.False(new LandSourceRegistry(research).AllowsDerivedValuationStorage());
+        research.SourcePermissions[0].AllowDerivedValuationStorage = true;
+        research.SourcePermissions[0].Retention = "Retain authorized derived aggregates for this isolated test.";
+        Assert.True(new LandSourceRegistry(research).AllowsDerivedValuationStorage());
+        var ai = new AiOptions { Provider = "Claude", WebSearchEnabled = false,
+            Anthropic = new AnthropicProviderOptions { Model = "claude-haiku-5-5" } };
+        var policy = new ValuationCachePolicy(ai, research);
+        var now = new MutableClock();
+        var lifetime = new FixtureLifetime();
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["VALUATION_REFRESH_ENABLED"] = "true",
+            ["VALUATION_REFRESH_MAX_JOBS_PER_DAY"] = "1",
+            ["VALUATION_REFRESH_MAX_JOBS_PER_MONTH"] = "3",
+            ["VALUATION_REFRESH_MONTHLY_BUDGET_USD"] = "0.09",
+            ["VALUATION_REFRESH_ESTIMATED_JOB_USD"] = "0.06"
+        }).Build();
+        var refresh = new ValuationRefreshOptions(configuration);
+        var budget = new MonthlyValuationBudget(refresh);
+        const double latitude = 11.341;
+        double otherLatitude = 11.342;
+        var pin = new AreaMarketEstimateRequest
+        {
+            Latitude = latitude, Longitude = 77.7172, AcceptOlderResearch = true
+        };
+        var equivalent = new AreaMarketEstimateRequest
+        {
+            Latitude = latitude + .00003, Longitude = pin.Longitude, AcceptOlderResearch = true,
+            Location = new LocationHintDto { Locality = "Search suggestion" }, Refresh = true, IncludeIndustrial = true
+        };
+        var otherPin = new AreaMarketEstimateRequest { Latitude = otherLatitude, Longitude = pin.Longitude };
+        Assert.Equal(policy.Key(pin), policy.Key(equivalent));
+        Assert.NotEqual(policy.Key(pin), policy.Key(otherPin));
+
+        async Task<ValuationExecutionOutcome> RequestFromSeparateScope(
+            AreaMarketEstimateRequest input, CancellationToken token = default)
+        {
+            await using var db = new GreenartDbContext(dbOptions);
+            return await new PersistentValuationService(db, policy, Service(tavily, claude, research),
+                now, lifetime, NullLogger<PersistentValuationService>.Instance, refresh, budget)
+                .EstimateAreaMarketAsync(input, token);
+        }
+
+        using var disconnected = new CancellationTokenSource();
+        var first = RequestFromSeparateScope(pin, disconnected.Token);
+        var running = await Task.WhenAny(first, researchStarted.Task).WaitAsync(TimeSpan.FromSeconds(10));
+        if (running == first)
+            Assert.Fail($"Valuation finished before research started: {(await first).ErrorCode}");
+        var simultaneous = RequestFromSeparateScope(equivalent);
+        try
+        {
+            await using var connectionObserver = new NpgsqlConnection(connection.ConnectionString);
+            await connectionObserver.OpenAsync();
+            await using var blocked = connectionObserver.CreateCommand();
+            blocked.CommandText = """
+                SELECT EXISTS (
+                    SELECT 1 FROM pg_locks
+                    WHERE locktype = 'advisory' AND NOT granted
+                    AND database = (SELECT oid FROM pg_database WHERE datname = current_database()))
+                """;
+            var waiterObserved = false;
+            for (var attempt = 0; attempt < 50 && !waiterObserved; attempt++)
+            {
+                waiterObserved = (bool)(await blocked.ExecuteScalarAsync())!;
+                if (!waiterObserved)
+                    await Task.Delay(20);
+            }
+            Assert.True(waiterObserved, "The second connection should wait on the database advisory lock.");
+            disconnected.Cancel();
+        }
+        finally
+        {
+            allowResearch.TrySetResult();
+        }
+        var responses = await Task.WhenAll(first, simultaneous).WaitAsync(TimeSpan.FromSeconds(20));
+        Assert.All(responses, outcome => Assert.True(outcome.IsSuccess, outcome.ErrorCode));
+        Assert.Equal(6, tavilyCalls);
+        Assert.Equal(1, claudeCalls);
+        var saved = responses[0].Response!;
+        var same = responses[1].Response!;
+        var category = DryCategory(saved);
+        Assert.Equal(80000m, category.Central?.PerCent);
+        Assert.Equal(2, category.UsableComparablesCount);
+        Assert.Equal(category.Central!.PerSqFt, DryCategory(same).Central!.PerSqFt);
+        Assert.Equal(category.Central.PerAcre, DryCategory(same).Central!.PerAcre);
+        Assert.Equal(equivalent.Latitude, same.SelectedLocation.Latitude);
+        Assert.Equal(saved.ResearchDate, same.ResearchDate);
+        Assert.Equal(category.LastUpdatedUtc, DryCategory(same).LastUpdatedUtc);
+        Assert.Equal("Saved", same.CacheStatus);
+        Assert.Null(saved.Diagnostics);
+
+        await using var inspection = new GreenartDbContext(dbOptions);
+        var row = await inspection.ValuationCache.AsNoTracking().Include(x => x.Snapshot).SingleAsync(x => x.LocationKey == policy.Key(pin));
+        Assert.Equal("Tavily", row.ResearchProvider);
+        Assert.Equal("claude-haiku-5-5", row.Model);
+        Assert.Equal(ValuationCachePolicy.MethodologyVersion, row.MethodologyVersion);
+        Assert.DoesNotContain(DryOne, row.Snapshot!.ResponseJson);
+        Assert.DoesNotContain("Search suggestion", row.Snapshot!.ResponseJson);
+        Assert.Equal(category.Central.PerCent, DryCategory((await RequestFromSeparateScope(pin)).Response!).Central?.PerCent);
+        Assert.Equal(6, tavilyCalls);
+        Assert.Equal(1, claudeCalls);
+        Assert.True((await RequestFromSeparateScope(otherPin)).IsSuccess);
+        Assert.Equal(12, tavilyCalls);
+        Assert.Equal(2, claudeCalls);
+
+        now.Advance(TimeSpan.FromDays(29));
+        Assert.Equal(80000m, DryCategory((await RequestFromSeparateScope(pin)).Response!).Central?.PerCent);
+        Assert.Null(await MonthlyValuationWorker.FindDue(inspection, policy, now.GetUtcNow(), CancellationToken.None));
+        Assert.Equal(12, tavilyCalls);
+        Assert.Equal(2, claudeCalls);
+
+        async Task<ValuationExecutionOutcome> RunScheduled(ValuationCacheEntry due)
+        {
+            await using var db = new GreenartDbContext(dbOptions);
+            return await new PersistentValuationService(db, policy, Service(tavily, claude, research),
+                now, lifetime, NullLogger<PersistentValuationService>.Instance, refresh, budget)
+                .RefreshDueAsync(due, CancellationToken.None);
+        }
+
+        now.Advance(TimeSpan.FromDays(1).Add(TimeSpan.FromMinutes(1)));
+        var selected = await MonthlyValuationWorker.FindDue(inspection, policy, now.GetUtcNow(), CancellationToken.None);
+        Assert.Equal(policy.Key(pin), selected?.LocationKey);
+        Assert.Equal(row.CreatedUtc!.Value.AddDays(30), selected!.NextRefreshUtc);
+
+        price = 14100000;
+        var refreshes = await Task.WhenAll(RunScheduled(selected), RunScheduled(selected));
+        Assert.Single(refreshes, result => result.IsSuccess);
+        Assert.Equal(18, tavilyCalls);
+        Assert.Equal(3, claudeCalls);
+        var fresh = (await RequestFromSeparateScope(equivalent)).Response!;
+        Assert.Equal("Saved", fresh.CacheStatus);
+        Assert.Equal(100000m, DryCategory(fresh).Central?.PerCent);
+        var replacement = await inspection.ValuationCache.AsNoTracking().Include(x => x.Snapshot)
+            .SingleAsync(x => x.LocationKey == policy.Key(pin));
+        Assert.NotEqual(row.ValuationId, replacement.ValuationId);
+        Assert.Equal(1, await inspection.ValuationCache.CountAsync(x => x.LocationKey == policy.Key(pin)));
+        Assert.Equal(2, await inspection.ValuationSnapshots.CountAsync(x => x.LocationKey == policy.Key(pin)));
+        var original = await inspection.ValuationSnapshots.SingleAsync(x => x.ValuationId == row.ValuationId);
+        Assert.Equal(row.Snapshot!.ResponseJson, original.ResponseJson);
+
+        var second = await MonthlyValuationWorker.FindDue(inspection, policy, now.GetUtcNow(), CancellationToken.None);
+        Assert.Equal(policy.Key(otherPin), second?.LocationKey);
+        Assert.False((await RunScheduled(second!)).IsSuccess);
+        var (day, month) = MonthlyValuationBudget.BudgetPeriod(now.GetUtcNow());
+        if (day.AddDays(1).Month == month.Month)
+        {
+            var remainingToday = now.GetUtcNow() - day;
+            now.Advance(TimeSpan.FromDays(1).Subtract(remainingToday).Add(TimeSpan.FromMinutes(1)));
+            Assert.False((await RunScheduled(second!)).IsSuccess);
+        }
+        Assert.Equal(18, tavilyCalls);
+        Assert.Single(await inspection.ValuationResearchAttempts.Where(job => job.DueUtc != null).ToListAsync());
+
+        var controller = new AdminValuationsController(inspection, now, refresh)
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
+        };
+        var admin = Assert.IsType<OkObjectResult>(await controller.Get(null, "Erode", LandCategories.AgriculturalDry));
+        using var adminBody = JsonDocument.Parse(JsonSerializer.Serialize(admin.Value,
+            new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        var current = adminBody.RootElement.GetProperty("items").EnumerateArray()
+            .Single(item => item.GetProperty("locationKey").GetString() == policy.Key(pin));
+        Assert.Equal(25m, current.GetProperty("monthlyChangePercent").GetDecimal());
+        Assert.Equal(100000m, current.GetProperty("centralPerCent").GetDecimal());
+        var history = Assert.IsType<OkObjectResult>(await controller.History(policy.Key(pin), LandCategories.AgriculturalDry));
+        using var historyBody = JsonDocument.Parse(JsonSerializer.Serialize(history.Value,
+            new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        Assert.Equal(new[] { 100000m, 80000m }, historyBody.RootElement.GetProperty("items").EnumerateArray()
+            .Select(item => item.GetProperty("centralPerCent").GetDecimal()).ToArray());
+
+        now.Advance(replacement.NextRefreshUtc!.Value.Subtract(now.GetUtcNow()).Add(TimeSpan.FromMinutes(1)));
+        selected = await MonthlyValuationWorker.FindDue(inspection, policy, now.GetUtcNow(), CancellationToken.None);
+        Assert.Equal(policy.Key(pin), selected?.LocationKey);
+        failClaude = true;
+        Assert.False((await RunScheduled(selected!)).IsSuccess);
+        var stale = (await RequestFromSeparateScope(pin)).Response!;
+        Assert.Equal("OlderResearch", stale.CacheStatus);
+        Assert.Equal(fresh.ResearchDate, stale.ResearchDate);
+        Assert.Equal(2, DryCategory(stale).UsableComparablesCount);
+        Assert.Equal(100000m, DryCategory(stale).Central?.PerCent);
+        Assert.False((await RunScheduled(selected!)).IsSuccess);
+        Assert.Equal(24, tavilyCalls);
+        Assert.Equal(4, claudeCalls);
+        var afterFailure = await inspection.ValuationCache.AsNoTracking().Include(x => x.Snapshot)
+            .SingleAsync(x => x.LocationKey == policy.Key(pin));
+        Assert.Equal(replacement.ValuationId, afterFailure.ValuationId);
+        Assert.Equal(replacement.Snapshot!.ResponseJson, afterFailure.Snapshot!.ResponseJson);
+        Assert.Equal(2, await inspection.ValuationSnapshots.CountAsync(x => x.LocationKey == policy.Key(pin)));
+
+        now.Advance(TimeSpan.FromDays(31));
+        var tooOld = await RequestFromSeparateScope(pin);
+        Assert.False(tooOld.IsSuccess);
+        Assert.Null(tooOld.Response);
+        Assert.Equal(30, tavilyCalls);
+        Assert.Equal(5, claudeCalls);
+        Assert.Equal(2, await inspection.ValuationSnapshots.CountAsync(x => x.LocationKey == policy.Key(pin)));
+
+        now.Advance(replacement.CreatedUtc!.Value.AddYears(1).Subtract(now.GetUtcNow()));
+        failClaude = false;
+        price = 16920000;
+        Assert.Equal(120000m, DryCategory((await RequestFromSeparateScope(pin)).Response!).Central?.PerCent);
+        Assert.Equal(36, tavilyCalls);
+        Assert.Equal(6, claudeCalls);
+        Assert.Equal(3, await inspection.ValuationSnapshots.CountAsync(x => x.LocationKey == policy.Key(pin)));
+        admin = Assert.IsType<OkObjectResult>(await controller.Get(null, "Erode", LandCategories.AgriculturalDry));
+        using var annualBody = JsonDocument.Parse(JsonSerializer.Serialize(admin.Value,
+            new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        var annual = annualBody.RootElement.GetProperty("items").EnumerateArray()
+            .Single(item => item.GetProperty("locationKey").GetString() == policy.Key(pin));
+        Assert.Equal(20m, annual.GetProperty("yearlyChangePercent").GetDecimal());
+        Assert.Equal(JsonValueKind.Null, annual.GetProperty("monthlyChangePercent").ValueKind);
+
+        now.Advance(TimeSpan.FromDays(31));
+        indicativeOnly = true;
+        var partial = (await RequestFromSeparateScope(pin)).Response!;
+        var residential = Assert.Single(partial.Categories, row => row.Category == LandCategories.Residential);
+        Assert.Equal(200000m, residential.Low?.PerCent);
+        Assert.Equal(600000m, residential.High?.PerCent);
+        Assert.Equal("Unavailable", DryCategory(partial).Status);
+        Assert.Equal(41, tavilyCalls);
+        Assert.Equal(7, claudeCalls);
+        Assert.Equal(4, await inspection.ValuationSnapshots.CountAsync(x => x.LocationKey == policy.Key(pin)));
+        admin = Assert.IsType<OkObjectResult>(await controller.Get(null, "Erode", LandCategories.AgriculturalDry));
+        using var partialBody = JsonDocument.Parse(JsonSerializer.Serialize(admin.Value,
+            new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        var dryStillCurrent = partialBody.RootElement.GetProperty("items").EnumerateArray()
+            .Single(item => item.GetProperty("locationKey").GetString() == policy.Key(pin));
+        Assert.Equal(120000m, dryStillCurrent.GetProperty("centralPerCent").GetDecimal());
+
+        configuration["VALUATION_REFRESH_MAX_JOBS_PER_MONTH"] = "1";
+        configuration["VALUATION_REFRESH_MONTHLY_BUDGET_USD"] = "5";
+        var timeForLimit = new DateTimeOffset(now.GetUtcNow().Year + 1, 2, 4, 0, 0, 0, TimeSpan.Zero);
+        Assert.NotNull(await budget.ReserveAsync(connection.ConnectionString, "fixture-job-a", timeForLimit,
+            timeForLimit, CancellationToken.None));
+        Assert.Null(await budget.ReserveAsync(connection.ConnectionString, "fixture-job-b", timeForLimit,
+            timeForLimit.AddDays(1), CancellationToken.None));
+    }
+
+    private static Greenart.Api.Contracts.Responses.AreaCategoryResultDto DryCategory(
+        Greenart.Api.Contracts.Responses.AreaMarketEstimateResponse response) =>
+        Assert.Single(response.Categories, category => category.Category == LandCategories.AgriculturalDry);
+
+    private sealed class MutableClock : TimeProvider
+    {
+        private DateTimeOffset _utc = new(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 8, 12, 0, 0, TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow() => _utc;
+        public void Advance(TimeSpan interval) => _utc += interval;
+    }
+
+    private sealed class FixtureLifetime : IHostApplicationLifetime
+    {
+        public CancellationToken ApplicationStarted => CancellationToken.None;
+        public CancellationToken ApplicationStopping => CancellationToken.None;
+        public CancellationToken ApplicationStopped => CancellationToken.None;
+        public void StopApplication() { }
+    }
+
+    public sealed class PostgresCacheFact : FactAttribute
+    {
+        public const string Variable = "GREENART_TEST_CACHE_CONNECTION";
+
+        public PostgresCacheFact()
+        {
+            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(Variable)))
+                Skip = "Set GREENART_TEST_CACHE_CONNECTION to an isolated loopback test database with the cache migration applied.";
+        }
+    }
+
     [Theory]
     [InlineData(true, 200, 5)]
     [InlineData(false, 503, 0)]
@@ -378,7 +708,10 @@ public sealed class TavilyValuationIntegrationTests
     }
 
     private static AreaMarketEstimateRequest Request() => new() { Latitude = 11.341, Longitude = 77.7172, IncludeDiagnostics = true };
-    private static ResolvedLocation Location() => new() { Locality = "Modachur", District = "Erode", State = "Tamil Nadu" };
+    private static ResolvedLocation Location() => new()
+    {
+        Locality = "Modachur", District = "Erode", State = "Tamil Nadu", IsCanonicalForValuationCache = true
+    };
     private static LandResearchOptions Options() => new()
     {
         Provider = "Tavily",

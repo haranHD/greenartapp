@@ -12,7 +12,7 @@ import {
 export interface AdminOverviewViewProps {
   adminName?: string;
   isApiConnected: boolean;
-  pendingDocumentsCount: number;
+  pendingDocumentsCount: number | null;
   refreshKey?: number;
   onNavigate: (tab: 'users' | 'sellers' | 'marketplace' | 'documents' | 'enquiries' | 'audit') => void;
 }
@@ -89,7 +89,7 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
   const totalPendingApprovals =
     (summary?.pendingSellerApplications ?? 0) +
     (summary?.pendingPropertyApprovals ?? 0) +
-    pendingDocumentsCount;
+    (pendingDocumentsCount ?? 0);
 
   // Compute SVG donut arc dasharrays
   const donutRadius = 46;
@@ -388,7 +388,7 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
                       </div>
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                      <span className="overview-count-pill">{pendingDocumentsCount}</span>
+                      <span className="overview-count-pill">{pendingDocumentsCount ?? '—'}</span>
                       <button type="button" className="btn btn-secondary btn-sm" onClick={() => onNavigate('documents')}>Review</button>
                     </div>
                   </div>

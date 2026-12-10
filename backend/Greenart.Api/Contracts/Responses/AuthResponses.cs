@@ -9,6 +9,7 @@ public sealed class UserProfileDto
     public string? AvatarUrl { get; set; }
     public string Role { get; set; } = "Customer";
     public string AccountStatus { get; set; } = "Active";
+    public bool HasPassword { get; set; }
     public bool IsSellerVerified { get; set; }
     public string SellerType { get; set; } = "IndividualOwner";
     public string CreatedAtUtc { get; set; } = string.Empty;
@@ -36,6 +37,8 @@ public sealed class RequestOtpResponse
 {
     public string Message { get; set; } = string.Empty;
     public string Email { get; set; } = string.Empty;
+    public int? ExpiresIn { get; set; }
+    public int? ResendAfter { get; set; }
     public string? DevOtpHint { get; set; }
 }
 
@@ -45,3 +48,5 @@ public sealed class VerifyOtpResponse
     public string Message { get; set; } = string.Empty;
     public string TempVerificationToken { get; set; } = string.Empty;
 }
+
+public sealed record RecoveryAuthorizationResponse(string RecoveryToken, int ExpiresIn);

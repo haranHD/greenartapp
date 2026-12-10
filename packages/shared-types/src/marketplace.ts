@@ -10,6 +10,33 @@ export enum ListingStatus {
   Active = 'Active',
   Rejected = 'Rejected',
   Sold = 'Sold',
+  Archived = 'Archived',
+  NeedsChanges = 'NeedsChanges',
+  Suspended = 'Suspended',
+}
+
+export type ListingSaleStatus = 'Available' | 'Sold' | 'Unpublished' | 'Archived';
+const listingStatuses = Object.values(ListingStatus);
+const listingSaleStatuses: ListingSaleStatus[] = ['Available', 'Sold', 'Unpublished', 'Archived'];
+
+function readStatus<T extends string>(values: readonly T[], raw: unknown): T | undefined {
+  const value = typeof raw === 'string' ? raw.trim() : raw;
+  if (typeof value === 'number') return values[value];
+  if (typeof value !== 'string') return undefined;
+  return /^\d+$/.test(value) ? values[Number(value)] : values.find(status => status === value);
+}
+
+export const normalizeListingStatus = (value: unknown) => readStatus(listingStatuses, value) ?? ListingStatus.Draft;
+export const normalizeListingSaleStatus = (value: unknown) => readStatus(listingSaleStatuses, value);
+
+const listingStatusLabels: Record<ListingStatus, string> = {
+  Draft: 'Draft', PendingReview: 'Pending review', Active: 'Published', Rejected: 'Rejected',
+  Sold: 'Sold', Archived: 'Archived', NeedsChanges: 'Changes requested', Suspended: 'Suspended',
+};
+
+export function listingStatusLabel(status: ListingStatus, saleStatus?: ListingSaleStatus) {
+  if (status === ListingStatus.Active && saleStatus === 'Unpublished') return 'Unpublished';
+  return listingStatusLabels[status];
 }
 
 /**
@@ -23,6 +50,15 @@ export enum DocumentType {
   SurveyReport = 'SurveyReport',
   Other = 'Other',
 }
+
+export const DOCUMENT_TYPE_LABELS: Record<DocumentType, string> = {
+  [DocumentType.PattaChitta]: 'Patta / Chitta',
+  [DocumentType.RegisteredSaleDeed]: 'Registered sale deed',
+  [DocumentType.FMBPlan]: 'FMB sketch',
+  [DocumentType.EncumbranceCertificate]: 'Encumbrance certificate',
+  [DocumentType.SurveyReport]: 'Survey report',
+  [DocumentType.Other]: 'Other',
+};
 
 /**
  * Verification progress of submitted legal land documents.
@@ -136,6 +172,8 @@ export interface MarketplaceListing {
 
   // Moderation & Metadata
   status: ListingStatus;
+  saleStatus?: ListingSaleStatus;
+  version?: number;
   rejectionReason?: string;
   moderationNotes?: string;
   images: string[];

@@ -11,6 +11,23 @@ internal sealed class LandSourceRegistry(LandResearchOptions options)
         .Where(host => !IsContextHost(host) && CanSearchHost(host) && HasCommercialScope(host))
         .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
+    internal bool AllowsDerivedValuationStorage()
+    {
+        var hosts = ValuationHosts();
+        return hosts.Count > 0 && options.Tavily.ApprovedSourceHosts.All(host => hosts.Contains(host)) &&
+               options.SourcePermissions
+                   .Where(rule => hosts.Contains(rule.Host) && IsCommercial(rule))
+                   .Concat(ContextSources())
+                   .All(rule => rule.AllowDerivedValuationStorage);
+    }
+
+    internal LandSourcePermission? StorageAttribution(string source)
+    {
+        var verified = ValuationUrl(source, ValuationHosts());
+        return verified is not null && Match(new Uri(verified)) is { AllowDerivedValuationStorage: true } rule
+            ? rule : null;
+    }
+
     internal IReadOnlySet<string> ExcludedDiscoveryHosts() => options.SourcePermissions
         .Where(rule => rule.Status is LandSourceStatus.Restricted or LandSourceStatus.PermissionNotVerified)
         .Select(rule => rule.Host)

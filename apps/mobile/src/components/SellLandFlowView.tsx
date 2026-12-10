@@ -8,12 +8,12 @@ import { Premium as P } from '../theme/premium';
 import { ScreenUI, withScreenStyles } from '../theme/screenUI';
 import { ScreenEntrance } from './ScreenEntrance';
 import { PremiumChoice } from './PremiumChoice';
-import React, { useEffect, useState } from 'react';
+import { PremiumTabNavigation, premiumTabScreenBackground } from './PremiumTabNavigation';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   TouchableOpacity,
   ScrollView,
-  StyleSheet,
   Alert,
   ActivityIndicator,
   Image,
@@ -25,19 +25,22 @@ import * as DocumentPicker from 'expo-document-picker';
 import {
   MarketplaceListing,
   ListingStatus,
+  listingStatusLabel,
   SellerStatus,
   SellerStatusDto,
   SellerType,
   LandUsageType,
-  DocumentType,
   UserProfile,
 } from '@greenart/shared-types';
-import { mobileApi } from '../services/api';
+import { mobileApi, PropertyDraftFields, SellerPropertyDraft } from '../services/api';
+import { ScreenButton } from './ScreenButton';
 import { authService } from '../services/auth';
 
 export interface SellLandFlowViewProps {
   userListings: MarketplaceListing[];
-  onSaveListing: (listing: MarketplaceListing) => Promise<boolean>;
+  visible: boolean;
+  listingsLoading: boolean;
+  listingsError: string | null;
   onSelectListing: (listing: MarketplaceListing) => void;
   currentUser?: UserProfile | null;
   onRefreshSellerListings?: () => Promise<void>;
@@ -58,15 +61,26 @@ interface QueuedMediaItem {
 
 export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
   userListings,
-  onSaveListing,
+  visible,
+  listingsLoading,
+  listingsError,
   onSelectListing,
   currentUser,
   onRefreshSellerListings,
 }) => {
   const { reduced } = useReducedMotion();
+  const { width } = RN.useWindowDimensions();
+  const narrowForm = width < 530;
+  const columns = [styles.twoColRow, narrowForm && styles.stackedFields];
+  const columnInput = [styles.inputGroup, narrowForm ? styles.stackedInput : styles.columnInput];
   const [activeSubTab, setActiveSubTab] = useState<'create' | 'workspace' | 'enquiries'>('workspace');
 
   const [submitting, setSubmitting] = useState(false);
+  const operation = useRef(false);
+  const submissionForm = useRef<ScrollView>(null);
+  const [formMessage, setFormMessage] = useState<string | null>(null);
+  const [workspaceMessage, setWorkspaceMessage] = useState<string | null>(null);
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
 
   // Seller Received Enquiries State
   const [sellerEnquiries, setSellerEnquiries] = useState<any[]>([]);
@@ -210,6 +224,12 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
   };
 
   // Form States for New Listing
+  const [title, setTitle] = useState('');
+  const [state, setState] = useState('Tamil Nadu');
+  const [latitude, setLatitude] = useState('');
+  const [longitude, setLongitude] = useState('');
+  const draftSnapshot = useRef<SellerPropertyDraft | null>(null);
+  const draftVersion = useRef(0);
   const [district, setDistrict] = useState('Coimbatore');
   const [taluk, setTaluk] = useState('');
   const [locality, setLocality] = useState('');
@@ -217,14 +237,9 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
   const [surveyNumber, setSurveyNumber] = useState('');
   const [landUsage, setLandUsage] = useState<LandUsageType>(LandUsageType.Residential);
   const [extentCent, setExtentCent] = useState('');
-  const [roadWidthFeet, setRoadWidthFeet] = useState('30');
-  const [facing, setFacing] = useState('North');
+  const [roadWidthFeet, setRoadWidthFeet] = useState('');
   const [askingPriceTotal, setAskingPriceTotal] = useState('');
   const [description, setDescription] = useState('');
-  const [selectedDocs, setSelectedDocs] = useState<{ [key in DocumentType]?: boolean }>({
-    [DocumentType.PattaChitta]: true,
-    [DocumentType.RegisteredSaleDeed]: true,
-  });
   const [queuedPhotos, setQueuedPhotos] = useState<QueuedMediaItem[]>([]);
   const [queuedDocs, setQueuedDocs] = useState<QueuedMediaItem[]>([]);
   const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
@@ -358,33 +373,41 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
   };
 
   const handleSetCoverPhoto = (localId: string) => {
+    if (operation.current) return;
     setQueuedPhotos((prev) => prev.map((p) => ({ ...p, isCover: p.localId === localId })));
   };
 
-  const handleRemoveQueuedPhoto = async (item: QueuedMediaItem) => {
+  const removeUploadedMedia = async (item: QueuedMediaItem) => {
+    if (operation.current || item.status === 'uploading') return false;
+    if (item.status !== 'uploaded') return true;
     const token = authService.getAccessToken();
-    if (item.status === 'uploaded' && item.remoteId && activeDraftId && token) {
-      try {
-        await mobileApi.deletePropertyMedia(activeDraftId, item.remoteId, token);
-      } catch { }
+    if (!item.remoteId || !activeDraftId || !token) return false;
+
+    operation.current = true;
+    setMediaError(null);
+    try {
+      await mobileApi.deletePropertyMedia(activeDraftId, item.remoteId, token);
+      draftVersion.current++;
+      return true;
+    } catch (error) {
+      setMediaError(error instanceof Error ? error.message : 'Unable to remove the attachment.');
+      return false;
+    } finally {
+      operation.current = false;
     }
-    setQueuedPhotos((prev) => {
-      const next = prev.filter((p) => p.localId !== item.localId);
-      if (next.length > 0 && !next.some((p) => p.isCover)) {
-        next[0] = { ...next[0], isCover: true };
-      }
+  };
+
+  const handleRemoveQueuedPhoto = async (item: QueuedMediaItem) => {
+    if (!await removeUploadedMedia(item)) return;
+    setQueuedPhotos((previous) => {
+      const next = previous.filter((photo) => photo.localId !== item.localId);
+      if (next.length && !next.some((photo) => photo.isCover)) next[0] = { ...next[0], isCover: true };
       return next;
     });
   };
 
   const handleRemoveQueuedDoc = async (item: QueuedMediaItem) => {
-    const token = authService.getAccessToken();
-    if (item.status === 'uploaded' && item.remoteId && activeDraftId && token) {
-      try {
-        await mobileApi.deletePropertyMedia(activeDraftId, item.remoteId, token);
-      } catch { }
-    }
-    setQueuedDocs((prev) => prev.filter((d) => d.localId !== item.localId));
+    if (await removeUploadedMedia(item)) setQueuedDocs((previous) => previous.filter((doc) => doc.localId !== item.localId));
   };
 
   const uploadQueuedItem = async (
@@ -392,7 +415,7 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
     item: QueuedMediaItem,
     kind: 'Photo' | 'VerificationDocument',
     token: string
-  ): Promise<boolean> => {
+  ): Promise<string | null> => {
     const setList = kind === 'Photo' ? setQueuedPhotos : setQueuedDocs;
     setList((prev) => prev.map((x) => (x.localId === item.localId ? { ...x, status: 'uploading', error: undefined } : x)));
     try {
@@ -404,122 +427,252 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
         token
       );
       setList((prev) => prev.map((x) => (x.localId === item.localId ? { ...x, status: 'uploaded', remoteId: uploaded.id } : x)));
-      return true;
+      draftVersion.current++;
+      return uploaded.id;
     } catch (err: any) {
       setList((prev) => prev.map((x) => (x.localId === item.localId ? { ...x, status: 'failed', error: err?.message || 'Upload failed' } : x)));
-      return false;
+      return null;
     }
   };
 
-  const handleUpdateSaleStatus = async (item: MarketplaceListing & { version?: number }, saleStatus: 'Sold' | 'Unpublished' | 'Available') => {
+  const handleUpdateSaleStatus = async (item: MarketplaceListing, saleStatus: 'Sold' | 'Unpublished' | 'Available') => {
     const token = authService.getAccessToken();
-    if (!token) return;
-    try {
-      await mobileApi.updatePropertySaleStatus(item.id, saleStatus, item.version ?? 1, token);
-      await onRefreshSellerListings?.();
-    } catch (err: any) {
-      alert(err?.message || 'Unable to update listing status.');
-    }
-  };
-
-  const parsedExtent = parseFloat(extentCent) || 0;
-  const parsedTotal = parseFloat(askingPriceTotal) || 0;
-  const computedRatePerCent = parsedExtent > 0 ? Math.round(parsedTotal / parsedExtent) : 0;
-  const computedExtentSqFt = Math.round(parsedExtent * 435.6);
-
-  const handleToggleDoc = (docType: DocumentType) => {
-    setSelectedDocs((prev) => ({
-      ...prev,
-      [docType]: !prev[docType],
-    }));
-  };
-
-  const handleSubmitListing = async (status: ListingStatus) => {
-    if (submitting) return;
-    const token = authService.getAccessToken();
-    if (!token) {
-      alert('You must be signed in to create a property listing.');
-      return;
-    }
-    if (!locality.trim()) {
-      alert('Locality is required.');
-      return;
-    }
-    if (parsedExtent <= 0) {
-      alert('Please enter a valid land extent in Cents.');
-      return;
-    }
-    if (parsedTotal <= 0) {
-      alert('Please enter a valid total asking price.');
-      return;
-    }
-
+    if (!token || operation.current || item.version === undefined) return;
+    operation.current = true;
     setSubmitting(true);
-    setMediaError(null);
+    setWorkspaceError(null);
+    setWorkspaceMessage(null);
     try {
-      let draftId = activeDraftId;
-      if (!draftId) {
-        const title = `${parsedExtent} Cents ${landUsage} Plot in ${locality.trim()}`;
-        const desc = description.trim() || `Clear title ${landUsage.toLowerCase()} plot in ${locality.trim()}, ${district.trim()}. Extent: ${parsedExtent} Cents (${computedExtentSqFt} sq.ft). Road width: ${roadWidthFeet} ft.`;
-        const draft = await mobileApi.createPropertyDraft({
-          title,
-          description: desc,
-          landUsage: String(landUsage),
-          area: parsedExtent,
-          areaUnit: 'Cents',
-          askingPriceTotal: parsedTotal,
-          latitude: 11.0168,
-          longitude: 76.9558,
-          locality: locality.trim(),
-          taluk: taluk.trim() || undefined,
-          district: district.trim(),
-          state: 'Tamil Nadu',
-          streetAddress: streetAddress.trim() || undefined,
-          surveyNumber: surveyNumber.trim() || undefined,
-          roadWidthFeet: parseFloat(roadWidthFeet) || 30,
-        }, token);
-        draftId = draft.id as string;
-        setActiveDraftId(draftId);
-      }
-
-      let allUploadsOk = true;
-      for (const photo of queuedPhotos) {
-        if (photo.status === 'uploaded') continue;
-        const ok = await uploadQueuedItem(draftId, photo, 'Photo', token);
-        if (!ok) allUploadsOk = false;
-      }
-      for (const doc of queuedDocs) {
-        if (doc.status === 'uploaded') continue;
-        const ok = await uploadQueuedItem(draftId, doc, 'VerificationDocument', token);
-        if (!ok) allUploadsOk = false;
-      }
-
-      if (!allUploadsOk) {
-        setMediaError('Some files failed to upload. Your draft is saved—tap Retry on failed files and submit again.');
-        return;
-      }
-
-      if (status === ListingStatus.PendingReview) {
-        await mobileApi.submitPropertyForReview(draftId, token);
-        alert('Your plot and media have been submitted for administrative review.');
-      } else {
-        alert('Your plot draft and uploaded media have been saved.');
-      }
-
-      setActiveDraftId(null);
-      setQueuedPhotos([]);
-      setQueuedDocs([]);
+      await mobileApi.updatePropertySaleStatus(item.id, saleStatus, item.version, token);
+      setWorkspaceMessage(saleStatus === 'Available' ? 'Listing republished.' : saleStatus === 'Sold' ? 'Listing marked sold.' : 'Listing unpublished.');
       await onRefreshSellerListings?.();
-      setActiveSubTab('workspace');
-    } catch (err: any) {
-      alert(err?.message || 'Unable to save or submit property listing.');
+    } catch (error) {
+      setWorkspaceError(error instanceof Error ? error.message : 'Unable to update listing status.');
     } finally {
+      operation.current = false;
       setSubmitting(false);
     }
   };
 
+  const parsedExtent = Number(extentCent);
+  const parsedTotal = Number(askingPriceTotal);
+  const computedRatePerCent = parsedExtent > 0 ? Math.round(parsedTotal / parsedExtent) : 0;
+  const computedExtentSqFt = Math.round(parsedExtent * 435.6);
+
+  const clearEditor = () => {
+    setTitle('');
+    setState('Tamil Nadu');
+    setDistrict('Coimbatore');
+    setTaluk('');
+    setLocality('');
+    setStreetAddress('');
+    setSurveyNumber('');
+    setLandUsage(LandUsageType.Residential);
+    setExtentCent('');
+    setRoadWidthFeet('');
+    setAskingPriceTotal('');
+    setLatitude('');
+    setLongitude('');
+    setDescription('');
+    setActiveDraftId(null);
+    setQueuedPhotos([]);
+    setQueuedDocs([]);
+    setMediaError(null);
+    setFormMessage(null);
+    draftSnapshot.current = null;
+    draftVersion.current = 0;
+  };
+
+  const openListingEditor = async (item: MarketplaceListing) => {
+    if (operation.current) return;
+    const token = authService.getAccessToken();
+    if (!token) return;
+    // Keep unfinished edits available when the seller briefly visits the workspace.
+    if (activeDraftId === item.id) {
+      setActiveSubTab('create');
+      return;
+    }
+    if (activeDraftId || locality.trim() || queuedPhotos.length || queuedDocs.length) {
+      setWorkspaceError('Finish or close the current editor before opening another listing.');
+      return;
+    }
+
+    operation.current = true;
+    setSubmitting(true);
+    setWorkspaceError(null);
+    setWorkspaceMessage(null);
+    try {
+      const draft = await mobileApi.getSellerPropertyDraft(item.id, token);
+      if (![ListingStatus.Draft, ListingStatus.NeedsChanges, ListingStatus.Rejected, ListingStatus.Active].includes(draft.status)) {
+        throw new Error('This listing is no longer editable. Refresh the workspace for its latest status.');
+      }
+      draftSnapshot.current = draft;
+      draftVersion.current = draft.version;
+      setActiveDraftId(draft.id);
+      setTitle(draft.title);
+      setState(draft.state ?? 'Tamil Nadu');
+      setDistrict(draft.district);
+      setTaluk(draft.taluk ?? '');
+      setLocality(draft.locality);
+      setStreetAddress(draft.streetAddress ?? '');
+      setSurveyNumber(draft.surveyNumber ?? '');
+      setLandUsage(draft.landUsage);
+      setExtentCent(String(draft.extentCent));
+      setRoadWidthFeet(String(draft.roadWidthFeet ?? ''));
+      setAskingPriceTotal(String(draft.askingPriceTotal));
+      setLatitude(String(draft.latitude));
+      setLongitude(String(draft.longitude));
+      setDescription(draft.description ?? '');
+      const photos: QueuedMediaItem[] = [];
+      const documents: QueuedMediaItem[] = [];
+      for (const file of draft.media) {
+        const isPhoto = file.kind === 0 || file.kind === 'Photo';
+        const group = isPhoto ? photos : documents;
+        group.push({
+          localId: file.id, remoteId: file.id, status: 'uploaded', uri: '',
+          name: isPhoto ? `Saved photo ${group.length + 1}` : `Saved document ${group.length + 1}`,
+          mimeType: file.contentType, isCover: file.isCover,
+        });
+      }
+      setQueuedPhotos(photos);
+      setQueuedDocs(documents);
+      setActiveSubTab('create');
+      submissionForm.current?.scrollTo({ y: 0, animated: false });
+    } catch (error) {
+      setWorkspaceError(error instanceof Error ? error.message : 'Unable to open listing.');
+    } finally {
+      operation.current = false;
+      setSubmitting(false);
+    }
+  };
+
+  const retryUpload = async (item: QueuedMediaItem, kind: 'Photo' | 'VerificationDocument') => {
+    const token = authService.getAccessToken();
+    if (!token || !activeDraftId || operation.current) return;
+    operation.current = true;
+    try {
+      await uploadQueuedItem(activeDraftId, item, kind, token);
+    } finally {
+      operation.current = false;
+    }
+  };
+
+  const handleSubmitListing = async (status: ListingStatus) => {
+    if (operation.current) return;
+    const token = authService.getAccessToken();
+    const coordinates = { latitude: Number(latitude), longitude: Number(longitude) };
+    const review = status === ListingStatus.PendingReview;
+
+    let validationMessage: string | null = null;
+    if (!token) validationMessage = 'Sign in to save a listing.';
+    else if (!locality.trim() || !district.trim() || !state.trim()) validationMessage = 'Enter the locality, district and state.';
+    else if (!Number.isFinite(parsedExtent) || parsedExtent <= 0) validationMessage = 'Enter a valid land extent in cents.';
+    else if (!Number.isFinite(parsedTotal) || parsedTotal <= 0) validationMessage = 'Enter a valid total asking price.';
+    else if (!latitude.trim() || !longitude.trim() || !Number.isFinite(coordinates.latitude) ||
+      !Number.isFinite(coordinates.longitude) || Math.abs(coordinates.latitude) > 90 ||
+      Math.abs(coordinates.longitude) > 180 || (coordinates.latitude === 0 && coordinates.longitude === 0)) {
+      validationMessage = 'Enter valid latitude and longitude for the property.';
+    } else if (roadWidthFeet.trim() && (!Number.isFinite(Number(roadWidthFeet)) || Number(roadWidthFeet) < 0)) {
+      validationMessage = 'Enter a valid road width.';
+    } else if (review && (!queuedPhotos.length || !queuedDocs.length)) {
+      validationMessage = 'Add at least one property photo and one private verification document.';
+    }
+    setFormMessage(validationMessage);
+    if (validationMessage || !token) return;
+
+    operation.current = true;
+    setSubmitting(true);
+    setMediaError(null);
+    setWorkspaceError(null);
+    setWorkspaceMessage(null);
+    try {
+      const previous = draftSnapshot.current;
+      const originalExtent = previous?.extentCent === parsedExtent;
+      const payload: PropertyDraftFields = {
+        title: title.trim() || `${parsedExtent} Cent ${landUsage} plot in ${locality.trim()}`,
+        description: description.trim(),
+        landUsage,
+        area: originalExtent ? previous.enteredArea : parsedExtent,
+        areaUnit: originalExtent ? previous.enteredAreaUnit : 'Cents',
+        askingPriceTotal: parsedTotal,
+        ...coordinates,
+        locality: locality.trim(),
+        taluk: taluk.trim() || undefined,
+        district: district.trim(),
+        state: state.trim(),
+        streetAddress: streetAddress.trim() || undefined,
+        surveyNumber: surveyNumber.trim() || undefined,
+        roadWidthFeet: roadWidthFeet.trim() ? Number(roadWidthFeet) : undefined,
+        negotiable: previous?.negotiable,
+        pricingNotes: previous?.pricingNotes,
+        village: previous?.village,
+        landmark: previous?.landmark,
+        landClassification: previous?.landClassification,
+        sellerRelationship: previous?.sellerRelationship,
+        roadAccess: previous?.roadAccess,
+        roadFrontageFeet: previous?.roadFrontageFeet,
+        waterAvailable: previous?.waterAvailable,
+        electricityAvailable: previous?.electricityAvailable,
+        fenced: previous?.fenced,
+        plotDimensions: previous?.plotDimensions,
+        approvalDetails: previous?.approvalDetails,
+        version: draftVersion.current || undefined,
+        savePrivately: true,
+      };
+      const saved = activeDraftId
+        ? await mobileApi.updatePropertyDraft(activeDraftId, payload, token)
+        : await mobileApi.createPropertyDraft(payload, token);
+      setActiveDraftId(saved.id);
+      draftSnapshot.current = saved;
+      draftVersion.current = saved.version;
+
+      let coverId: string | undefined;
+      let allUploadsOk = true;
+      for (const photo of queuedPhotos) {
+        const id = photo.remoteId ?? await uploadQueuedItem(saved.id, photo, 'Photo', token);
+        if (!id) allUploadsOk = false;
+        else if (photo.isCover) coverId = id;
+      }
+      for (const doc of queuedDocs) {
+        if (!doc.remoteId && !await uploadQueuedItem(saved.id, doc, 'VerificationDocument', token)) allUploadsOk = false;
+      }
+      if (!allUploadsOk) {
+        setFormMessage('Your listing was saved. Retry or remove failed attachments before submitting.');
+        return;
+      }
+      const existingCover = saved.media.find((file) => file.isCover)?.id;
+      if (coverId && existingCover !== coverId && queuedPhotos.some((photo) => photo.remoteId === coverId)) {
+        await mobileApi.reorderPropertyMedia(saved.id, coverId, undefined, token);
+        draftVersion.current++;
+      }
+      const needsReview = saved.status !== ListingStatus.Active || draftVersion.current !== saved.version;
+      if (review && needsReview) await mobileApi.submitPropertyForReview(saved.id, token);
+
+      setWorkspaceMessage(review && needsReview ? 'Listing submitted for review.' : 'Listing saved.');
+      clearEditor();
+      setActiveSubTab('workspace');
+      submissionForm.current?.scrollTo({ y: 0, animated: false });
+      await onRefreshSellerListings?.();
+    } catch (error) {
+      setFormMessage(error instanceof Error ? error.message : 'Unable to save or submit property listing.');
+    } finally {
+      operation.current = false;
+      setSubmitting(false);
+    }
+  };
+
+  useEffect(() => {
+    if (RN.Platform.OS !== 'android' || !visible || activeSubTab !== 'create') return;
+    const handler = RN.BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!operation.current) setActiveSubTab('workspace');
+      return true;
+    });
+    return () => handler.remove();
+  }, [activeSubTab, visible]);
+
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.contentContainer} keyboardShouldPersistTaps="handled">
+    <ScrollView ref={submissionForm} style={styles.container} contentContainerStyle={styles.contentContainer}
+      keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets>
       <ScreenEntrance>
         {/* Top Header */}
         <View style={styles.header}>
@@ -651,7 +804,7 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
                     <Text style={styles.inputLabel}>CONTACT INFORMATION *</Text>
                     <TextInput style={styles.textInput} value={contactInfo} onChangeText={setContactInfo} placeholder="Phone number or email" />
                   </View>
-                  <View style={styles.twoColRow}>
+                  <View style={columns}>
                     <View style={[styles.inputGroup, { flex: 1, marginBottom: 0 }]}>
                       <Text style={styles.inputLabel}>OPERATING DISTRICT *</Text>
                       <TextInput style={styles.textInput} value={operatingDistrict} onChangeText={setOperatingDistrict} placeholder="e.g. Erode" />
@@ -717,11 +870,16 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
           )}
         </View>
 
-        <View style={styles.subTabRow}>
-          <PremiumChoice variant="segment" label={`My Listings (${userListings.length})`} selected={activeSubTab === 'workspace'} onPress={() => setActiveSubTab('workspace')} />
-          <PremiumChoice variant="segment" label="Post New Plot" selected={activeSubTab === 'create'} onPress={() => setActiveSubTab('create')} />
-          <PremiumChoice variant="segment" label={`Enquiries (${sellerEnquiries.length})`} selected={activeSubTab === 'enquiries'} onPress={() => setActiveSubTab('enquiries')} />
-        </View>
+        <PremiumTabNavigation
+          accessibilityLabel="Property management"
+          items={[
+            { id: 'workspace', label: 'My Listings', icon: 'view-grid-outline', count: userListings.length },
+            { id: 'create', label: activeDraftId ? 'Listing editor' : 'Post New Plot', icon: 'plus-box-outline' },
+            { id: 'enquiries', label: 'Enquiries', icon: 'forum-outline', count: sellerEnquiries.length },
+          ]}
+          activeTab={activeSubTab}
+          onTabChange={setActiveSubTab}
+        />
 
         {activeSubTab === 'enquiries' ? (
           <View style={styles.workspaceBox}>
@@ -782,7 +940,13 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
         ) : activeSubTab === 'workspace' ? (
           /* Workspace Screen */
           <View style={styles.workspaceBox}>
-            {userListings.length === 0 ? (
+            {workspaceMessage && <Text accessibilityLiveRegion="polite" style={{ color: P.violet, marginBottom: 12 }}>{workspaceMessage}</Text>}
+            {(workspaceError || listingsError) && <View style={styles.workspaceFeedback}>
+              <Text accessibilityRole="alert" style={styles.sellerErrorText}>{workspaceError || listingsError}</Text>
+              <ScreenButton label="Refresh listings" variant="compact" disabled={submitting}
+                onPress={() => { setWorkspaceError(null); void onRefreshSellerListings?.(); }} />
+            </View>}
+            {listingsLoading && userListings.length === 0 ? <ActivityIndicator color={P.violet} /> : userListings.length === 0 && !listingsError ? (
               <View style={styles.emptyWorkspace}><EmptyPropertyIllustration kind="document" />
                 <Text style={styles.emptyTitle}>No land plots listed yet</Text>
                 <Text style={styles.emptyMsg}>
@@ -802,14 +966,11 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
                   const isActive = item.status === ListingStatus.Active;
                   const isDraft = item.status === ListingStatus.Draft;
                   const isRejected = item.status === ListingStatus.Rejected;
+                  const needsChanges = item.status === ListingStatus.NeedsChanges;
+                  const mayEdit = isDraft || isRejected || needsChanges || isActive;
 
                   return (
-                    <TouchableOpacity
-                      key={item.id}
-                      style={styles.listingCard}
-                      onPress={() => onSelectListing(item)}
-                      activeOpacity={0.8}
-                    >
+                    <View key={item.id} style={styles.listingCard}>
                       <View style={styles.listingTopRow}>
                         <Text style={styles.listingLocality}>{item.locality}, {item.district}</Text>
                         <View
@@ -830,14 +991,14 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
                               isRejected && styles.statusTextRed,
                             ]}
                           >
-                            {String(item.status ?? 'Draft').toUpperCase()}
+                            {listingStatusLabel(item.status, item.saleStatus)}
                           </Text>
                         </View>
                       </View>
 
                       <Text style={styles.listingTitle}>{item.title}</Text>
 
-                      <View style={styles.listingMetricsRow}>
+                      <View style={[styles.listingMetricsRow, width < 385 && { flexDirection: 'column' }]}>
                         <View>
                           <Text style={styles.metricLabel}>EXTENT</Text>
                           <Text style={styles.metricValue}>{item.extentCent} Cents</Text>
@@ -863,26 +1024,28 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
                         <Text style={styles.footerDocsText}>
                           {item.images.length} photo{item.images.length === 1 ? '' : 's'}
                         </Text>
-                        <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
-                          {isActive && (item as any).saleStatus !== 'Unpublished' && (
-                            <>
-                              <TouchableOpacity onPress={() => void handleUpdateSaleStatus(item as any, 'Sold')}>
-                                <Text style={{ fontSize: 12, fontWeight: '700', color: '#15803D' }}>Mark Sold</Text>
-                              </TouchableOpacity>
-                              <TouchableOpacity onPress={() => void handleUpdateSaleStatus(item as any, 'Unpublished')}>
-                                <Text style={{ fontSize: 12, fontWeight: '700', color: '#B45309' }}>Unpublish</Text>
-                              </TouchableOpacity>
-                            </>
-                          )}
-                          {isActive && (item as any).saleStatus === 'Unpublished' && (
-                            <TouchableOpacity onPress={() => void handleUpdateSaleStatus(item as any, 'Available')}>
-                              <Text style={{ fontSize: 12, fontWeight: '700', color: '#5A189A' }}>Republish</Text>
-                            </TouchableOpacity>
-                          )}
-                          <Text style={styles.footerActionText}>Manage Listing →</Text>
+                        <View style={styles.cardActions}>
+                          {mayEdit && <ScreenButton variant="compact" disabled={submitting}
+                            label={needsChanges || isRejected ? 'Edit and resubmit' : isDraft ? 'Continue draft' : 'Edit listing'}
+                            onPress={() => { void openListingEditor(item); }} />}
+                          {isActive && item.saleStatus === 'Available' && <>
+                            <ScreenButton variant="compact" label="Unpublish" disabled={submitting}
+                              onPress={() => void handleUpdateSaleStatus(item, 'Unpublished')} />
+                            <ScreenButton variant="compact" label="Mark sold" disabled={submitting}
+                              onPress={() => RN.Platform.OS === 'web'
+                                ? window.confirm('Mark this property as sold?') && void handleUpdateSaleStatus(item, 'Sold')
+                                : Alert.alert('Mark as sold?', 'The property will leave the public marketplace.', [
+                                  { text: 'Cancel', style: 'cancel' },
+                                  { text: 'Mark sold', onPress: () => void handleUpdateSaleStatus(item, 'Sold') },
+                                ])} />
+                          </>}
+                          {isActive && item.saleStatus === 'Unpublished' && <ScreenButton variant="compact" label="Republish" disabled={submitting}
+                            onPress={() => void handleUpdateSaleStatus(item, 'Available')} />}
+                          {isActive && item.saleStatus === 'Available' && <ScreenButton variant="compact" label="View public listing"
+                            onPress={() => onSelectListing(item)} />}
                         </View>
                       </View>
-                    </TouchableOpacity>
+                    </View>
                   );
                 })}
               </View>
@@ -891,12 +1054,33 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
         ) : (
           /* Form: Post New Plot */
           <View style={styles.formContainer}>
+            <View style={styles.cardActions}>
+              <ScreenButton label="Back to listings" variant="compact" disabled={submitting}
+                onPress={() => setActiveSubTab('workspace')} />
+              <ScreenButton label="Close editor" variant="compact" disabled={submitting} onPress={() => {
+                const close = () => { clearEditor(); setActiveSubTab('workspace'); };
+                if (RN.Platform.OS === 'web') { if (window.confirm('Close the editor and discard unsaved edits?')) close(); }
+                else Alert.alert('Close listing editor?', 'Unsaved edits will be discarded.', [
+                  { text: 'Keep editing', style: 'cancel' }, { text: 'Close editor', onPress: close },
+                ]);
+              }} />
+            </View>
             {/* Section 1: Location & Revenue Coordinates */}
             <View style={styles.formSection}>
-              <Text style={styles.formSectionTitle}>1. Revenue & Location Identifiers</Text>
+              <Text style={styles.formSectionTitle}>Property and location</Text>
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>LISTING TITLE</Text>
+                <TextInput style={styles.textInput} accessibilityLabel="Listing title" value={title} onChangeText={setTitle}
+                  maxLength={140} placeholder="Describe the plot" />
+              </View>
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>STATE *</Text>
+                <TextInput style={styles.textInput} accessibilityLabel="Listing state" value={state} onChangeText={setState}
+                  placeholder="Tamil Nadu" />
+              </View>
 
               <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>DISTRICT (TAMIL NADU) *</Text>
+                <Text style={styles.inputLabel}>DISTRICT *</Text>
                 <TextInput
                   style={styles.textInput}
                   accessibilityLabel="Listing district"
@@ -907,8 +1091,8 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
                 />
               </View>
 
-              <View style={styles.twoColRow}>
-                <View style={[styles.inputGroup, { flex: 1 }]}>
+              <View style={columns}>
+                <View style={columnInput}>
                   <Text style={styles.inputLabel}>LOCALITY / VILLAGE *</Text>
                   <TextInput
                     style={styles.textInput}
@@ -919,7 +1103,7 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
                     placeholderTextColor="#94A3B8"
                   />
                 </View>
-                <View style={[styles.inputGroup, { flex: 1 }]}>
+                <View style={columnInput}>
                   <Text style={styles.inputLabel}>TALUK</Text>
                   <TextInput
                     style={styles.textInput}
@@ -932,8 +1116,8 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
                 </View>
               </View>
 
-              <View style={styles.twoColRow}>
-                <View style={[styles.inputGroup, { flex: 1 }]}>
+              <View style={columns}>
+                <View style={columnInput}>
                   <Text style={styles.inputLabel} numberOfLines={1}>SURVEY NUMBER</Text>
                   <TextInput
                     style={styles.textInput}
@@ -944,7 +1128,7 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
                     placeholderTextColor="#94A3B8"
                   />
                 </View>
-                <View style={[styles.inputGroup, { flex: 1 }]}>
+                <View style={columnInput}>
                   <Text style={styles.inputLabel} numberOfLines={1}>STREET / LANDMARK</Text>
                   <TextInput
                     style={styles.textInput}
@@ -958,21 +1142,38 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
               </View>
             </View>
 
+            <View style={styles.formSection}>
+              <Text style={styles.formSectionTitle}>Property coordinates</Text>
+              <Text style={styles.docNotice}>Use your property pin. The marketplace shows an approximate location.</Text>
+              <View style={columns}>
+                <View style={columnInput}>
+                  <Text style={styles.inputLabel}>LATITUDE *</Text>
+                  <TextInput style={styles.textInput} accessibilityLabel="Property latitude" value={latitude}
+                    onChangeText={setLatitude} inputMode="decimal" placeholder="11.01234" />
+                </View>
+                <View style={columnInput}>
+                  <Text style={styles.inputLabel}>LONGITUDE *</Text>
+                  <TextInput style={styles.textInput} accessibilityLabel="Property longitude" value={longitude}
+                    onChangeText={setLongitude} inputMode="decimal" placeholder="76.95678" />
+                </View>
+              </View>
+            </View>
+
             {/* Section 2: Land Extent & Usage */}
             <View style={styles.formSection}>
-              <Text style={styles.formSectionTitle}>2. Land Extent & Usage</Text>
+              <Text style={styles.formSectionTitle}>Land extent and use</Text>
 
               <View style={styles.inputGroup}>
                 <Text style={styles.inputLabel}>LAND USAGE TYPE</Text>
                 <View style={styles.usagePills}>
-                  {[LandUsageType.Residential, LandUsageType.Commercial, LandUsageType.AgriculturalWet].map((u) => (
-                    <PremiumChoice key={u} label={u === 'AgriculturalWet' ? 'Agricultural' : u} selected={landUsage === u} onPress={() => setLandUsage(u)} />
+                  {Object.values(LandUsageType).map((u) => (
+                    <PremiumChoice key={u} label={u === 'AgriculturalWet' ? 'Agricultural wet' : u === 'AgriculturalDry' ? 'Agricultural dry' : u} selected={landUsage === u} onPress={() => setLandUsage(u)} />
                   ))}
                 </View>
               </View>
 
-              <View style={styles.twoColRow}>
-                <View style={[styles.inputGroup, { flex: 1 }]}>
+              <View style={columns}>
+                <View style={columnInput}>
                   <Text style={styles.inputLabel}>EXTENT IN CENTS *</Text>
                   <TextInput
                     style={styles.textInput}
@@ -988,7 +1189,7 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
                   )}
                 </View>
 
-                <View style={[styles.inputGroup, { flex: 1 }]}>
+                <View style={columnInput}>
                   <Text style={styles.inputLabel}>ROAD WIDTH (FEET)</Text>
                   <TextInput
                     style={styles.textInput}
@@ -1005,7 +1206,7 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
 
             {/* Section 3: Commercial Pricing */}
             <View style={styles.formSection}>
-              <Text style={styles.formSectionTitle}>3. Asking price</Text>
+              <Text style={styles.formSectionTitle}>Asking price</Text>
 
               <View style={styles.inputGroup}>
                 <Text style={styles.inputLabel}>TOTAL SELLER ASKING PRICE (INR) *</Text>
@@ -1034,60 +1235,19 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
               )}
             </View>
 
-            {/* Section 4: Title Documents Checklist */}
-            <View style={styles.formSection}>
-              <Text style={styles.formSectionTitle}>4. Title & Revenue Proof Documents</Text>
-              <Text style={styles.docNotice}>
-                Record which ownership documents are available. Document review is required before relying on them as title evidence.
-              </Text>
-
-              <View style={styles.docCheckboxList}>
-                {[
-                  { type: DocumentType.PattaChitta, label: 'Patta / Chitta Revenue Record' },
-                  { type: DocumentType.RegisteredSaleDeed, label: 'Registered Sale Deed Copy' },
-                  { type: DocumentType.FMBPlan, label: 'Field Measurement Book (FMB) Sketch' },
-                  { type: DocumentType.EncumbranceCertificate, label: 'Encumbrance Certificate (EC)' },
-                ].map((doc) => {
-                  const isSelected = !!selectedDocs[doc.type];
-                  return (
-                    <TouchableOpacity
-                      key={doc.type}
-                      accessibilityRole="checkbox" accessibilityState={{ checked: isSelected }}
-                      style={[styles.docCheckRow, isSelected && styles.docCheckRowSelected]}
-                      onPress={() => handleToggleDoc(doc.type)}
-                      activeOpacity={0.7}
-                    >
-                      <View style={[styles.checkbox, isSelected && styles.checkboxSelected]}>
-                        {isSelected && <Text style={styles.checkboxCheck}>✓</Text>}
-                      </View>
-                      <Text style={[styles.docCheckLabel, isSelected && styles.docCheckLabelSelected]}>
-                        {doc.label}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            </View>
-
             {/* Section 5: Property Photos & Private Verification Documents */}
             <View style={styles.formSection}>
-              <Text style={styles.formSectionTitle}>5. Property Photographs & Documents</Text>
+              <Text style={styles.formSectionTitle}>Photographs and private documents</Text>
               <Text style={styles.docNotice}>
-                Photographs are shown publicly only after approval. Verification documents remain private to you and administrators. Max 10 MB per file.
+                Photographs are shown publicly only after approval. Verification documents remain private to you and administrators. Add a photo and a document to submit. Review does not establish legal title. Max 10 MB per file.
               </Text>
 
               {mediaError && <Text accessibilityRole="alert" style={styles.sellerErrorText}>{mediaError}</Text>}
 
-              <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
-                <TouchableOpacity style={[styles.draftBtn, { paddingHorizontal: 14 }]} onPress={() => void handlePickGalleryPhotos()}>
-                  <Text style={styles.draftBtnText}>+ Select Photos</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={[styles.draftBtn, { paddingHorizontal: 14 }]} onPress={() => void handleCapturePhoto()}>
-                  <Text style={styles.draftBtnText}>📷 Camera</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={[styles.draftBtn, { paddingHorizontal: 14 }]} onPress={() => void handlePickDocuments()}>
-                  <Text style={styles.draftBtnText}>📄 Attach Document</Text>
-                </TouchableOpacity>
+              <View style={[styles.cardActions, { marginBottom: 12 }]}>
+                <ScreenButton variant="compact" label="Select photos" disabled={submitting} onPress={() => void handlePickGalleryPhotos()} />
+                <ScreenButton variant="compact" label="Camera" disabled={submitting} onPress={() => void handleCapturePhoto()} />
+                <ScreenButton variant="compact" label="Attach document" disabled={submitting} onPress={() => void handlePickDocuments()} />
               </View>
 
               {queuedPhotos.length > 0 && (
@@ -1096,7 +1256,8 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
                     {queuedPhotos.map((photo) => (
                       <View key={photo.localId} style={{ width: 136, backgroundColor: '#FAF8FC', borderRadius: 10, borderWidth: 1, borderColor: photo.isCover ? P.gold : P.border, padding: 6, gap: 4 }}>
-                        <Image source={{ uri: photo.uri }} style={{ width: '100%', height: 84, borderRadius: 6, backgroundColor: '#E2E8F0' }} />
+                        {photo.uri ? <Image source={{ uri: photo.uri }} style={{ width: '100%', height: 84, borderRadius: 6, backgroundColor: '#E2E8F0' }} />
+                          : <Feather accessible={false} name="image" size={24} color={P.purple} />}
                         <Text numberOfLines={1} style={{ fontSize: 11, fontWeight: '600', color: P.text }}>{photo.name}</Text>
                         <Text style={{ fontSize: 10, color: photo.status === 'failed' ? '#B91C1C' : photo.status === 'uploaded' ? '#15803D' : '#64748B' }}>
                           {photo.isCover ? '★ Cover · ' : ''}{photo.status === 'uploading' ? 'Uploading...' : photo.status === 'uploaded' ? 'Uploaded' : photo.status === 'failed' ? 'Failed' : 'Ready'}
@@ -1108,7 +1269,7 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
                             </TouchableOpacity>
                           )}
                           {photo.status === 'failed' && activeDraftId && (
-                            <TouchableOpacity onPress={() => { const t = authService.getAccessToken(); if (t) void uploadQueuedItem(activeDraftId, photo, 'Photo', t); }}>
+                            <TouchableOpacity onPress={() => void retryUpload(photo, 'Photo')}>
                               <Text style={{ fontSize: 11, fontWeight: '700', color: '#B45309' }}>Retry</Text>
                             </TouchableOpacity>
                           )}
@@ -1135,7 +1296,7 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
                       </View>
                       <View style={{ flexDirection: 'row', gap: 10 }}>
                         {doc.status === 'failed' && activeDraftId && (
-                          <TouchableOpacity onPress={() => { const t = authService.getAccessToken(); if (t) void uploadQueuedItem(activeDraftId, doc, 'VerificationDocument', t); }}>
+                          <TouchableOpacity onPress={() => void retryUpload(doc, 'VerificationDocument')}>
                             <Text style={{ fontSize: 12, fontWeight: '700', color: '#B45309' }}>Retry</Text>
                           </TouchableOpacity>
                         )}
@@ -1151,7 +1312,7 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
 
             {/* Section 6: Description */}
             <View style={styles.formSection}>
-              <Text style={styles.formSectionTitle}>6. Description & Highlights</Text>
+              <Text style={styles.formSectionTitle}>Description</Text>
               <TextInput
                 style={[styles.textInput, styles.textArea]}
                 accessibilityLabel="Listing description"
@@ -1164,23 +1325,12 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
               />
             </View>
 
-            {/* Action Buttons */}
             <View style={styles.buttonStack}>
-              <PremiumPressable reducedMotion={reduced}
-                style={styles.submitBtn}
-                disabled={submitting}
-                onPress={() => handleSubmitListing(ListingStatus.PendingReview)}
-              >
-                <Text style={styles.submitBtnText}>{submitting ? 'Submitting…' : 'Submit for Review →'}</Text>
-              </PremiumPressable>
-
-              <PremiumPressable reducedMotion={reduced}
-                style={styles.draftBtn}
-                disabled={submitting}
-                onPress={() => handleSubmitListing(ListingStatus.Draft)}
-              >
-                <Text style={styles.draftBtnText}>Save as Private Draft</Text>
-              </PremiumPressable>
+              {formMessage && <Text accessibilityRole="alert" style={styles.sellerErrorText}>{formMessage}</Text>}
+              <ScreenButton label="Submit for review" busy={submitting}
+                onPress={() => void handleSubmitListing(ListingStatus.PendingReview)} />
+              <ScreenButton label={draftSnapshot.current?.status === ListingStatus.Active ? 'Save changes' : 'Save privately'}
+                variant="secondary" disabled={submitting} onPress={() => void handleSubmitListing(ListingStatus.Draft)} />
             </View>
           </View>
         )}
@@ -1230,38 +1380,6 @@ const styles = withScreenStyles({
     color: '#475569',
     marginTop: 4,
     lineHeight: 18,
-  },
-  subTabRow: {
-    flexDirection: 'row',
-    backgroundColor: '#FAF5FF',
-    borderRadius: 8,
-    padding: 3,
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: '#E9D5FF',
-  },
-  subTabBtn: {
-    flex: 1,
-    paddingVertical: 8,
-    alignItems: 'center',
-    borderRadius: 6,
-  },
-  subTabBtnActive: {
-    backgroundColor: '#FFFFFF',
-    shadowColor: '#240046',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.1,
-    shadowRadius: 2,
-    elevation: 2,
-  },
-  subTabBtnText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#64748B',
-  },
-  subTabBtnTextActive: {
-    color: '#240046',
-    fontWeight: '700',
   },
   workspaceBox: {
     gap: 12,
@@ -1433,6 +1551,11 @@ const styles = withScreenStyles({
     fontWeight: '600',
     color: '#240046',
   },
+  workspaceFeedback: { alignItems: 'flex-start', gap: 8, marginBottom: 14 },
+  cardActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
+  stackedFields: { flexDirection: 'column', flexWrap: 'nowrap', alignItems: 'stretch', gap: 0 },
+  stackedInput: { width: '100%' },
+  columnInput: { flex: 1 },
   formContainer: {
     gap: 14,
   },
@@ -1631,9 +1754,9 @@ const styles = withScreenStyles({
   sellerApplyBtn: { ...ScreenUI.primary, paddingVertical: 11, alignItems: 'center', borderRadius: 10 },
   sellerApplyBtnText: { ...ScreenUI.primaryText, fontSize: 13 },
 }, {
-  container: ScreenUI.canvas, header: { marginBottom: 0 }, badge: { backgroundColor: 'transparent', borderWidth: 0, padding: 0, marginBottom: 8 }, badgeText: ScreenUI.eyebrow, title: ScreenUI.heading, subtitle: { ...ScreenUI.subtitle, marginTop: 8 },
-  subTabRow: ScreenUI.segments, workspaceBox: { marginTop: 0 }, emptyWorkspace: { ...ScreenUI.card, alignItems: 'center', padding: 24 }, emptyTitle: { color: P.text, fontSize: 18, lineHeight: 25, textAlign: 'center' }, emptyMsg: { ...ScreenUI.subtitle, textAlign: 'center', marginBottom: 20 }, ctaButton: ScreenUI.primary, ctaButtonText: ScreenUI.primaryText,
-  listingCard: ScreenUI.card, listingTopRow: { flexWrap: 'wrap', gap: 10 }, listingLocality: { color: P.secondary }, listingTitle: { color: P.text, fontSize: 18, lineHeight: 25 }, listingMetricsRow: { flexWrap: 'wrap', gap: 18 }, listingFooterRow: { flexWrap: 'wrap', gap: 10 },
+  container: { ...ScreenUI.canvas, backgroundColor: premiumTabScreenBackground }, header: { marginBottom: 0 }, badge: { backgroundColor: 'transparent', borderWidth: 0, padding: 0, marginBottom: 8 }, badgeText: ScreenUI.eyebrow, title: ScreenUI.heading, subtitle: { ...ScreenUI.subtitle, marginTop: 8 },
+  workspaceBox: { marginTop: 0 }, emptyWorkspace: { ...ScreenUI.card, alignItems: 'center', padding: 24 }, emptyTitle: { color: P.text, fontSize: 18, lineHeight: 25, textAlign: 'center' }, emptyMsg: { ...ScreenUI.subtitle, textAlign: 'center', marginBottom: 20 }, ctaButton: ScreenUI.primary, ctaButtonText: ScreenUI.primaryText,
+  listingCard: ScreenUI.card, listingTopRow: { flexWrap: 'wrap', gap: 10 }, listingLocality: { color: P.secondary }, listingTitle: { color: P.text, fontSize: 18, lineHeight: 25 }, listingMetricsRow: { flexWrap: 'wrap', gap: 14 }, listingFooterRow: { flexWrap: 'wrap', gap: 10 },
   formContainer: { gap: 18 }, formSection: ScreenUI.card, formSectionTitle: { color: P.violet, fontSize: 16, lineHeight: 24, fontWeight: '700', marginBottom: 16 }, inputLabel: { ...ScreenUI.section, fontSize: 11, marginBottom: 7 }, textInput: { ...ScreenUI.input, minWidth: 0 }, twoColRow: { flexWrap: 'wrap', gap: 12 }, inputGroup: { minWidth: 0, marginBottom: 16 }, helperText: { ...ScreenUI.subtitle, fontSize: 12 },
   usagePill: ScreenUI.chip, usagePillActive: ScreenUI.chipActive, usagePillText: ScreenUI.chipText, usagePillTextActive: ScreenUI.chipTextActive,
   calculatedRateCard: { backgroundColor: P.lavender, borderColor: P.border, borderRadius: 14, padding: 16 }, calcRateValue: { color: P.violet, fontSize: 23, lineHeight: 31 }, calcRateSub: { ...ScreenUI.subtitle, fontSize: 12 },

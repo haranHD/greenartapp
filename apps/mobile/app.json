@@ -5,9 +5,6 @@
     "version": "0.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
-    "splash": {
-      "backgroundColor": "#F6F7FB"
-    },
     "assetBundlePatterns": [
       "**/*"
     ],
@@ -23,12 +20,7 @@
         "android.permission.READ_MEDIA_IMAGES",
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.CAMERA"
-      ],
-      "config": {
-        "googleMaps": {
-          "apiKey": "AIzaSyB8mXEv9un7VEaew89x8VFO5qDAdK1CrW4"
-        }
-      }
+      ]
     },
     "web": {},
     "plugins": [
@@ -46,7 +38,14 @@
           "locationWhenInUsePermission": "Allow GreenArt to access your live GPS location to center the map on your land."
         }
       ],
-      "@react-native-google-signin/google-signin"
+      "@react-native-google-signin/google-signin",
+      "expo-iap",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#F6F7FB"
+        }
+      ]
     ],
     "extra": {
       "eas": {

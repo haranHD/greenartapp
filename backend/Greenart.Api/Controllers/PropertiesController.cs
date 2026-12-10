@@ -11,7 +11,7 @@ using Microsoft.AspNetCore.RateLimiting;
 namespace Greenart.Api.Controllers;
 
 [ApiController]
-public sealed class PropertiesController(IPropertyService propertyService) : ControllerBase
+public sealed class PropertiesController(IPropertyService propertyService, IAuthorizationService authorization) : ControllerBase
 {
     [HttpGet("/api/v1/properties")]
     [AllowAnonymous]
@@ -102,7 +102,7 @@ public sealed class PropertiesController(IPropertyService propertyService) : Con
     [ProducesResponseType(typeof(PropertyMediaDto), StatusCodes.Status201Created)]
     public async Task<IActionResult> UploadMedia(
         Guid id,
-        [FromForm] IFormFile file,
+        IFormFile file,
         [FromForm] ListingMediaKind kind = ListingMediaKind.Photo,
         [FromForm] bool isCover = false,
         CancellationToken cancellationToken = default)
@@ -125,14 +125,19 @@ public sealed class PropertiesController(IPropertyService propertyService) : Con
     public async Task<IActionResult> RetrieveMedia(Guid id, Guid mediaId, CancellationToken cancellationToken)
     {
         var userId = GetCurrentUserId();
-        var isAdmin = User.IsInRole("Administrator");
+        var isAdmin = User.IsInRole("Administrator") &&
+            (await authorization.AuthorizeAsync(User, "AdministratorPolicy")).Succeeded;
         var result = await propertyService.GetMediaAsync(userId, isAdmin, id, mediaId, cancellationToken);
         if (!result.IsSuccess || result.Data is null)
         {
             return StatusCode(result.StatusCode, new { error = result.ErrorMessage ?? "Media not found." });
         }
 
-        return File(result.Data.Content, result.Data.ContentType);
+        Response.Headers.XContentTypeOptions = "nosniff";
+        Response.Headers.CacheControl = "no-store";
+        return result.Data.ContentType == "application/pdf"
+            ? File(result.Data.Content, result.Data.ContentType, "verification-document.pdf")
+            : File(result.Data.Content, result.Data.ContentType);
     }
 
     [HttpPatch("/api/v1/properties/{id:guid}/media")]

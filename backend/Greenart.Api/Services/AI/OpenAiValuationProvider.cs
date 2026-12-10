@@ -53,14 +53,10 @@ public sealed class OpenAiValuationProvider(
             {
                 var errorDiagnostics = BuildHttpErrorDiagnostics(response, body, sw.ElapsedMilliseconds);
                 logger.LogWarning(
-                    "OpenAI Responses API failed with HTTP {StatusCode} in {ElapsedMs}ms (x-request-id={RequestId}, cf-ray={CfRay}, errorCode={ErrorCode}, errorMessage={ErrorMessage}, body={SanitizedBody})",
+                    "OpenAI Responses API failed with HTTP {StatusCode} in {ElapsedMs}ms (x-request-id={RequestId})",
                     (int)response.StatusCode,
                     sw.ElapsedMilliseconds,
-                    errorDiagnostics.RequestId ?? "none",
-                    errorDiagnostics.CfRay ?? "none",
-                    errorDiagnostics.ProviderErrorCode ?? "none",
-                    errorDiagnostics.ProviderErrorMessage ?? "none",
-                    errorDiagnostics.SanitizedBody ?? "empty");
+                    errorDiagnostics.RequestId ?? "none");
                 return MapHttpFailure(response.StatusCode, model, sw.ElapsedMilliseconds, errorDiagnostics);
             }
 

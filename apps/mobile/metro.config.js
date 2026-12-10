@@ -1,55 +1,16 @@
 const { getDefaultConfig } = require('expo/metro-config');
-const path = require('path');
-const fs = require('fs');
+const { checkPublicEnv } = require('../../scripts/check-public-env.cjs');
+
 
 const projectRoot = __dirname;
-const monorepoRoot = path.resolve(projectRoot, '../..');
+checkPublicEnv(projectRoot, 'EXPO_PUBLIC_', [
+  'EXPO_PUBLIC_API_URL',
+  'EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID',
+  'EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID',
+  'EXPO_PUBLIC_GOOGLE_MAPS_WEB_KEY',
+  'EXPO_PUBLIC_GOOGLE_MAPS_WEBVIEW_KEY',
+  'EXPO_PUBLIC_MAP_PROVIDER',
+  'EXPO_PUBLIC_VALUATION_FIXTURES',
+], process.env.NODE_ENV);
 
-const config = getDefaultConfig(projectRoot);
-
-const hasMonorepoModules = fs.existsSync(path.resolve(monorepoRoot, 'node_modules'));
-config.watchFolders = hasMonorepoModules ? [monorepoRoot] : [projectRoot];
-
-config.resolver.nodeModulesPaths = [
-  path.resolve(projectRoot, 'node_modules'),
-  ...(hasMonorepoModules ? [path.resolve(monorepoRoot, 'node_modules')] : []),
-];
-
-// Helper to safely locate package root directory
-function resolvePkgDir(name) {
-  try {
-    return path.dirname(require.resolve(`${name}/package.json`, { paths: [projectRoot, monorepoRoot] }));
-  } catch {
-    return path.resolve(monorepoRoot, 'node_modules', name);
-  }
-}
-
-const reactDir = resolvePkgDir('react');
-const reactDomDir = resolvePkgDir('react-dom');
-
-config.resolver.extraNodeModules = {
-  react: reactDir,
-  'react-dom': reactDomDir,
-};
-
-config.resolver.resolveRequest = (context, moduleName, platform) => {
-  if (moduleName === 'react' || moduleName.startsWith('react/')) {
-    const subpath = moduleName === 'react' ? 'index.js' : moduleName.slice('react/'.length);
-    const resolvedPath = path.resolve(reactDir, subpath.endsWith('.js') || subpath.endsWith('.json') ? subpath : `${subpath}.js`);
-    if (fs.existsSync(resolvedPath)) {
-      return { filePath: fs.realpathSync(resolvedPath), type: 'sourceFile' };
-    }
-  }
-
-  if (moduleName === 'react-dom' || moduleName.startsWith('react-dom/')) {
-    const subpath = moduleName === 'react-dom' ? 'index.js' : moduleName.slice('react-dom/'.length);
-    const resolvedPath = path.resolve(reactDomDir, subpath.endsWith('.js') || subpath.endsWith('.json') ? subpath : `${subpath}.js`);
-    if (fs.existsSync(resolvedPath)) {
-      return { filePath: fs.realpathSync(resolvedPath), type: 'sourceFile' };
-    }
-  }
-
-  return context.resolveRequest(context, moduleName, platform);
-};
-
-module.exports = config;
+module.exports = getDefaultConfig(projectRoot);

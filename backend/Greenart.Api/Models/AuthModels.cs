@@ -40,6 +40,8 @@ public sealed class UserEntity
     public string? OtpHash { get; set; }
     public DateTime? OtpExpiresAtUtc { get; set; }
     public bool IsEmailVerified { get; set; }
+    public int RecoveryAttempts { get; set; }
+    public DateTime? RecoveryRequestedAt { get; set; }
 
     public ICollection<UserRefreshTokenEntity> RefreshTokens { get; set; } = new List<UserRefreshTokenEntity>();
 }

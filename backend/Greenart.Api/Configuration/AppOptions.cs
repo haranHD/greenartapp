@@ -14,7 +14,9 @@ public sealed class AiOptions
     public int TimeoutSeconds { get; set; } = 180;
     public int MaxOutputTokens { get; set; } = 16384;
     public int MaxWebSearches { get; set; } = 5;
-    public bool ValuationStorageEnabled { get; set; } = false;
+    public bool ValuationStorageEnabled { get; set; }
+    public int ValuationCacheTtlHours { get; set; } = 720;
+    public int ValuationCacheMaxAgeHours { get; set; } = 1440;
 
     public OpenAiProviderOptions OpenAI { get; set; } = new();
     public AnthropicProviderOptions Anthropic { get; set; } = new();
@@ -140,7 +142,6 @@ public sealed class AuthOptions
     public string JwtIssuer { get; set; } = "greenart.group";
     public string JwtAudience { get; set; } = "greenart-clients";
     public string JwtSecretKey { get; set; } = string.Empty;
-    public string AdminApiKey { get; set; } = string.Empty;
     public string[] AllowedCorsOrigins { get; set; } = [];
     public string[] GoogleClientIds { get; set; } = [];
 }
@@ -158,6 +159,8 @@ public static class ConfigurationExtensions
         options.MaxOutputTokens = EnvIntOrDefault("AI_MAX_OUTPUT_TOKENS", options.MaxOutputTokens, 512, 32768);
         options.MaxWebSearches = EnvIntOrDefault("AI_MAX_WEB_SEARCHES", options.MaxWebSearches, 1, 20);
         options.ValuationStorageEnabled = EnvBoolOrDefault("VALUATION_STORAGE_ENABLED", options.ValuationStorageEnabled);
+        options.ValuationCacheTtlHours = EnvIntOrDefault("VALUATION_CACHE_TTL_HOURS", options.ValuationCacheTtlHours, 1, 2160);
+        options.ValuationCacheMaxAgeHours = EnvIntOrDefault("VALUATION_CACHE_MAX_AGE_HOURS", options.ValuationCacheMaxAgeHours, 1, 8760);
 
         options.OpenAI.ApiKey = EnvOrConfig("OPENAI_API_KEY", options.OpenAI.ApiKey);
         options.OpenAI.Model = EnvOrConfig("OPENAI_MODEL", options.OpenAI.Model);
@@ -220,7 +223,6 @@ public static class ConfigurationExtensions
             JwtIssuer = EnvOrConfig("JWT_ISSUER", "greenart.group"),
             JwtAudience = EnvOrConfig("JWT_AUDIENCE", "greenart-clients"),
             JwtSecretKey = EnvOrConfig("JWT_SECRET_KEY", string.Empty),
-            AdminApiKey = EnvOrConfig("ADMIN_API_KEY", string.Empty),
             AllowedCorsOrigins = origins,
             GoogleClientIds = googleClients
         };

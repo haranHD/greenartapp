@@ -65,7 +65,7 @@
 ## 4. Release & CI/CD Checklist (Future)
 
 1. Run automated unit and integration tests (`tests/backend/`).
-2. Verify EF Core database migration compatibility before applying.
+2. Verify the target database and backup. For existing deployments, apply the additive SQL files under `database/migrations/` in order before starting the API. `003_title_documents.sql` creates the private Title Vault table. The API role needs SELECT, INSERT and UPDATE on that table. When a separate role owns the schema, grant these privileges only to the API role.
 3. Validate spatial GIST indexes are active on `LandPriceRecords`.
 4. Run security dependency audit (`dotnet list package --vulnerable`, `npm audit`).
 5. Ensure environment variables and secrets are populated in target host.
@@ -82,14 +82,11 @@ Configure these in the Render Dashboard under **Environment**:
 | `ASPNETCORE_ENVIRONMENT` | Yes | Set to `Production`. Prevents demo seeding and swagger leaks. |
 | `PORT` | Auto | Render sets this automatically (e.g. `10000`); ASP.NET Core binds to `0.0.0.0:${PORT}`. |
 | `DATABASE_URL` | Yes | Managed PostGIS PostgreSQL connection URI (`postgresql://...`). |
-| `ADMIN_API_KEY` | Yes | Shared secret for administrative operations via `X-Admin-Key`. Required in Production. |
 | `JWT_SECRET_KEY` | Yes | Cryptographic key (>= 32 characters) for signing authentication tokens. |
 | `JWT_ISSUER` | Yes | JWT issuer domain (e.g. `greenart.group`). |
 | `JWT_AUDIENCE` | Yes | JWT audience identifier (e.g. `greenart-clients`). |
-| `GEOCODING_API_KEY` | Yes | Google Places API (New) key for reverse geocoding and locality autocomplete. |
-| `LANDLENS_API_KEY` | Optional | LandLens platform key for statutory TNREGINET guideline benchmarks. |
-| `GEMINI_API_KEY` | Optional | Google Gemini API key for qualitative summaries. Encapsulated server-side only. |
-| `GEMINI_MODEL` | Optional | Defaults to `gemini-1.5-flash`. |
+| `GOOGLE_MAPS_API_KEY` | For Google Maps features | Backend key for geocoding and Places. Use a separate restricted key from any browser or WebView key. |
+| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `TAVILY_API_KEY` | By configured provider | Store each configured provider credential in the backend host’s environment. |
 | `SMTP_HOST` | Optional | SMTP mail host (e.g. `smtp.gmail.com`). |
 | `SMTP_PORT` | Optional | SMTP mail port (e.g. `587`). |
 | `SMTP_ENABLE_SSL` | Optional | `true` or `false`. |
@@ -100,17 +97,17 @@ Configure these in the Render Dashboard under **Environment**:
 | `ALLOWED_CORS_ORIGINS` | Yes | Comma-separated allowed origins (e.g. `https://admin.greenart.group`). |
 
 ### 5.2 Expo Application Services (EAS Build — Mobile Application)
-Configure these via `eas secret:create` or in Expo Dashboard under **Project Secrets**:
+Configure these in the Expo dashboard. Expo includes values with the `EXPO_PUBLIC_` prefix in the application bundle.
 
 | Variable Name | Required | Purpose |
 | :--- | :--- | :--- |
 | `EXPO_PUBLIC_API_URL` | Yes | HTTPS endpoint of the deployed backend (e.g. `https://greenartapp-1.onrender.com/api/v1`). |
-| `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` | Yes | Google Maps Android SDK / Maps JavaScript API key for client-side rendering. |
+| `EXPO_PUBLIC_GOOGLE_MAPS_WEB_KEY` | Optional | Referrer-restricted Maps JavaScript key for mobile web. |
+| `EXPO_PUBLIC_GOOGLE_MAPS_WEBVIEW_KEY` | Optional | Dedicated referrer-restricted Maps JavaScript key for the native WebView. The map falls back to Leaflet. |
 | `EXPO_PUBLIC_MAP_PROVIDER` | No | Default `google` or `osm`. |
 
 > [!CAUTION]
-> **No AI or Administrative Keys in Mobile App:**
-> `GEMINI_API_KEY`, `ADMIN_API_KEY`, and `LANDLENS_API_KEY` must **never** be injected into EAS or mobile bundles. All LLM and statutory queries are routed strictly through the backend.
+> Keep provider keys, database credentials and signing secrets in the backend environment. Administrators authenticate through their account and an HTTP-only refresh cookie. Use HTTPS API addresses and set explicit browser origins in `ALLOWED_CORS_ORIGINS`.
 
 ### 5.3 Admin Web (Vercel / Cloudflare Pages)
 Configure these under **Environment Variables**:
@@ -118,5 +115,5 @@ Configure these under **Environment Variables**:
 | Variable Name | Required | Purpose |
 | :--- | :--- | :--- |
 | `VITE_API_BASE_URL` | Yes | HTTPS endpoint of the deployed backend API (`https://greenartapp-1.onrender.com/api/v1`). |
-| `VITE_GOOGLE_MAPS_API_KEY` | Yes | Google Maps JavaScript API key for admin parcel boundaries. |
+| `VITE_GOOGLE_MAPS_WEB_KEY` | Optional | Referrer-restricted Maps JavaScript key for the admin portal. The map falls back to Leaflet. |
 
