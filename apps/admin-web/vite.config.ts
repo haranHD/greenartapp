@@ -7,7 +7,9 @@ const { checkPublicEnv } = createRequire(import.meta.url)('../../scripts/check-p
 const publicVariables = ['VITE_API_BASE_URL', 'VITE_GOOGLE_MAPS_WEB_KEY', 'VITE_APP_TITLE'];
 
 export default defineConfig(({ mode }) => {
-  checkPublicEnv(__dirname, 'VITE_', publicVariables, mode);
+  checkPublicEnv(__dirname, 'VITE_', publicVariables, mode, {
+    ignoredProcessPrefix: process.env.VERCEL === '1' ? 'VITE_VERCEL_' : undefined,
+  });
   return {
     plugins: [react()],
     envPrefix: publicVariables,

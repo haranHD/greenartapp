@@ -18,14 +18,17 @@ function readEnvFile(file) {
   });
 }
 
-function checkPublicEnv(workspace, prefix, allowed, mode) {
+function checkPublicEnv(workspace, prefix, allowed, mode, { ignoredProcessPrefix } = {}) {
   const files = ['.env', '.env.local'];
   if (mode) files.push(`.env.${mode}`, `.env.${mode}.local`);
   const root = resolve(workspace, '../..');
   const fileEntries = [root, workspace].flatMap(directory =>
     files.flatMap(file => readEnvFile(resolve(directory, file))),
   );
-  const entries = [...fileEntries, ...Object.entries(process.env)];
+  const processEntries = Object.entries(process.env).filter(([name]) =>
+    !ignoredProcessPrefix || !name.startsWith(ignoredProcessPrefix),
+  );
+  const entries = [...fileEntries, ...processEntries];
   const privateValues = entries
     .filter(([name, value]) => !/^(VITE_|EXPO_PUBLIC_)/.test(name) && serverVariable.test(name) && value?.length >= 8)
     .map(([, value]) => value);
@@ -46,7 +49,11 @@ function checkPublicEnv(workspace, prefix, allowed, mode) {
     const mapsHint = mapsUsingServerCredentials.size
       ? ` ${[...mapsUsingServerCredentials].sort().join(', ')} must use a separate referrer-restricted Maps JavaScript API key. Leave these settings empty to use OpenStreetMap.`
       : '';
-    throw new Error(`Check public build configuration for ${[...invalid].sort().join(', ')}. Values are not printed.${mapsHint}`);
+    const legacyMapsName = `${prefix}GOOGLE_MAPS_API_KEY`;
+    const legacyMapsHint = invalid.has(legacyMapsName)
+      ? ` Remove ${legacyMapsName} from the frontend build environment. For Google Maps, set ${prefix}GOOGLE_MAPS_WEB_KEY to a separate referrer-restricted Maps JavaScript API key.`
+      : '';
+    throw new Error(`Check public build configuration for ${[...invalid].sort().join(', ')}. Values are not printed.${legacyMapsHint}${mapsHint}`);
   }
 }
 
