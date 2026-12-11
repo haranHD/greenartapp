@@ -18,6 +18,11 @@ test('session errors, daily allowance, throttling and bad credentials remain dis
   assert.equal(safeApiFailure(429, { code: 'DailyValuationLimit' }, '/estimates/area-market').code, 'DailyValuationLimit');
 });
 
+test('registration shows the existing-account response', () => {
+  const error = 'An account with this email already exists. Please sign in instead.';
+  assert.equal(safeApiFailure(409, { error }, '/auth/register/request-otp').error, error);
+});
+
 test('network recovery publishes one recovery event after service access returns', () => {
   let recovered = 0;
   const unsubscribe = connection.onRecovered(() => recovered++);

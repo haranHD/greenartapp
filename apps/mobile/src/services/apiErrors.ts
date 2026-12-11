@@ -42,6 +42,7 @@ const knownValidationMessages = new Set([
   'Daily allowance reached',
   'Target coordinates are outside supported India regions.',
   'Invalid email/username or password.',
+  'An account with this email already exists. Please sign in instead.',
   'Current password is incorrect.',
   'This account uses Google sign-in.',
   'Choose a password different from your current password.',
