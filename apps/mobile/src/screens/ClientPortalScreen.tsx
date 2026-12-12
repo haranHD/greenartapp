@@ -22,7 +22,6 @@ import type { DailyValuationUsage, UserProfile } from '@greenart/shared-types';
 import { AccountSettings } from '../components/AccountSettings';
 
 export interface ClientPortalScreenProps {
-  bottomInset: number;
   profileViewMode: 'overview' | 'vault' | 'enquiries';
   setProfileViewMode: (m: 'overview' | 'vault' | 'enquiries') => void;
   submittedEnquiries: ListingEnquiry[];
@@ -39,7 +38,6 @@ export interface ClientPortalScreenProps {
 }
 
 export const ClientPortalScreen: React.FC<ClientPortalScreenProps> = ({
-  bottomInset,
   profileViewMode,
   setProfileViewMode,
   submittedEnquiries,
@@ -61,7 +59,7 @@ export const ClientPortalScreen: React.FC<ClientPortalScreenProps> = ({
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: premiumTabScreenBackground }}
-      contentContainerStyle={[styles.scrollBody, isCompact && { paddingHorizontal: 14, paddingTop: 14 }, { paddingBottom: 24 + bottomInset }]}
+      contentContainerStyle={[styles.scrollBody, isCompact && { paddingHorizontal: 14, paddingTop: 14 }, { paddingBottom: 24 }]}
       showsVerticalScrollIndicator={false}
       nestedScrollEnabled={true}
       keyboardShouldPersistTaps="handled"

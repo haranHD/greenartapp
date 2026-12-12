@@ -30,7 +30,6 @@ import { MarketplaceListing } from '@greenart/shared-types';
 import { PropertyThumbnail } from '../components/PropertyThumbnail';
 
 export interface HomeScreenProps {
-  bottomInset: number;
   homeSearchQuery: string;
   setHomeSearchQuery: (q: string) => void;
   isSearchingHomeGeocode: boolean;
@@ -55,7 +54,6 @@ export interface HomeScreenProps {
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
-  bottomInset,
   homeSearchQuery,
   setHomeSearchQuery,
   isSearchingHomeGeocode,
@@ -128,7 +126,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: Premium.background }}
-      contentContainerStyle={[styles.scrollBody, { paddingHorizontal: isCompact ? 14 : 20, paddingTop: isCompact ? 14 : 20, paddingBottom: 24 + bottomInset }]}
+      contentContainerStyle={[styles.scrollBody, { paddingHorizontal: isCompact ? 14 : 20, paddingTop: isCompact ? 14 : 20, paddingBottom: 24 }]}
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
       nestedScrollEnabled={true}

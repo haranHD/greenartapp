@@ -69,8 +69,8 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
   onRefreshSellerListings,
 }) => {
   const { reduced } = useReducedMotion();
-  const { width } = RN.useWindowDimensions();
-  const narrowForm = width < 530;
+  const { width, fontScale } = RN.useWindowDimensions();
+  const narrowForm = width / fontScale < 530;
   const columns = [styles.twoColRow, narrowForm && styles.stackedFields];
   const columnInput = [styles.inputGroup, narrowForm ? styles.stackedInput : styles.columnInput];
   const [activeSubTab, setActiveSubTab] = useState<'create' | 'workspace' | 'enquiries'>('workspace');

@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { AuthFormLayout } from './AuthFormLayout';
 import { AppText as Text } from './AppText';
 import { FormField } from './FormField';
 import { ScreenButton } from './ScreenButton';
 import { mobileApi } from '../services/api';
-import { ScreenUI } from '../theme/screenUI';
-import { Premium } from '../theme/premium';
+import { ScreenUI, useResponsiveLayout } from '../theme/screenUI';
 
 type RecoveryAction = 'send' | 'verify' | 'reset';
 
@@ -14,6 +14,7 @@ export function PasswordRecoveryView({ initialEmail, onClose, onComplete }: {
   onClose: () => void;
   onComplete: () => void;
 }) {
+  const { cardPadding } = useResponsiveLayout();
   const [step, setStep] = useState<'email' | 'code' | 'password'>('email');
   const [email, setEmail] = useState(initialEmail);
   const [code, setCode] = useState('');
@@ -90,9 +91,8 @@ export function PasswordRecoveryView({ initialEmail, onClose, onComplete }: {
     onComplete();
   });
 
-  return <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
-      <View style={styles.card}>
+  return <AuthFormLayout>
+      <View style={[styles.card, { padding: cardPadding }]}>
         <Text accessibilityRole="header" style={ScreenUI.heading}>Reset password</Text>
         {step === 'email' && <>
           <Text style={ScreenUI.subtitle}>Enter your registered email to request a verification code.</Text>
@@ -128,13 +128,10 @@ export function PasswordRecoveryView({ initialEmail, onClose, onComplete }: {
         {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
         <ScreenButton label="Back to sign in" variant="secondary" onPress={onClose} disabled={busy} />
       </View>
-    </ScrollView>
-  </KeyboardAvoidingView>;
+  </AuthFormLayout>;
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Premium.background },
-  content: { flexGrow: 1, justifyContent: 'center', padding: 20 },
-  card: { ...ScreenUI.card, alignSelf: 'center', width: '100%', maxWidth: 460, gap: 14 },
+  card: { ...ScreenUI.card, gap: 14 },
   error: { color: '#991B1B', fontSize: 13, lineHeight: 19 },
 });

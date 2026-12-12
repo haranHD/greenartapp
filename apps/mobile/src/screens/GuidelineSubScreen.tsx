@@ -11,7 +11,6 @@ import {
 import { MobileTab, LocalityReference } from '../types';
 
 export interface GuidelineSubScreenProps {
-  bottomInset: number;
   previousTab: MobileTab;
   setActiveTab: (tab: MobileTab) => void;
   localities: LocalityReference[];
@@ -19,7 +18,6 @@ export interface GuidelineSubScreenProps {
 }
 
 export const GuidelineSubScreen: React.FC<GuidelineSubScreenProps> = ({
-  bottomInset,
   previousTab,
   setActiveTab,
   localities,
@@ -31,7 +29,7 @@ export const GuidelineSubScreen: React.FC<GuidelineSubScreenProps> = ({
   return (
     <ScrollView
       style={{ flex: 1 }}
-      contentContainerStyle={[styles.scrollBody, isCompact && { paddingHorizontal: 14, paddingTop: 14 }, { paddingBottom: 24 + bottomInset }]}
+      contentContainerStyle={[styles.scrollBody, isCompact && { paddingHorizontal: 14, paddingTop: 14 }, { paddingBottom: 24 }]}
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
       nestedScrollEnabled={true}

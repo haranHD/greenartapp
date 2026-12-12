@@ -25,7 +25,7 @@ export function DevelopmentValuationPreview() {
     return () => controller.abort();
   }, [attempt]);
 
-  return <ValuationScreen developmentFixture bottomInset={0} estimateStep="result" setEstimateStep={noop}
+  return <ValuationScreen developmentFixture estimateStep="result" setEstimateStep={noop}
     activeLocality="Bhavani" activeDistrict="Erode" targetLat={pin.latitude} targetLng={pin.longitude}
     showAdvancedCoords={false} setShowAdvancedCoords={noop} latInput="11.4471" setLatInput={noop}
     lngInput="77.6840" setLngInput={noop} handleManualCoordSubmit={noop}

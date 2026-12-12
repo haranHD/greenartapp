@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Linking, Modal, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, Linking, Modal, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
 import type { Purchase } from 'expo-iap';
 import type { PremiumMembership as Membership } from '@greenart/shared-types';
@@ -129,7 +129,8 @@ export function PremiumMembership({ token, userId, initialPanel, onClose, onVeri
   const usage = membership?.usage;
   return <Modal visible animationType="slide" onRequestClose={onClose}>
     <SafeAreaView style={styles.safe}>
-      <ScrollView contentContainerStyle={styles.content}>
+      <KeyboardAvoidingView style={styles.safe} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         <Text style={ScreenUI.heading}>{panel === 'card' ? 'My Broker Card' : 'Membership'}</Text>
         {panel === 'card' ? <BrokerCardEditor token={token} /> : <>
           {!!status && <Text accessibilityLiveRegion="polite">{status}</Text>}
@@ -177,6 +178,7 @@ export function PremiumMembership({ token, userId, initialPanel, onClose, onVeri
         {panel === 'card' && <ScreenButton label="View membership" variant="secondary" onPress={() => setPanel('membership')} />}
         <ScreenButton label="Close" variant="secondary" onPress={onClose} />
       </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   </Modal>;
 }

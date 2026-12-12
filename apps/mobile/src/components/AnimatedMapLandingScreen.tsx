@@ -5,12 +5,12 @@ import {
   Animated,
   Easing,
   Image,
-  Dimensions,
+  useWindowDimensions,
   Platform,
   StatusBar,
 } from 'react-native';
 
-const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export interface AnimatedMapLandingScreenProps {
   onAnimationComplete?: () => void;
@@ -29,6 +29,8 @@ export const AnimatedMapLandingScreen: React.FC<AnimatedMapLandingScreenProps> =
   minDurationMs = 2400,
   isReady = true,
 }) => {
+  const { height } = useWindowDimensions();
+  const { bottom } = useSafeAreaInsets();
   const [minTimeElapsed, setMinTimeElapsed] = useState(false);
   const completionTriggeredRef = useRef(false);
 
@@ -330,7 +332,7 @@ export const AnimatedMapLandingScreen: React.FC<AnimatedMapLandingScreenProps> =
       </View>
 
       {/* Minimalist Loading Bar & Pulsing Dots (NO BRAND NAME) */}
-      <View style={styles.footerContainer}>
+      <View style={[styles.footerContainer, { bottom: Math.max(bottom + 12, height * 0.12) }]}>
         {/* Sleek Progress Track */}
         <View style={styles.progressTrack}>
           <Animated.View style={[styles.progressBar, { width: progressWidth }]} />
@@ -441,7 +443,6 @@ const styles = StyleSheet.create({
   },
   footerContainer: {
     position: 'absolute',
-    bottom: Math.max(SCREEN_HEIGHT * 0.12, 60),
     alignItems: 'center',
     justifyContent: 'center',
     gap: 14,

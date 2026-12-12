@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState } from 'react';
-import { Platform, StyleSheet, Text as NativeText, TextInput as NativeTextInput } from 'react-native';
+import { Platform, StyleSheet, Text as NativeText, TextInput as NativeTextInput, useWindowDimensions } from 'react-native';
 import { Premium } from '../theme/premium';
 import { containsTamil, Fonts, fontForWeight, Typography } from '../theme/typography';
 
@@ -28,18 +28,23 @@ export function AppText({ children, style, ...props }: any) {
 
 export function AppTextInput({ style, value, defaultValue, placeholder, onFocus, onBlur, ...props }: any) {
   const [focused, setFocused] = useState(false);
+  const { fontScale } = useWindowDimensions();
   const flat = StyleSheet.flatten(style) || {};
   const tamil = containsTamil(String(value ?? defaultValue ?? '')) || containsTamil(placeholder ?? '');
   const weight = flat.fontWeight ?? '400';
   const family = fontForWeight(weight, tamil);
+  const textScale = props.allowFontScaling === false ? 1 : fontScale;
+  const fontSize = flat.fontSize ?? 14;
+  const verticalPadding = (Number(flat.paddingTop ?? flat.paddingVertical ?? flat.padding ?? 12) || 0)
+    + (Number(flat.paddingBottom ?? flat.paddingVertical ?? flat.padding ?? 12) || 0);
+  const boxedMinHeight = Math.max(props.multiline ? 88 : 48, Number(flat.minHeight) || 0,
+    Math.ceil((flat.lineHeight ?? fontSize * 1.35) * textScale + verticalPadding + 2));
   return <NativeTextInput {...props} value={value} defaultValue={defaultValue} placeholder={placeholder}
     onFocus={event => { setFocused(true); onFocus?.(event); }}
     onBlur={event => { setFocused(false); onBlur?.(event); }}
     style={[
     { fontSize: 14, minWidth: 0 }, style,
-    flat.borderWidth > 0 && (props.multiline
-      ? { borderRadius: 11, paddingHorizontal: 14, minHeight: Math.max(Number(flat.minHeight) || 0, 88) }
-      : { borderRadius: 11, paddingHorizontal: 14, minHeight: 48, height: 50 }),
+    flat.borderWidth > 0 && { minHeight: boxedMinHeight },
     focused && flat.borderWidth > 0 && { borderColor: Premium.purple },
     { fontFamily: Platform.OS === 'web' ? `${fontForWeight(weight)}, ${fontForWeight(weight, true)}, sans-serif` : family, fontWeight: 'normal' },
   ]} />;

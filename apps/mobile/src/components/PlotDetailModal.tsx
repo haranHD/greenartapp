@@ -3,12 +3,15 @@ import { AppText as Text, AppTextInput as TextInput } from './AppText';
 import React, { useState } from 'react';
 import {
   View,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   ScrollView,
   Image,
   TouchableOpacity,
   StyleSheet,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { MarketplaceListing, ListingEnquiry } from '@greenart/shared-types';
 
 export interface PlotDetailModalProps {
@@ -91,12 +94,16 @@ export const PlotDetailModal: React.FC<PlotDetailModalProps> = ({
 
       return (
         <Modal visible={visible} animationType="slide" transparent={false} onRequestClose={onClose}>
-          <View style={styles.container}>
+          <SafeAreaView style={styles.container}>
+            <KeyboardAvoidingView style={styles.contentViewport} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
             {/* Top Navbar */}
             <View style={styles.topNav}>
-              <TouchableOpacity onPress={onClose} style={styles.closeBtn} activeOpacity={0.7}>
+              <TouchableOpacity accessibilityRole="button" onPress={onClose} style={styles.closeBtn} activeOpacity={0.7}>
                 <Text style={styles.closeBtnText}>✕ Close</Text>
               </TouchableOpacity>
+              <Text accessibilityRole="header" style={styles.navTitle}>
+                {listing.locality} Plot #{listing.surveyNumber || 'Plot'}
+              </Text>
               {onToggleFavourite && (
                 <TouchableOpacity
                   onPress={() => onToggleFavourite(listing.id)}
@@ -107,28 +114,27 @@ export const PlotDetailModal: React.FC<PlotDetailModalProps> = ({
                   <Text style={styles.closeBtnText}>{isFavourite ? '♥ Saved' : '♡ Save'}</Text>
                 </TouchableOpacity>
               )}
-              <Text style={styles.navTitle} numberOfLines={1}>
-                {listing.locality} Plot #{listing.surveyNumber || 'Plot'}
-              </Text>
-              <View style={styles.placeholderRight} />
             </View>
 
-            <ScrollView contentContainerStyle={styles.scrollContent}>
+            <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
               {/* Main Gallery */}
               <View style={styles.galleryContainer}>
                 <PropertyThumbnail uri={listing.images[activeImageIdx] || listing.images[0]} style={styles.mainImage} />
                 {listing.images.length > 1 && (
-                  <View style={styles.thumbRow}>
+                  <ScrollView horizontal nestedScrollEnabled contentContainerStyle={styles.thumbRow}>
                     {listing.images.map((img, idx) => (
                       <TouchableOpacity
                         key={idx}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Property photo ${idx + 1}`}
+                        accessibilityState={{ selected: activeImageIdx === idx }}
                         onPress={() => setActiveImageIdx(idx)}
                         style={[styles.thumbBox, activeImageIdx === idx && styles.thumbBoxActive]}
                       >
                         <Image source={{ uri: img }} style={styles.thumbImage} resizeMode="cover" />
                       </TouchableOpacity>
                     ))}
-                  </View>
+                  </ScrollView>
                 )}
               </View>
 
@@ -392,7 +398,8 @@ export const PlotDetailModal: React.FC<PlotDetailModalProps> = ({
                 )}
               </View>
             </ScrollView>
-          </View>
+            </KeyboardAvoidingView>
+          </SafeAreaView>
         </Modal>
       );
     };
@@ -402,8 +409,12 @@ export const PlotDetailModal: React.FC<PlotDetailModalProps> = ({
         flex: 1,
         backgroundColor: '#F1F5F9',
       },
+      contentViewport: { flex: 1 },
       topNav: {
-        height: 54,
+        minHeight: 54,
+        flexWrap: 'wrap',
+        paddingVertical: 4,
+        gap: 8,
         backgroundColor: '#FFFFFF',
         borderBottomWidth: 1,
         borderBottomColor: '#E2E8F0',
@@ -413,6 +424,8 @@ export const PlotDetailModal: React.FC<PlotDetailModalProps> = ({
         paddingHorizontal: 16,
       },
       closeBtn: {
+        minHeight: 44,
+        justifyContent: 'center',
         paddingVertical: 6,
         paddingHorizontal: 10,
         backgroundColor: '#F1F5F9',
@@ -427,12 +440,10 @@ export const PlotDetailModal: React.FC<PlotDetailModalProps> = ({
         fontSize: 14,
         fontWeight: '700',
         color: '#0F172A',
-        flex: 1,
+        flexGrow: 1,
+        flexShrink: 1,
+        flexBasis: 100,
         textAlign: 'center',
-        marginHorizontal: 8,
-      },
-      placeholderRight: {
-        width: 60,
       },
       scrollContent: {
         paddingBottom: 40,

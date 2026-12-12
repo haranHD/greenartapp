@@ -18,7 +18,7 @@ import {
   StyleSheet,
 } from 'react-native';
 import * as RN from 'react-native';
-import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { DailyValuationUsage, UserProfile } from '@greenart/shared-types';
 import { authService, AuthState } from './src/services/auth';
 import { locationService } from './src/services/location';
@@ -37,7 +37,7 @@ import {
   NearbyLandRecordDto,
   HealthStatusResponse,
 } from './src/services/api';
-import { FloatingBottomNav, MobileTab, getBottomNavClearance } from './src/components/FloatingBottomNav';
+import { FloatingBottomNav, MobileTab } from './src/components/FloatingBottomNav';
 import { AppHeader } from './src/components/AppHeader';
 import { PlotMarketplaceView } from './src/components/PlotMarketplaceView';
 import { PlotDetailModal } from './src/components/PlotDetailModal';
@@ -67,15 +67,6 @@ import {
 import { LAND_USAGES } from './src/utils/formatters';
 import { useLocalitySearch } from './src/hooks/useLocalitySearch';
 import { geocodingService } from './src/services/geocoding';
-
-// Safe insets hook for web and native
-const useSafeInsets = () => {
-  try {
-    return useSafeAreaInsets();
-  } catch {
-    return { top: 0, bottom: 0, left: 0, right: 0 };
-  }
-};
 
 // =========================================================================
 // Error Boundary (Resilience for Enterprise Mobile & Web)
@@ -135,7 +126,6 @@ const ErrorBoundary: any = SafeErrorBoundary;
 // Main Application Component
 // =========================================================================
 function GreenartMobileApp() {
-  const insets = useSafeInsets();
   const [activeTab, setActiveTab] = useState<MobileTab>('home');
   const [sellerWorkspaceVisited, setSellerWorkspaceVisited] = useState(false);
   useEffect(() => {
@@ -966,10 +956,9 @@ function GreenartMobileApp() {
         />
 
         {/* Screen Viewport Container */}
-        <View style={[styles.screenContainer, { marginBottom: getBottomNavClearance(insets.bottom) }]}>
+        <View style={styles.screenContainer}>
           {activeTab === 'home' && (
             <HomeScreen
-              bottomInset={insets.bottom}
               homeSearchQuery={homeSearchQuery}
               setHomeSearchQuery={setHomeSearchQuery}
               isSearchingHomeGeocode={isSearchingHomeGeocode}
@@ -996,7 +985,6 @@ function GreenartMobileApp() {
 
           {activeTab === 'search' && (
             <LocationExplorerScreen
-              bottomInset={insets.bottom}
               searchTabQuery={searchTabQuery}
               setSearchTabQuery={setSearchTabQuery}
               isSearchingTabGeocode={isSearchingTabGeocode}
@@ -1033,7 +1021,6 @@ function GreenartMobileApp() {
 
           {activeTab === 'estimate' && (
             <ValuationScreen
-              bottomInset={insets.bottom}
               estimateStep={estimateStep}
               setEstimateStep={setEstimateStep}
               activeLocality={activeLocality}
@@ -1066,7 +1053,6 @@ function GreenartMobileApp() {
 
           {activeTab === 'history' && (
             <HistoryScreen
-              bottomInset={insets.bottom}
               valuationHistory={valuationHistory}
               setValuationHistory={setValuationHistory}
               onStartValuation={() => {
@@ -1094,7 +1080,6 @@ function GreenartMobileApp() {
 
           {activeTab === 'profile' && (
             <ClientPortalScreen
-              bottomInset={insets.bottom}
               profileViewMode={profileViewMode}
               setProfileViewMode={setProfileViewMode}
               submittedEnquiries={submittedEnquiries}
@@ -1116,7 +1101,6 @@ function GreenartMobileApp() {
 
           {activeTab === 'records' && (
             <NearbyRecordsSubScreen
-              bottomInset={insets.bottom}
               previousTab={previousTab}
               setActiveTab={setActiveTab}
               activeLocality={activeLocality}
@@ -1137,7 +1121,6 @@ function GreenartMobileApp() {
 
           {activeTab === 'guideline' && (
             <GuidelineSubScreen
-              bottomInset={insets.bottom}
               previousTab={previousTab}
               setActiveTab={setActiveTab}
               localities={localities}
@@ -1204,7 +1187,6 @@ function GreenartMobileApp() {
             }
             setActiveTab(tab);
           }}
-          bottomInset={insets.bottom}
         />
       </KeyboardAvoidingView>
     </SafeAreaView>

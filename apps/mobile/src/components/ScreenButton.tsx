@@ -25,7 +25,7 @@ export function ScreenButton({ label, onPress, variant = 'primary', busy, disabl
       disabled={disabled || busy}
     >
       {busy && <ActivityIndicator size="small" color={primary ? '#FFFFFF' : Premium.violet} />}
-      <Text style={primary ? ScreenUI.primaryText : ScreenUI.secondaryText}>{label}</Text>
+      <Text style={[primary ? ScreenUI.primaryText : ScreenUI.secondaryText, styles.label]}>{label}</Text>
     </PremiumPressable>
   );
 }
@@ -33,6 +33,7 @@ export function ScreenButton({ label, onPress, variant = 'primary', busy, disabl
 const styles = StyleSheet.create({
   primary: { ...ScreenUI.primary, minHeight: 50, paddingVertical: 10 },
   secondary: { ...ScreenUI.secondary, minHeight: 48, paddingVertical: 10 },
+  label: { flexShrink: 1 },
   compact: { minHeight: 48, minWidth: 48, paddingHorizontal: 12, paddingVertical: 6 },
   outline: { backgroundColor: 'transparent' },
   text: { backgroundColor: 'transparent', borderColor: 'transparent', minWidth: 48, paddingHorizontal: 8 },

@@ -1,20 +1,24 @@
 import { isExpoGoNative, requestGoogleIdentity } from '../services/googleIdentity';
+import { AuthFormLayout } from '../components/AuthFormLayout';
 import { PasswordRecoveryView } from '../components/PasswordRecoveryView';
 import { ScreenButton } from '../components/ScreenButton';
-import { PremiumTabNavigation, premiumTabScreenBackground } from '../components/PremiumTabNavigation';
+import { PremiumTabNavigation } from '../components/PremiumTabNavigation';
 import { AppText as Text, AppTextInput as TextInput } from '../components/AppText';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   TouchableOpacity,
   ActivityIndicator,
+  KeyboardAvoidingView,
   ScrollView,
   StyleSheet,
   Platform,
   Modal,
-  useWindowDimensions,
+  type TextInput as NativeTextInput,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors } from '../theme/colors';
+import { ScreenUI, useResponsiveLayout } from '../theme/screenUI';
 import { authService } from '../services/auth';
 import { mobileApi } from '../services/api';
 
@@ -37,8 +41,8 @@ let persistentTempToken = '';
 export const AuthGatewayScreen: React.FC<AuthGatewayScreenProps> = ({
   onSuccess,
 }) => {
-  const { width } = useWindowDimensions();
-  const isCompact = width < 370;
+  const { cardPadding, isStacked } = useResponsiveLayout();
+  const passwordInput = useRef<NativeTextInput>(null);
   const [recoveringPassword, setRecoveringPassword] = useState(false);
   const [authMode, setAuthModeState] = useState<AuthMode>(persistentAuthMode);
 
@@ -274,19 +278,18 @@ export const AuthGatewayScreen: React.FC<AuthGatewayScreenProps> = ({
   }
 
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={[styles.scrollContent, isCompact && { paddingHorizontal: 14 }]}
-      keyboardShouldPersistTaps="handled"
-    >
+    <AuthFormLayout>
       <View style={styles.heroSection}>
-        <Text style={styles.brandEyebrow}>PROPERTY INSIGHTS</Text>
-        <Text style={styles.heroTitle}>Access your account</Text>
-        <Text style={styles.heroSubtitle}>Explore land records, understand local prices, and manage your property enquiries in one place.</Text>
+        <View style={styles.brandRow}>
+          <View style={styles.brandMark} accessible={false} aria-hidden>
+            <Text allowFontScaling={false} style={styles.brandInitial}>L</Text>
+          </View>
+          <Text style={styles.brandName}>Landzo</Text>
+        </View>
+        <Text accessibilityRole="header" style={styles.heroTitle}>Access your account</Text>
       </View>
 
-      {/* Main Authentication Card */}
-      <View style={[styles.authCard, isCompact && { padding: 18 }]}>
+      <View style={[styles.authCard, { padding: cardPadding }]}>
         <View style={styles.authNavigationSpacing}>
           <PremiumTabNavigation<AuthMode>
             accessibilityLabel="Account access"
@@ -334,17 +337,12 @@ export const AuthGatewayScreen: React.FC<AuthGatewayScreenProps> = ({
         {/* MODE 1: RETURNING USER SIGN IN                                */}
         {/* ------------------------------------------------------------- */}
         {authMode === 'login' && (
-          <View style={styles.formContainer}>
-            <Text style={styles.formHeaderTitle}>Welcome back</Text>
-            <Text style={styles.formHeaderSubtitle}>
-              Sign in to continue to your property workspace.
-            </Text>
-
+          <View>
             <View style={styles.fieldGroup}>
               <Text style={styles.fieldLabel}>Email or Username</Text>
               <TextInput
                 accessibilityLabel="Email or username"
-                autoComplete="email"
+                autoComplete="username"
                 editable={!loading}
                 onFocus={() => setFocusedField('loginIdentifier')}
                 onBlur={() => setFocusedField(null)}
@@ -355,19 +353,31 @@ export const AuthGatewayScreen: React.FC<AuthGatewayScreenProps> = ({
                 onChangeText={setLoginIdentifier}
                 autoCapitalize="none"
                 keyboardType="email-address"
+                autoCorrect={false}
+                returnKeyType="next"
+                submitBehavior="submit"
+                onSubmitEditing={() => passwordInput.current?.focus()}
               />
             </View>
 
             <View style={styles.fieldGroup}>
               <View style={styles.labelRow}>
                 <Text style={styles.fieldLabel}>Password</Text>
-                <TouchableOpacity onPress={() => setShowLoginPassword(!showLoginPassword)}>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel={showLoginPassword ? 'Hide password' : 'Show password'}
+                  style={styles.passwordToggle}
+                  hitSlop={4}
+                  disabled={loading}
+                  onPress={() => setShowLoginPassword(show => !show)}
+                >
                   <Text style={styles.showPasswordText}>
                     {showLoginPassword ? 'Hide' : 'Show'}
                   </Text>
                 </TouchableOpacity>
               </View>
               <TextInput
+                ref={passwordInput}
                 accessibilityLabel="Password"
                 autoComplete="current-password"
                 editable={!loading}
@@ -407,31 +417,19 @@ export const AuthGatewayScreen: React.FC<AuthGatewayScreenProps> = ({
               setSuccessMessage('');
             }} />
 
-            {!isExpoGoNative && <View style={styles.dividerRow}>
-              <View style={styles.dividerLine} />
-              <Text style={styles.dividerText}>or continue with</Text>
-              <View style={styles.dividerLine} />
-            </View>}
-
-            {/* Google OAuth Alternative */}
             {!isExpoGoNative && <TouchableOpacity
               style={styles.googleBtn}
               onPress={handleGoogleLogin}
+              accessibilityRole="button"
+              accessibilityLabel="Continue with Google"
               disabled={loading}
               activeOpacity={0.85}
             >
-              <View style={styles.googleIconBox}>
-                <Text style={styles.googleIconLetter}>G</Text>
+              <View style={styles.googleIconBox} accessible={false} aria-hidden>
+                <Text allowFontScaling={false} style={styles.googleIconLetter}>G</Text>
               </View>
               <Text style={styles.googleBtnText}>Continue with Google</Text>
             </TouchableOpacity>}
-
-            <View style={styles.switchHintWrap}>
-              <Text style={styles.switchHintText}>First time using the app? </Text>
-              <TouchableOpacity onPress={() => setAuthMode('register')}>
-                <Text style={styles.switchHintLink}>Create an account</Text>
-              </TouchableOpacity>
-            </View>
           </View>
         )}
 
@@ -439,7 +437,7 @@ export const AuthGatewayScreen: React.FC<AuthGatewayScreenProps> = ({
         {/* MODE 2: NEW USER REGISTRATION WITH OTP VERIFICATION           */}
         {/* ------------------------------------------------------------- */}
         {authMode === 'register' && (
-          <View style={styles.formContainer}>
+          <View>
             <Text style={styles.stepCaption}>
               {registerStep === 'details' ? 'STEP 1 OF 3 · YOUR DETAILS' : registerStep === 'otp' ? 'STEP 2 OF 3 · VERIFY EMAIL' : 'STEP 3 OF 3 · SET PASSWORD'}
             </Text>
@@ -447,7 +445,7 @@ export const AuthGatewayScreen: React.FC<AuthGatewayScreenProps> = ({
               {(['details', 'otp', 'password'] as RegisterStep[]).map((step, index) => (
                 <View key={step} style={styles.stepGroup} accessibilityLabel={`${index + 1}. ${['Your details', 'Verify email', 'Set password'][index]}${registerStep === step ? ', current step' : ''}`}>
                   <View style={[styles.stepDot, registerStep === step && styles.stepDotActive]}>
-                    <Text style={[styles.stepDotText, registerStep === step && styles.stepDotTextActive]}>{index + 1}</Text>
+                    <Text allowFontScaling={false} style={[styles.stepDotText, registerStep === step && styles.stepDotTextActive]}>{index + 1}</Text>
                   </View>
                   <Text style={[styles.stepLabel, registerStep === step && styles.stepLabelActive]}>{['Details', 'Verify email', 'Password'][index]}</Text>
                 </View>
@@ -516,6 +514,9 @@ export const AuthGatewayScreen: React.FC<AuthGatewayScreenProps> = ({
                 <TouchableOpacity
                   style={[styles.primaryBtn, loading && styles.buttonDisabled]}
                   onPress={handleRequestOtp}
+                  accessibilityRole="button"
+                  accessibilityLabel="Send verification code"
+                  accessibilityState={{ busy: loading }}
                   disabled={loading}
                   activeOpacity={0.85}
                 >
@@ -571,6 +572,9 @@ export const AuthGatewayScreen: React.FC<AuthGatewayScreenProps> = ({
                 <TouchableOpacity
                   style={[styles.primaryBtn, loading && styles.buttonDisabled]}
                   onPress={handleVerifyOtp}
+                  accessibilityRole="button"
+                  accessibilityLabel="Verify email"
+                  accessibilityState={{ busy: loading }}
                   disabled={loading}
                   activeOpacity={0.85}
                 >
@@ -592,10 +596,11 @@ export const AuthGatewayScreen: React.FC<AuthGatewayScreenProps> = ({
                     {resendSeconds > 0 ? `Resend code in ${resendSeconds}s` : 'Resend verification code'}
                   </Text>
                 </TouchableOpacity>
-                <View style={styles.stepBackWrap}>
+                <View style={[styles.stepBackWrap, isStacked && styles.stackedActions]}>
                   <TouchableOpacity
                     style={styles.stepBackBtn}
                     onPress={() => setRegisterStep('details')}
+                    accessibilityRole="button"
                     activeOpacity={0.75}
                   >
                     <Text style={styles.stepBackText}>← Change email or full name</Text>
@@ -615,7 +620,9 @@ export const AuthGatewayScreen: React.FC<AuthGatewayScreenProps> = ({
                 <View style={styles.fieldGroup}>
                   <View style={styles.labelRow}>
                     <Text style={styles.fieldLabel}>Create Password *</Text>
-                    <TouchableOpacity onPress={() => setShowRegPassword(!showRegPassword)}>
+                    <TouchableOpacity accessibilityRole="button"
+                      accessibilityLabel={showRegPassword ? 'Hide registration password' : 'Show registration password'}
+                      style={styles.passwordToggle} hitSlop={4} disabled={loading} onPress={() => setShowRegPassword(show => !show)}>
                       <Text style={styles.showPasswordText}>{showRegPassword ? 'Hide' : 'Show'}</Text>
                     </TouchableOpacity>
                   </View>
@@ -654,6 +661,9 @@ export const AuthGatewayScreen: React.FC<AuthGatewayScreenProps> = ({
                 <TouchableOpacity
                   style={[styles.primaryBtn, loading && styles.buttonDisabled]}
                   onPress={handleCompleteRegistration}
+                  accessibilityRole="button"
+                  accessibilityLabel="Create account"
+                  accessibilityState={{ busy: loading }}
                   disabled={loading}
                   activeOpacity={0.85}
                 >
@@ -664,11 +674,11 @@ export const AuthGatewayScreen: React.FC<AuthGatewayScreenProps> = ({
                   )}
                 </TouchableOpacity>
 
-                <View style={styles.stepBackWrap}>
-                  <TouchableOpacity onPress={() => { setTempVerificationToken(''); setRegisterStep('details'); }}>
+                <View style={[styles.stepBackWrap, isStacked && styles.stackedActions]}>
+                  <TouchableOpacity accessibilityRole="button" style={styles.stepBackBtn} onPress={() => { setTempVerificationToken(''); setRegisterStep('details'); }}>
                     <Text style={styles.stepBackText}>Start verification again</Text>
                   </TouchableOpacity>
-                  <TouchableOpacity onPress={() => setRegisterStep('details')}>
+                  <TouchableOpacity accessibilityRole="button" style={styles.stepBackBtn} onPress={() => setRegisterStep('details')}>
                     <Text style={styles.resendText}>Edit Details</Text>
                   </TouchableOpacity>
                 </View>
@@ -677,8 +687,6 @@ export const AuthGatewayScreen: React.FC<AuthGatewayScreenProps> = ({
           </View>
         )}
       </View>
-      <Text style={styles.authFooter}>Land records and indicative valuations</Text>
-
       {/* API Server Configuration Modal */}
       <Modal
         visible={__DEV__ && showServerModal}
@@ -686,11 +694,14 @@ export const AuthGatewayScreen: React.FC<AuthGatewayScreenProps> = ({
         animationType="fade"
         onRequestClose={() => setShowServerModal(false)}
       >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
+        <SafeAreaView style={styles.modalBackdrop}>
+          <KeyboardAvoidingView style={styles.modalOverlay} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+            <ScrollView style={styles.modalCard} contentContainerStyle={{ padding: cardPadding }}
+              keyboardShouldPersistTaps="handled">
             <View style={styles.modalHeaderRow}>
               <Text style={styles.modalTitle}>API Server Configuration</Text>
-              <TouchableOpacity onPress={() => setShowServerModal(false)}>
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close connection settings"
+                style={styles.passwordToggle} onPress={() => setShowServerModal(false)}>
                 <Text style={styles.modalCloseText}>✕</Text>
               </TouchableOpacity>
             </View>
@@ -756,7 +767,7 @@ export const AuthGatewayScreen: React.FC<AuthGatewayScreenProps> = ({
             </View>
 
             {/* Actions */}
-            <View style={styles.modalActionRow}>
+            <View style={[styles.modalActionRow, isStacked && styles.stackedActions]}>
               <TouchableOpacity
                 style={styles.testBtn}
                 onPress={handleTestConnection}
@@ -776,79 +787,32 @@ export const AuthGatewayScreen: React.FC<AuthGatewayScreenProps> = ({
                 <Text style={styles.saveServerBtnText}>Apply & Save</Text>
               </TouchableOpacity>
             </View>
-          </View>
-        </View>
+            </ScrollView>
+          </KeyboardAvoidingView>
+        </SafeAreaView>
       </Modal>
-    </ScrollView>
+    </AuthFormLayout>
   );
 };
 
 const styles = StyleSheet.create({
-  brandLogo: { width: 170, height: 48, marginBottom: 20 },
-  brandEyebrow: { fontSize: 10, fontWeight: '700', letterSpacing: 2, color: Colors.violetAccent, marginBottom: 10 },
-  heroTitle: { fontSize: 27, lineHeight: 34, letterSpacing: -0.7, fontWeight: '700', textAlign: 'center', color: Colors.primary, maxWidth: 380 },
-  heroSubtitle: { fontSize: 14, lineHeight: 22, color: Colors.textSecondary, textAlign: 'center', marginTop: 12, maxWidth: 370 },
-  authFooter: { fontSize: 11, lineHeight: 18, color: Colors.textMuted, textAlign: 'center', marginTop: 24 },
+  heroSection: { alignItems: 'center', gap: 6, paddingHorizontal: 4 },
+  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 },
+  brandMark: { backgroundColor: Colors.primary, width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  brandInitial: { color: Colors.gold, fontSize: 20, lineHeight: 24, fontWeight: '700' },
+  brandName: { color: Colors.primary, fontSize: 18, fontWeight: '700', flexShrink: 1 },
+  heroTitle: { ...ScreenUI.heading, textAlign: 'center' },
   inputFocused: { borderColor: Colors.violetAccent, backgroundColor: Colors.primaryMuted },
   buttonDisabled: { opacity: 0.55 },
   helperText: { fontSize: 12, lineHeight: 19, color: Colors.textSecondary, marginTop: 14 },
-  stepGroup: { flex: 1, alignItems: 'center', gap: 6 },
-  stepLabel: { fontSize: 11, color: Colors.textMuted },
+  stepGroup: { flex: 1, minWidth: 0, alignItems: 'center', gap: 6 },
+  stepLabel: { textAlign: 'center', fontSize: 11, color: Colors.textMuted },
   stepLabelActive: { color: Colors.primary, fontWeight: '700' },
   stepCaption: { fontSize: 10, fontWeight: '700', letterSpacing: 1, color: Colors.textMuted, marginBottom: 16 },
   resendButton: { minHeight: 44, alignItems: 'center', justifyContent: 'center', marginTop: 8 },
   mutedText: { color: Colors.textMuted },
-  container: {
-    flex: 1,
-    backgroundColor: premiumTabScreenBackground,
-  },
-  scrollContent: {
-    flexGrow: 1,
-    padding: 20,
-    paddingTop: Platform.OS === 'ios' ? 40 : 20,
-    paddingBottom: 24,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  heroSection: {
-    alignItems: 'center',
-    marginBottom: 28,
-    maxWidth: 460,
-    width: '100%',
-  },
-  heroIconWrapper: {
-    width: 84,
-    height: 84,
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
-  },
-  heroMapImage: {
-    width: 84,
-    height: 84,
-  },
-  heroPinImage: {
-    position: 'absolute',
-    top: 14,
-    left: 28,
-    width: 28,
-    height: 28,
-  },
-  authCard: {
-    width: '100%',
-    maxWidth: 460,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 8,
-    padding: 28,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    shadowColor: '#240046',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.05,
-    shadowRadius: 16,
-    elevation: 4,
-  },
-  authNavigationSpacing: { marginBottom: 18 },
+  authCard: { ...ScreenUI.card, width: '100%', borderRadius: 18 },
+  authNavigationSpacing: { marginBottom: 14 },
   alertError: {
     backgroundColor: '#FEF2F2',
     borderWidth: 1,
@@ -877,7 +841,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     lineHeight: 17,
   },
-  formContainer: {},
   formHeaderTitle: {
     fontSize: 24,
     fontWeight: '700',
@@ -894,33 +857,25 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   labelRow: {
+    gap: 8,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 5,
   },
   fieldLabel: {
     fontSize: 12,
     fontWeight: '700',
     color: '#334155',
     marginBottom: 5,
+    flexShrink: 1,
   },
+  passwordToggle: { minHeight: 40, minWidth: 48, justifyContent: 'center', alignItems: 'center' },
   showPasswordText: {
     fontSize: 11,
     fontWeight: '700',
     color: '#581C87',
   },
-  textInput: {
-    minHeight: 48,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1.2,
-    borderColor: '#E2E8F0',
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 12,
-    fontSize: 15,
-    color: '#0F172A',
-  },
+  textInput: { ...ScreenUI.input, fontSize: 16 },
   otpInput: {
     fontSize: 20,
     fontWeight: '800',
@@ -930,47 +885,11 @@ const styles = StyleSheet.create({
     backgroundColor: '#FAF5FF',
     borderColor: '#D4AF37',
   },
-  primaryBtn: {
-    minHeight: 48,
-    justifyContent: 'center',
-    backgroundColor: '#240046',
-    borderRadius: 10,
-    paddingVertical: 12,
-    alignItems: 'center',
-    marginTop: 6,
-    borderWidth: 1,
-    borderColor: Colors.primary,
-    shadowColor: '#240046',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.08,
-    shadowRadius: 5,
-    elevation: 3,
-  },
-  primaryBtnText: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '600',
-    letterSpacing: 0.4,
-  },
-  dividerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginVertical: 16,
-  },
-  dividerLine: {
-    flex: 1,
-    height: 1,
-    backgroundColor: '#E2E8F0',
-  },
-  dividerText: {
-    paddingHorizontal: 10,
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#94A3B8',
-    textTransform: 'uppercase',
-  },
+  primaryBtn: { ...ScreenUI.primary, marginTop: 2 },
+  primaryBtnText: { ...ScreenUI.primaryText, flexShrink: 1 },
   googleBtn: {
     minHeight: 48,
+    marginTop: 6,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -979,11 +898,13 @@ const styles = StyleSheet.create({
     borderColor: '#E2E8F0',
     borderRadius: 10,
     paddingVertical: 10,
+    paddingHorizontal: 12,
     gap: 8,
   },
   googleIconBox: {
     width: 20,
     height: 20,
+    flexShrink: 0,
     borderRadius: 10,
     backgroundColor: '#4285F4',
     alignItems: 'center',
@@ -994,26 +915,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '900',
   },
-  googleBtnText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#1E293B',
-  },
-  switchHintWrap: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginTop: 14,
-  },
-  switchHintText: {
-    fontSize: 12,
-    color: '#64748B',
-  },
-  switchHintLink: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#581C87',
-  },
+  googleBtnText: { ...ScreenUI.secondaryText, flexShrink: 1 },
   stepBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1040,7 +942,8 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
   stepLine: {
-    width: 32,
+    flexBasis: 24,
+    flexShrink: 1,
     height: 2,
     backgroundColor: '#E2E8F0',
     marginHorizontal: 4,
@@ -1067,7 +970,10 @@ const styles = StyleSheet.create({
     color: '#B45309',
     marginTop: 2,
   },
+  stackedActions: { flexDirection: 'column', alignItems: 'stretch' },
   stepBackWrap: {
+    gap: 8,
+    flexWrap: 'wrap',
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
@@ -1075,6 +981,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 2,
   },
   stepBackBtn: {
+    minHeight: 44,
+    justifyContent: 'center',
     paddingVertical: 6,
     paddingHorizontal: 10,
     borderRadius: 8,
@@ -1091,16 +999,6 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     color: '#581C87',
     fontWeight: '700',
-  },
-  complianceBox: {
-    marginTop: 24,
-    alignItems: 'center',
-    gap: 4,
-  },
-  complianceItem: {
-    fontSize: 10.5,
-    color: '#94A3B8',
-    fontWeight: '500',
   },
   errorActionBtn: {
     marginTop: 8,
@@ -1151,19 +1049,20 @@ const styles = StyleSheet.create({
     color: '#6B21A8',
     marginLeft: 4,
   },
+  modalBackdrop: { flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.6)' },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.6)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 20,
   },
   modalCard: {
+    flexGrow: 0,
+    flexShrink: 1,
     width: '100%',
     maxWidth: 460,
     backgroundColor: '#FFFFFF',
     borderRadius: 8,
-    padding: 22,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.08,
@@ -1177,6 +1076,7 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   modalTitle: {
+    flexShrink: 1,
     fontSize: 24,
     fontWeight: '700',
     color: '#240046',

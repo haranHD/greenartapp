@@ -25,7 +25,6 @@ import {
 } from '../types';
 
 export interface LocationExplorerScreenProps {
-  bottomInset: number;
   searchTabQuery: string;
   setSearchTabQuery: (q: string) => void;
   isSearchingTabGeocode: boolean;
@@ -60,7 +59,6 @@ export interface LocationExplorerScreenProps {
 }
 
 export const LocationExplorerScreen: React.FC<LocationExplorerScreenProps> = ({
-  bottomInset,
   searchTabQuery,
   setSearchTabQuery,
   isSearchingTabGeocode,
@@ -94,17 +92,18 @@ export const LocationExplorerScreen: React.FC<LocationExplorerScreenProps> = ({
   addressLocateStatus = null,
 }) => {
   const { reduced } = useReducedMotion();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const isCompact = width < 370;
   const isTablet = width >= 768;
   const [searchFocused, setSearchFocused] = React.useState(false);
   const [isMapExpanded, setIsMapExpanded] = React.useState(false);
-  const mapHeight = isCompact ? (isMapExpanded ? 460 : 340) : isTablet ? (isMapExpanded ? 640 : 480) : (isMapExpanded ? 540 : 420);
+  const preferredMapHeight = isCompact ? (isMapExpanded ? 460 : 340) : isTablet ? (isMapExpanded ? 640 : 480) : (isMapExpanded ? 540 : 420);
+  const mapHeight = Math.min(preferredMapHeight, Math.max(180, Math.round(height * (isMapExpanded ? 0.72 : 0.56))));
 
   return (
     <ScrollView
       style={styles.scrollView}
-      contentContainerStyle={[styles.scrollBody, isCompact && { paddingHorizontal: 14, paddingTop: 14 }, { paddingBottom: 24 + bottomInset, flexGrow: 1 }]}
+      contentContainerStyle={[styles.scrollBody, isCompact && { paddingHorizontal: 14, paddingTop: 14 }, { paddingBottom: 24, flexGrow: 1 }]}
       showsVerticalScrollIndicator={true}
       keyboardShouldPersistTaps="handled"
       nestedScrollEnabled={true}

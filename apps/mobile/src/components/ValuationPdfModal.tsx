@@ -1,3 +1,4 @@
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppText as Text } from './AppText';
 import React from 'react';
 import {
@@ -23,8 +24,8 @@ export const ValuationPdfModal: React.FC<ValuationPdfModalProps> = ({
   visible,
   onClose,
 }) => {
-  const { width } = useWindowDimensions();
-  const isCompact = width < 370;
+  const { width, fontScale } = useWindowDimensions();
+  const isCompact = width / fontScale < 390;
   if (!report) return null;
 
   const handlePrintOrDownload = () => {
@@ -39,14 +40,14 @@ export const ValuationPdfModal: React.FC<ValuationPdfModalProps> = ({
 
   return (
     <Modal visible={visible} animationType="slide" transparent={false} onRequestClose={onClose}>
-      <View style={styles.container}>
+      <SafeAreaView style={styles.container}>
         {/* Top Control Bar */}
         <View style={styles.topControlBar}>
-          <TouchableOpacity onPress={onClose} style={styles.closeBtn} activeOpacity={0.7}>
+          <TouchableOpacity accessibilityRole="button" onPress={onClose} style={styles.closeBtn} activeOpacity={0.7}>
             <Text style={styles.closeBtnText}>✕ Close</Text>
           </TouchableOpacity>
-          <Text numberOfLines={1} style={[styles.barTitle, isCompact && { fontSize: 11, flex: 1, marginHorizontal: 6, textAlign: 'center' }]}>Land Valuation Report</Text>
-          <TouchableOpacity onPress={handlePrintOrDownload} style={styles.printBtn} activeOpacity={0.8}>
+          <Text accessibilityRole="header" style={styles.barTitle}>Land Valuation Report</Text>
+          <TouchableOpacity accessibilityRole="button" onPress={handlePrintOrDownload} style={styles.printBtn} activeOpacity={0.8}>
             <Text style={styles.printBtnText}>{isCompact ? 'Print PDF' : 'Download / Print PDF'}</Text>
           </TouchableOpacity>
         </View>
@@ -150,7 +151,7 @@ export const ValuationPdfModal: React.FC<ValuationPdfModalProps> = ({
             </View>
           </View>
         </ScrollView>
-      </View>
+      </SafeAreaView>
     </Modal>
   );
 };
@@ -161,7 +162,10 @@ const styles = StyleSheet.create({
     backgroundColor: '#334155',
   },
   topControlBar: {
-    height: 54,
+    minHeight: 54,
+    paddingVertical: 4,
+    flexWrap: 'wrap',
+    gap: 8,
     backgroundColor: '#0F172A',
     flexDirection: 'row',
     alignItems: 'center',
@@ -169,6 +173,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   closeBtn: {
+    minHeight: 44,
+    justifyContent: 'center',
     backgroundColor: '#1E293B',
     paddingHorizontal: 10,
     paddingVertical: 6,
@@ -180,11 +186,17 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   barTitle: {
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 92,
+    textAlign: 'center',
     color: '#FFFFFF',
     fontSize: 13,
     fontWeight: '700',
   },
   printBtn: {
+    minHeight: 44,
+    justifyContent: 'center',
     backgroundColor: '#240046',
     borderWidth: 1,
     borderColor: '#D4AF37',
@@ -217,6 +229,8 @@ const styles = StyleSheet.create({
   },
   certHeader: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
     justifyContent: 'space-between',
     alignItems: 'flex-start',
   },
@@ -280,6 +294,8 @@ const styles = StyleSheet.create({
   },
   gridRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 4,
     justifyContent: 'space-between',
     paddingVertical: 2,
   },
@@ -288,6 +304,7 @@ const styles = StyleSheet.create({
     color: '#64748B',
   },
   gridVal: {
+    flexShrink: 1,
     fontSize: 11,
     color: '#0F172A',
     fontWeight: '600',

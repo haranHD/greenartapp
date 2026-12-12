@@ -131,8 +131,8 @@ const styles = StyleSheet.create({
     color: Premium.secondary,
   },
   account: {
-    width: 36,
-    height: 36,
+    width: 44,
+    height: 44,
     backgroundColor: Premium.lavender,
     borderRadius: 10,
     alignItems: 'center',

@@ -55,7 +55,6 @@ export interface ValuationScreenProps {
   onOpenDayPass?: () => void;
 
   developmentFixture?: boolean;
-  bottomInset: number;
   estimateStep: EstimateStep;
   setEstimateStep: (step: EstimateStep) => void;
   activeLocality: string;
@@ -84,7 +83,6 @@ export interface ValuationScreenProps {
 
 export const ValuationScreen: React.FC<ValuationScreenProps> = ({
   developmentFixture = false,
-  bottomInset,
   estimateStep,
   setEstimateStep,
   activeLocality,
@@ -221,7 +219,7 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
   return (
     <ScrollView ref={scrollRef}
       style={{ flex: 1, backgroundColor: premiumTabScreenBackground }}
-      contentContainerStyle={[styles.scrollBody, isCompact && { paddingHorizontal: 14, paddingTop: 14 }, { paddingBottom: 96 + bottomInset }]}
+      contentContainerStyle={[styles.scrollBody, isCompact && { paddingHorizontal: 14, paddingTop: 14 }, { paddingBottom: 24 }]}
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
       nestedScrollEnabled={true}
@@ -280,7 +278,7 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
 
             {showAdvancedCoords && (
               <View style={styles.advancedDrawerContent}>
-                <View style={styles.coordInputsRow}>
+                <View style={[styles.coordInputsRow, width / fontScale < 390 && styles.stackedCoordinates]}>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.inputMiniLabel}>Latitude</Text>
                     <TextInput
@@ -862,6 +860,7 @@ const styles = withScreenStyles({
     flexDirection: 'row',
     gap: 10,
   },
+  stackedCoordinates: { flexDirection: 'column' },
   inputMiniLabel: {
     fontSize: 10,
     fontWeight: '700',

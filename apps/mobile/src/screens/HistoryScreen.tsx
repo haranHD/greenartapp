@@ -11,7 +11,6 @@ import { formatLakhs } from '../utils/formatters';
 import { ValuationHistoryItem } from '../types';
 
 export interface HistoryScreenProps {
-  bottomInset: number;
   valuationHistory: ValuationHistoryItem[];
   setValuationHistory: React.Dispatch<React.SetStateAction<ValuationHistoryItem[]>>;
   onOpenValuation: (item: ValuationHistoryItem) => void;
@@ -19,7 +18,6 @@ export interface HistoryScreenProps {
 }
 
 export const HistoryScreen: React.FC<HistoryScreenProps> = ({
-  bottomInset,
   valuationHistory,
   setValuationHistory,
   onOpenValuation,
@@ -31,7 +29,7 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
   return (
     <ScrollView
       style={{ flex: 1 }}
-      contentContainerStyle={[styles.scrollBody, { paddingHorizontal: isCompact ? 14 : 20, paddingTop: isCompact ? 14 : 20, paddingBottom: 24 + bottomInset }]}
+      contentContainerStyle={[styles.scrollBody, { paddingHorizontal: isCompact ? 14 : 20, paddingTop: isCompact ? 14 : 20, paddingBottom: 24 }]}
       showsVerticalScrollIndicator={false}
       nestedScrollEnabled={true}
     >

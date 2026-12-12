@@ -11,7 +11,6 @@ import {
 import { MobileTab, NearbyLandRecordDto } from '../types';
 
 export interface NearbyRecordsSubScreenProps {
-  bottomInset: number;
   previousTab: MobileTab;
   setActiveTab: (tab: MobileTab) => void;
   activeLocality: string;
@@ -30,7 +29,6 @@ export interface NearbyRecordsSubScreenProps {
 }
 
 export const NearbyRecordsSubScreen: React.FC<NearbyRecordsSubScreenProps> = ({
-  bottomInset,
   previousTab,
   setActiveTab,
   activeLocality,
@@ -53,7 +51,7 @@ export const NearbyRecordsSubScreen: React.FC<NearbyRecordsSubScreenProps> = ({
   return (
     <ScrollView
       style={{ flex: 1 }}
-      contentContainerStyle={[styles.scrollBody, isCompact && { paddingHorizontal: 14, paddingTop: 14 }, { paddingBottom: 24 + bottomInset }]}
+      contentContainerStyle={[styles.scrollBody, isCompact && { paddingHorizontal: 14, paddingTop: 14 }, { paddingBottom: 24 }]}
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
       nestedScrollEnabled={true}

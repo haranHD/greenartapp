@@ -11,7 +11,6 @@
     }
   ],
   "terminal.integrated.env.linux": {
-    "PATH": "/usr/bin:${env:PATH}",
     "DOTNET_ROOT": "/usr/lib/dotnet",
     "CustomBeforeMicrosoftCommonTargets": "",
     "CustomAfterMicrosoftCommonTargets": ""
