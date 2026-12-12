@@ -1,3 +1,4 @@
+import { PublicBrokerProfile } from './src/components/BrokerCardView';
 import { randomUUID } from 'expo-crypto';
 import { ConnectionStatus } from './src/components/ConnectionStatus';
 import { PremiumDayPass, remainingChecksLabel } from './src/components/PremiumDayPass';
@@ -1224,10 +1225,12 @@ const WEB_INITIAL_METRICS = {
 };
 
 export default function App() {
+  const brokerId = Platform.OS === 'web' && typeof window !== 'undefined'
+    ? new URLSearchParams(window.location.search).get('broker') : null;
   return (
     <AppFontLoader><SafeAreaProvider initialMetrics={Platform.OS === 'web' ? WEB_INITIAL_METRICS : undefined}>
       <ErrorBoundary>
-        {__DEV__ && process.env.EXPO_PUBLIC_VALUATION_FIXTURES === '1' ? <DevelopmentValuationPreview /> : <AppUpdateGate><GreenartMobileApp /><ConnectionStatus /></AppUpdateGate>}
+        {brokerId ? <PublicBrokerProfile id={brokerId} /> : __DEV__ && process.env.EXPO_PUBLIC_VALUATION_FIXTURES === '1' ? <DevelopmentValuationPreview /> : <AppUpdateGate><GreenartMobileApp /><ConnectionStatus /></AppUpdateGate>}
       </ErrorBoundary>
     </SafeAreaProvider></AppFontLoader>
   );

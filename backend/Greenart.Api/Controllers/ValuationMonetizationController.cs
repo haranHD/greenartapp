@@ -27,7 +27,14 @@ public sealed class ValuationMonetizationController(IServiceProvider services, V
         if (!UserId(out var user)) return Unauthorized();
         var rows = await Db.ValuationDayPasses.AsNoTracking().Where(row => row.UserId == user)
             .OrderByDescending(row => row.PurchasedAt).Take(30).ToListAsync(ct);
-        return Ok(new { items = rows.Select(ValuationPaymentService.View) });
+        var subscriptionItems = await (from order in Db.PremiumSubscriptionOrders.AsNoTracking()
+                                     join subscription in Db.PremiumSubscriptions.AsNoTracking()
+                                         on order.Reference equals subscription.Reference
+                                     where subscription.UserId == user
+                                     orderby order.UpdatedAt descending, order.OrderReference
+                                     select new { order.OrderReference, order.State, order.AmountMinor, order.Currency,
+                                         order.UpdatedAt, subscription.Product }).Take(30).ToListAsync(ct);
+        return Ok(new { items = rows.Select(ValuationPaymentService.View), subscriptionItems });
     }
 
     [HttpPost("valuation-payments/checkout")]

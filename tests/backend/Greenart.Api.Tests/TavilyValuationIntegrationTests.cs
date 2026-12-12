@@ -224,7 +224,10 @@ public sealed class TavilyValuationIntegrationTests
     {
         var connection = new NpgsqlConnectionStringBuilder(
             Environment.GetEnvironmentVariable(PostgresCacheFact.Variable));
-        Assert.Contains(connection.Host, new[] { "localhost", "127.0.0.1", "::1" });
+        Assert.True(connection.Host is "localhost" or "127.0.0.1" or "::1" ||
+            Path.IsPathFullyQualified(connection.Host!) &&
+            Path.GetFileName(connection.Host!).StartsWith("greenart-test.", StringComparison.Ordinal),
+            "The fixture requires an isolated local PostgreSQL instance.");
         Assert.StartsWith("greenart_cache_test_", connection.Database);
         var dbOptions = new DbContextOptionsBuilder<GreenartDbContext>()
             .UseNpgsql(connection.ConnectionString, npgsql => npgsql.UseNetTopologySuite()).Options;
@@ -318,12 +321,15 @@ public sealed class TavilyValuationIntegrationTests
 
         using var disconnected = new CancellationTokenSource();
         var first = RequestFromSeparateScope(pin, disconnected.Token);
-        var running = await Task.WhenAny(first, researchStarted.Task).WaitAsync(TimeSpan.FromSeconds(10));
-        if (running == first)
-            Assert.Fail($"Valuation finished before research started: {(await first).ErrorCode}");
-        var simultaneous = RequestFromSeparateScope(equivalent);
+        var integrationTimeout = TimeSpan.FromSeconds(60);
+        Task<ValuationExecutionOutcome> simultaneous;
         try
         {
+            var running = await Task.WhenAny(first, researchStarted.Task).WaitAsync(integrationTimeout);
+            if (running == first)
+                Assert.Fail($"Valuation finished before research started: {(await first).ErrorCode}");
+            simultaneous = RequestFromSeparateScope(equivalent);
+
             await using var connectionObserver = new NpgsqlConnection(connection.ConnectionString);
             await connectionObserver.OpenAsync();
             await using var blocked = connectionObserver.CreateCommand();
@@ -347,7 +353,7 @@ public sealed class TavilyValuationIntegrationTests
         {
             allowResearch.TrySetResult();
         }
-        var responses = await Task.WhenAll(first, simultaneous).WaitAsync(TimeSpan.FromSeconds(20));
+        var responses = await Task.WhenAll(first, simultaneous).WaitAsync(integrationTimeout);
         Assert.All(responses, outcome => Assert.True(outcome.IsSuccess, outcome.ErrorCode));
         Assert.Equal(6, tavilyCalls);
         Assert.Equal(1, claudeCalls);

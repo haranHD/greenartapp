@@ -1,3 +1,4 @@
+import type { BrokerCard, BrokerCardInput, PremiumMembership, PremiumPaymentRecord, PremiumSubscription } from '@greenart/shared-types';
 import type { DailyValuationUsage, DayPassTransaction } from '@greenart/shared-types';
 import { connection, MobileApiError, safeApiFailure } from './apiErrors';
 import type { AppPlatform } from '@greenart/shared-types';
@@ -923,9 +924,9 @@ class MobileApiClient {
     return this.readAreaValuation(response, pin, false);
   }
 
-  private async accountRequest<T>(path: string, body?: object, token?: string, signal?: AbortSignal): Promise<T> {
+  private async accountRequest<T>(path: string, body?: object, token?: string, signal?: AbortSignal, method = body ? 'POST' : 'GET'): Promise<T> {
     const response = await this.fetchWithTimeout(path, {
-      signal, method: body ? 'POST' : 'GET',
+      signal, method,
       headers: { 'Content-Type': 'application/json', Accept: 'application/json',
         ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: body ? JSON.stringify(body) : undefined,
@@ -935,12 +936,36 @@ class MobileApiClient {
     return payload as T;
   }
 
+  getPremiumMembership(token: string, signal?: AbortSignal) {
+    return this.accountRequest<PremiumMembership>('/premium/membership', undefined, token, signal);
+  }
+
+  startPremiumCheckout(token: string) {
+    return this.accountRequest<{ checkoutId: string }>('/premium/checkout', {}, token);
+  }
+
+  verifyPremium(token: string, product: string, purchaseToken: string) {
+    return this.accountRequest<PremiumSubscription>('/premium/verify', { product, purchaseToken }, token);
+  }
+
+  getBrokerCard(token: string) {
+    return this.accountRequest<{ card: BrokerCard | null; eligible: boolean }>('/premium/broker-card', undefined, token);
+  }
+
+  saveBrokerCard(token: string, card: BrokerCardInput) {
+    return this.accountRequest<BrokerCard>('/premium/broker-card', card, token, undefined, 'PUT');
+  }
+
+  getPublicBrokerCard(id: string, signal?: AbortSignal) {
+    return this.accountRequest<BrokerCard>(`/broker-cards/${encodeURIComponent(id)}`, undefined, undefined, signal);
+  }
+
   getDailyUsage(token: string, signal?: AbortSignal) {
     return this.accountRequest<DailyValuationUsage>('/estimates/usage', undefined, token, signal);
   }
 
   getPaymentHistory(token: string) {
-    return this.accountRequest<{ items: DayPassTransaction[] }>('/valuation-payments', undefined, token);
+    return this.accountRequest<{ items: DayPassTransaction[]; subscriptionItems?: PremiumPaymentRecord[] }>('/valuation-payments', undefined, token);
   }
 
   startDayPassCheckout(token: string, provider: 'android' | 'ios', product: string) {

@@ -155,14 +155,19 @@ public sealed class ValuationPaymentReconciler(IServiceScopeFactory scopes, ICon
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!config.GetValue<bool>("VALUATION_CHECKOUT_APPROVED")) return;
+        var dayPassApproved = config.GetValue<bool>("VALUATION_CHECKOUT_APPROVED");
+        var premiumApproved = config.GetValue<bool>("PREMIUM_CHECKOUT_APPROVED") || config.GetValue<bool>("PREMIUM_VERIFICATION_ENABLED");
+        if (!dayPassApproved && !premiumApproved) return;
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(10));
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
             try
             {
                 using var scope = scopes.CreateScope();
-                await scope.ServiceProvider.GetRequiredService<ValuationPaymentService>().ReconcileAsync(stoppingToken);
+                if (premiumApproved)
+                    await scope.ServiceProvider.GetRequiredService<PremiumSubscriptionService>().ReconcileAsync(stoppingToken);
+                if (dayPassApproved)
+                    await scope.ServiceProvider.GetRequiredService<ValuationPaymentService>().ReconcileAsync(stoppingToken);
             }
             catch (Exception error) when (!stoppingToken.IsCancellationRequested)
             {

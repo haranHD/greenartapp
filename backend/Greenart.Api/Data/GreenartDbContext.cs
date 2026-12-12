@@ -26,6 +26,10 @@ public sealed class GreenartDbContext(DbContextOptions<GreenartDbContext> option
     public DbSet<ValuationSnapshot> ValuationSnapshots => Set<ValuationSnapshot>();
     public DbSet<ValuationResearchAttempt> ValuationResearchAttempts => Set<ValuationResearchAttempt>();
 
+    public DbSet<PremiumSubscription> PremiumSubscriptions => Set<PremiumSubscription>();
+    public DbSet<PremiumSubscriptionEvent> PremiumSubscriptionEvents => Set<PremiumSubscriptionEvent>();
+    public DbSet<PremiumSubscriptionOrder> PremiumSubscriptionOrders => Set<PremiumSubscriptionOrder>();
+    public DbSet<PremiumBrokerProfile> PremiumBrokerProfiles => Set<PremiumBrokerProfile>();
     public DbSet<ValuationUsageSettings> ValuationUsageSettings => Set<ValuationUsageSettings>();
     public DbSet<ValuationUsageRequest> ValuationUsageRequests => Set<ValuationUsageRequest>();
     public DbSet<ValuationDayPass> ValuationDayPasses => Set<ValuationDayPass>();
@@ -139,6 +143,11 @@ public sealed class GreenartDbContext(DbContextOptions<GreenartDbContext> option
             entity.Property(row => row.OutputTokens).HasColumnName("output_tokens");
             entity.Property(row => row.TavilyCalls).HasColumnName("tavily_calls");
         });
+
+        modelBuilder.Entity<PremiumSubscriptionOrder>().HasOne<PremiumSubscription>()
+            .WithMany().HasForeignKey(order => order.Reference);
+        modelBuilder.Entity<PremiumSubscriptionEvent>().HasOne<PremiumSubscription>()
+            .WithMany().HasForeignKey(entry => entry.Reference);
 
         modelBuilder.Entity<UserEntity>(entity =>
         {

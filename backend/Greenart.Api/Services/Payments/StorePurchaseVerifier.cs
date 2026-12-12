@@ -16,7 +16,7 @@ public interface IStorePurchaseVerifier
     Task FinishAsync(string provider, string product, string reference, CancellationToken ct);
 }
 
-public sealed class StorePurchaseVerifier(IHttpClientFactory clients, IConfiguration config, TimeProvider clock) : IStorePurchaseVerifier
+public sealed partial class StorePurchaseVerifier(IHttpClientFactory clients, IConfiguration config, TimeProvider clock) : IStorePurchaseVerifier
 {
     private const string AppId = "group.greenart.mobile";
     private const string GoogleOAuth = "https://oauth2.googleapis.com/token";

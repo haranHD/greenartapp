@@ -12,7 +12,8 @@ namespace Greenart.Api.Services.Valuation;
 
 public sealed record DailyValuationUsage(int FreeAllowance, int FreeUsed, int FreeRemaining,
     int PaidAllowance, int PaidUsed, int PaidRemaining, DateTimeOffset ResetAt,
-    bool CheckoutAvailable, int PremiumAllowance, string? AndroidProduct, string? IosProduct);
+    bool CheckoutAvailable, int PremiumAllowance, string? AndroidProduct, string? IosProduct,
+    int PremiumAdditionalAllowance, DateTimeOffset? PremiumExpiresAt);
 
 internal sealed record ValuationReservation(string? Error, Guid RequestId, Guid? LeaseId, Guid? SnapshotId, bool Replay);
 
@@ -55,13 +56,17 @@ public sealed class ValuationUsageService(IServiceProvider services, TimeProvide
         var paidAllowance = await Db.ValuationDayPasses.AsNoTracking().Where(row =>
             row.UserId == user && row.State == "Verified" && row.ExpiresAt > now)
             .SumAsync(row => (int?)row.Allowance, ct) ?? 0;
+        var premiumExpiry = settings.PremiumEnabled ? await PremiumEntitlements.ExpiryAsync(Db, user, now, ct) : null;
+        var premiumExtra = premiumExpiry.HasValue ? settings.PremiumAdditionalAllowance : 0;
+        var standardAllowance = settings.FreeAllowance + premiumExtra;
+        // Existing Day Passes remain usable. Premium members cannot start another Day Pass checkout.
         var store = services.GetRequiredService<IStorePurchaseVerifier>();
-        var canBuy = CheckoutAllowed(settings) && settings.DailyPaidCap - paidAllowance >= settings.PaidAllowance;
+        var canBuy = !premiumExpiry.HasValue && CheckoutAllowed(settings) && settings.DailyPaidCap - paidAllowance >= settings.PaidAllowance;
         var android = canBuy && store.IsConfigured("android") ? settings.AndroidProduct : null;
         var ios = canBuy && store.IsConfigured("ios") ? settings.IosProduct : null;
-        return new(settings.FreeAllowance, freeUsed, Math.Max(0, settings.FreeAllowance - freeUsed),
+        return new(settings.FreeAllowance, freeUsed, Math.Max(0, standardAllowance - freeUsed),
             paidAllowance, paidUsed, Math.Max(0, paidAllowance - paidUsed), ResetAt(date),
-            android is not null || ios is not null, settings.PaidAllowance, android, ios);
+            android is not null || ios is not null, settings.PaidAllowance, android, ios, premiumExtra, premiumExpiry);
     }
 
     internal async Task<ValuationReservation> ReserveAsync(Guid user, AreaMarketEstimateRequest request, CancellationToken ct)

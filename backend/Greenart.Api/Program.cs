@@ -94,6 +94,9 @@ builder.Services.AddScoped<ValuationUsageService>();
 builder.Services.AddSingleton<RecoveryEmailQueue>();
 builder.Services.AddHostedService(services => services.GetRequiredService<RecoveryEmailQueue>());
 builder.Services.AddScoped<IStorePurchaseVerifier, StorePurchaseVerifier>();
+builder.Services.AddScoped<IPlaySubscriptionVerifier, StorePurchaseVerifier>();
+builder.Services.AddScoped<PremiumSubscriptionService>();
+builder.Services.AddSingleton<PlayNotificationAuthentication>();
 builder.Services.AddScoped<ValuationPaymentService>();
 builder.Services.AddHostedService<ValuationPaymentReconciler>();
 builder.Services.AddHttpClient("StoreBilling", client => client.Timeout = TimeSpan.FromSeconds(12))

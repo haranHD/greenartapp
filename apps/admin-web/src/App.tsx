@@ -1,3 +1,4 @@
+import { PremiumManagement } from './components/PremiumManagement';
 import { UsageMonetizationView } from './components/UsageMonetizationView';
 import React, { useState, useEffect, useRef } from 'react';
 import {
@@ -2632,7 +2633,7 @@ export const App = () => {
 
 
           {activeTab === 'app-versions' && <AppVersionManagementView />}
-          {activeTab === 'monetization' && <UsageMonetizationView />}
+          {activeTab === 'monetization' && <><UsageMonetizationView /><PremiumManagement /></>}
 
           {activeTab === 'settings' && (
             <div className="panel-card">

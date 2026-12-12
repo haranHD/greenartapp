@@ -16,7 +16,7 @@ export interface UsageSettings {
 const metrics = [
   ['requests', 'Valuation requests today'], ['freeConsumed', 'Free checks consumed'], ['paidConsumed', 'Paid checks consumed'],
   ['usersAtLimit', 'Users who reached the daily limit'], ['purchases', 'Purchase records today'],
-  ['activePremiumUsers', 'Active premium users'], ['expiredPasses', 'Expired day passes'],
+  ['activePremiumUsers', 'Active Day Pass users'], ['expiredPasses', 'Expired day passes'],
   ['successfulPayments', 'Verified payments today'], ['failedPayments', 'Failed or revoked today'], ['refunds', 'Refunded today'],
 ] as const;
 

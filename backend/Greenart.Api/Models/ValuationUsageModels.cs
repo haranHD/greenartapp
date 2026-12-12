@@ -10,6 +10,10 @@ public sealed class ValuationUsageSettings
     [Column("free_allowance")] public int FreeAllowance { get; set; }
     [Column("paid_allowance")] public int PaidAllowance { get; set; }
     [Column("daily_paid_cap")] public int DailyPaidCap { get; set; }
+    [Column("premium_additional_allowance")] public int PremiumAdditionalAllowance { get; set; } = 5;
+    [Column("premium_checkout_enabled")] public bool PremiumCheckoutEnabled { get; set; }
+    [Column("premium_enabled")] public bool PremiumEnabled { get; set; }
+    [Column("broker_cards_enabled")] public bool BrokerCardsEnabled { get; set; }
     [Column("enabled")] public bool Enabled { get; set; }
     [Column("android_product")] public string? AndroidProduct { get; set; }
     [Column("ios_product")] public string? IosProduct { get; set; }

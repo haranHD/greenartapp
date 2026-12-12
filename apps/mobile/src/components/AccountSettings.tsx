@@ -1,3 +1,5 @@
+import type { PremiumPaymentRecord } from '@greenart/shared-types';
+import { PremiumMembership } from './PremiumMembership';
 import { useRef, useState, type ReactNode } from 'react';
 import { Linking, StyleSheet, TouchableOpacity, View } from 'react-native';
 import { nativeApplicationVersion, nativeBuildVersion } from 'expo-application';
@@ -48,6 +50,8 @@ export function AccountSettings({ user, usage, onPremium, onRefreshUsage, onSign
   onRefreshUsage: () => void;
   onSignOut?: () => void;
 }) {
+  const [membershipPanel, setMembershipPanel] = useState<'membership' | 'card' | null>(null);
+  const accessToken = authService.getAccessToken();
   const [panel, setPanel] = useState<Panel | null>(null);
   const [name, setName] = useState(user.fullName);
   const [phone, setPhone] = useState(user.phoneNumber ?? '');
@@ -59,7 +63,8 @@ export function AccountSettings({ user, usage, onPremium, onRefreshUsage, onSign
   const [feedback, setFeedback] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [payments, setPayments] = useState<DayPassTransaction[] | null>(null);
+  const [payments, setPayments] = useState<DayPassTransaction[]>([]);
+  const [subscriptionPayments, setSubscriptionPayments] = useState<PremiumPaymentRecord[]>([]);
   const running = useRef(false);
   const checkForUpdate = useAppUpdateCheck();
   const appVersion = nativeApplicationVersion ?? Constants.expoConfig?.version ?? '';
@@ -99,7 +104,9 @@ export function AccountSettings({ user, usage, onPremium, onRefreshUsage, onSign
   const loadPayments = () => void run(async () => {
     const token = authService.getAccessToken();
     if (!token) throw new Error('Sign in again to view payment history.');
-    setPayments((await mobileApi.getPaymentHistory(token)).items);
+    const history = await mobileApi.getPaymentHistory(token);
+    setPayments(history.items);
+    setSubscriptionPayments(history.subscriptionItems ?? []);
   });
   const messages = <>
     {!!feedback && <Text accessibilityLiveRegion="polite" style={styles.feedback}>{feedback}</Text>}
@@ -113,7 +120,7 @@ export function AccountSettings({ user, usage, onPremium, onRefreshUsage, onSign
       <View style={styles.identity}>
         <Text style={styles.userName}>{user.fullName}</Text>
         <Text style={ScreenUI.subtitle}>{user.email}</Text>
-        <Text style={styles.plan}>{usage?.paidAllowance ? 'Premium Day Pass' : 'Free plan'}</Text>
+        <Text style={styles.plan}>{usage?.premiumExpiresAt ? 'Premium member' : usage?.paidAllowance ? 'Day Pass' : 'Free plan'}</Text>
       </View>
       <ScreenButton label="Edit profile" variant="compact" onPress={() => open('profile')} disabled={busy} />
     </View>
@@ -158,8 +165,8 @@ export function AccountSettings({ user, usage, onPremium, onRefreshUsage, onSign
     <Group title="Usage & Payments">
       {usage ? <View style={styles.usage}>
         <Text style={styles.title}>{remainingChecksLabel(usage)}</Text>
-        <Text style={ScreenUI.subtitle}>{usage.freeUsed} of {usage.freeAllowance} free checks used today.
-          {usage.paidAllowance > 0 && ` ${usage.paidRemaining} premium checks remaining.`}</Text>
+        <Text style={ScreenUI.subtitle}>{usage.freeUsed} of {usage.freeAllowance + (usage.premiumAdditionalAllowance ?? 0)} plan searches used today.
+          {usage.paidAllowance > 0 && ` ${usage.paidRemaining} Day Pass searches remaining.`}</Text>
         <Text style={ScreenUI.subtitle}>Next reset {midnightLabel(usage.resetAt)}</Text>
       </View> : <Text style={ScreenUI.subtitle}>Daily usage is currently unavailable.</Text>}
       <Row label="Daily Valuation Usage" icon="bar-chart-2" onPress={() => {
@@ -167,16 +174,32 @@ export function AccountSettings({ user, usage, onPremium, onRefreshUsage, onSign
         onRefreshUsage();
       }} />
       {panel === 'usage' && <Text style={ScreenUI.subtitle}>Successful price checks count toward your daily allowance. Viewing a saved result or converting units uses no checks.</Text>}
-      <Row label="Premium Day Pass" icon="award" onPress={onPremium} />
+      <Row label="Current Membership" icon="award" onPress={() => setMembershipPanel('membership')} />
+      <Row label={usage?.premiumExpiresAt ? 'Manage Subscription' : 'Upgrade to Premium'} icon="award"
+        onPress={() => setMembershipPanel('membership')} />
+      <Row label="My Broker Card" icon="credit-card" onPress={() => setMembershipPanel('card')} />
+      {accessToken && membershipPanel && <PremiumMembership token={accessToken} userId={user.id}
+        initialPanel={membershipPanel} onClose={() => setMembershipPanel(null)} onVerified={onRefreshUsage}
+        onDayPass={() => { setMembershipPanel(null); onPremium(); }} />}
+      <Row label="Day Pass" icon="award" onPress={onPremium} />
       <Row label="Payment History" icon="credit-card" onPress={() => { open('payments'); loadPayments(); }} />
       {panel === 'payments' && error && messages}
-      {panel === 'payments' && (busy ? <LoadingStatus label="Loading payments…" /> : payments?.length
-        ? payments.map(payment => <View key={payment.id} style={styles.payment}>
+      {panel === 'payments' && (busy ? <LoadingStatus label="Loading payments…" /> : <>
+        {!payments.length && !subscriptionPayments.length && !error && <Text style={ScreenUI.subtitle}>No payments to show.</Text>}
+        {subscriptionPayments.map(payment => <View key={payment.orderReference} style={styles.payment}>
+          <Text style={styles.rowLabel}>Premium subscription · {payment.state.toLowerCase().replaceAll('_', ' ')}</Text>
+          <Text style={ScreenUI.subtitle}>Order {payment.orderReference} · {midnightLabel(payment.updatedAt)}
+            {payment.currency && payment.amountMinor != null && ` · ${new Intl.NumberFormat('en-IN', {
+              style: 'currency', currency: payment.currency,
+            }).format(payment.amountMinor / 100)}`}</Text>
+        </View>)}
+        {payments.map(payment => <View key={payment.id} style={styles.payment}>
           <Text style={styles.rowLabel}>{payment.state} · {payment.currency && payment.amountMinor != null
             ? new Intl.NumberFormat('en-IN', { style: 'currency', currency: payment.currency }).format(payment.amountMinor / 100)
-            : 'Premium Day Pass'}</Text>
+            : 'Day Pass'}</Text>
           <Text style={ScreenUI.subtitle}>Reference {payment.reference} · {midnightLabel(payment.purchasedAt)}</Text>
-        </View>) : <Text style={ScreenUI.subtitle}>No payments to show.</Text>)}
+        </View>)}
+      </>)}
     </Group>
 
     <Group title="Application">

@@ -1,3 +1,4 @@
+import type { PremiumAdminData, PremiumConfiguration } from '../components/PremiumManagement';
 import type { UsageMonetizationData, UsageSettings } from '../components/UsageMonetizationView';
 import type { AppPlatform, AppVersionPolicy, AppVersionPolicyInput } from '@greenart/shared-types';
 // Centralized Typed API Client for Greenart Properties Admin Console
@@ -877,6 +878,19 @@ class ApiClient {
       method: 'PATCH',
       body: JSON.stringify({ decision, notes }),
     });
+  }
+
+  getPremiumAdmin(filters: URLSearchParams, signal?: AbortSignal) {
+    return this.request<PremiumAdminData>(`/admin/premium?${filters}`, { signal });
+  }
+
+  savePremiumConfiguration(config: PremiumConfiguration) {
+    return this.request<{ revision: number }>('/admin/premium/settings', { method: 'PUT', body: JSON.stringify(config) });
+  }
+
+  moderateBroker(brokerId: string, suspended: boolean) {
+    return this.request<{ suspended: boolean }>(`/admin/premium/broker-cards/${encodeURIComponent(brokerId)}`,
+      { method: 'PUT', body: JSON.stringify({ suspended }) });
   }
 
   getUsageMonetization(filters: URLSearchParams, signal?: AbortSignal) {

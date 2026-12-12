@@ -11,6 +11,7 @@ using Xunit;
 
 namespace Greenart.Api.Tests;
 
+[Collection("PostgreSQL usage settings")]
 public sealed class ValuationUsageTests
 {
     [Fact]

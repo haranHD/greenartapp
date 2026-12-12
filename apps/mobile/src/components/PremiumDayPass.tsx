@@ -18,8 +18,9 @@ export function midnightLabel(resetAt: string) {
 
 export function remainingChecksLabel(usage: DailyValuationUsage) {
   if (!usage.freeRemaining) return usage.paidRemaining
-    ? `${usage.paidRemaining} premium check${usage.paidRemaining === 1 ? '' : 's'} remaining`
-    : 'Daily free limit reached';
+    ? `${usage.paidRemaining} Day Pass check${usage.paidRemaining === 1 ? '' : 's'} remaining`
+    : usage.premiumExpiresAt ? 'Daily Premium limit reached' : 'Daily free limit reached';
+  if (usage.premiumExpiresAt) return `${usage.freeRemaining} plan searches remaining today`;
   return `${usage.freeRemaining} free check${usage.freeRemaining === 1 ? '' : 's'} remaining today`;
 }
 
@@ -171,7 +172,7 @@ export function PremiumDayPass({ visible, usage, userId, token, onClose, onVerif
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.card}>
           <Text accessibilityRole="header" style={ScreenUI.heading}>Unlock More Land Price Checks</Text>
-          <Text style={styles.plan}>Premium Day Pass</Text>
+          <Text style={styles.plan}>Day Pass</Text>
           <Text style={ScreenUI.subtitle}>Continue exploring land prices with additional valuation checks today.</Text>
           {checkoutReady && offer ? <>
             <Text style={styles.price}>{offer.displayPrice}</Text>
