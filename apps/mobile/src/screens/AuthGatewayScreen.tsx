@@ -1,10 +1,11 @@
 import { isExpoGoNative, requestGoogleIdentity } from '../services/googleIdentity';
+import { finishGoogleWebSignIn } from '../services/googleWebSignIn';
 import { AuthFormLayout } from '../components/AuthFormLayout';
 import { PasswordRecoveryView } from '../components/PasswordRecoveryView';
 import { ScreenButton } from '../components/ScreenButton';
 import { PremiumTabNavigation } from '../components/PremiumTabNavigation';
 import { AppText as Text, AppTextInput as TextInput } from '../components/AppText';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View,
   TouchableOpacity,
@@ -167,11 +168,11 @@ export const AuthGatewayScreen: React.FC<AuthGatewayScreenProps> = ({
     }
   };
 
-  const handleGoogleLogin = async () => {
+  const completeGoogleLogin = useCallback(async (getToken: () => string | null | Promise<string | null>) => {
     setLoading(true);
     setErrorMessage(null);
     try {
-      const token = await requestGoogleIdentity();
+      const token = await getToken();
       if (!token) return;
       await authService.loginWithGoogle(token);
       onSuccess();
@@ -180,6 +181,21 @@ export const AuthGatewayScreen: React.FC<AuthGatewayScreenProps> = ({
     } finally {
       setLoading(false);
     }
+  }, [onSuccess]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const result = finishGoogleWebSignIn(window);
+    if (!result) return;
+    if ('error' in result) {
+      setErrorMessage(result.error);
+    } else {
+      void completeGoogleLogin(() => result.idToken);
+    }
+  }, [completeGoogleLogin]);
+
+  const handleGoogleLogin = () => {
+    if (!loading) void completeGoogleLogin(requestGoogleIdentity);
   };
 
   const handleRequestOtp = async () => {

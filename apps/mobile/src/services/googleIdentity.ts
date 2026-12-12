@@ -1,6 +1,7 @@
 import { Platform, TurboModuleRegistry } from 'react-native';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { randomUUID } from 'expo-crypto';
+import { googleAuthorizationUrl, matchesGoogleNonce, startGoogleWebSignIn } from './googleWebSignIn';
 
 export const isExpoGoNative = Platform.OS !== 'web' && Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
 
@@ -14,15 +15,7 @@ const obtainWebGoogleIdToken = (clientId: string): Promise<string> => {
       const redirectUri = window.location.origin;
       const nonce = randomUUID();
       const state = randomUUID();
-      const authUrl =
-        `https://accounts.google.com/o/oauth2/v2/auth` +
-        `?client_id=${encodeURIComponent(clientId)}` +
-        `&redirect_uri=${encodeURIComponent(redirectUri)}` +
-        `&response_type=id_token` +
-        `&scope=${encodeURIComponent('openid email profile')}` +
-        `&nonce=${encodeURIComponent(nonce)}` +
-        `&state=${encodeURIComponent(state)}` +
-        `&prompt=select_account`;
+      const authUrl = googleAuthorizationUrl(clientId, redirectUri, state, nonce);
 
       const width = 500;
       const height = 620;
@@ -66,7 +59,7 @@ const obtainWebGoogleIdToken = (clientId: string): Promise<string> => {
           const idToken = params.get('id_token');
           const oauthError = params.get('error');
 
-          if (idToken && params.get('state') === state) {
+          if (!oauthError && idToken && params.get('state') === state && matchesGoogleNonce(idToken, nonce)) {
             window.clearInterval(timer);
             popup.close();
             resolve(idToken);
@@ -89,7 +82,11 @@ export async function requestGoogleIdentity(interactiveOnly = false): Promise<st
   }
   const webClientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim();
   if (!webClientId) throw new Error('Google sign-in is temporarily unavailable.');
-  if (Platform.OS === 'web') return obtainWebGoogleIdToken(webClientId);
+  if (Platform.OS === 'web') {
+    if (interactiveOnly) return obtainWebGoogleIdToken(webClientId);
+    startGoogleWebSignIn(window, webClientId, randomUUID(), randomUUID());
+    return null;
+  }
   if (isExpoGoNative) {
     throw new Error('Google sign-in requires the GreenArt Android or iOS build. You can sign in with email in Expo Go.');
   }
