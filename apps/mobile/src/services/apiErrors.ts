@@ -57,6 +57,15 @@ const knownValidationMessages = new Set([
   'Listing has changed. Reload and try again.',
 ]);
 
+const googleSignInDenials = new Map([
+  ['An unverified account with this email already exists. Complete email verification before linking Google sign-in.',
+    'An account with this email is waiting for verification. Open Create account and finish verifying your email, then try Google sign-in again.'],
+  ['Your account is Suspended. Please contact support.',
+    'Your account is suspended. Please contact support.'],
+  ['Your account is Deactivated. Please contact support.',
+    'Your account is deactivated. Please contact support.'],
+]);
+
 export function safeApiFailure(status: number, body: unknown, path: string) {
   const record = body && typeof body === 'object' ? body as Record<string, unknown> : {};
   const rawCode = typeof record.code === 'string' ? record.code : '';
@@ -67,9 +76,20 @@ export function safeApiFailure(status: number, body: unknown, path: string) {
   const generic = status === 400 ? 'Check the information you entered and try again.'
     : status === 403 ? 'You don’t have access to this action.'
     : status === 404 ? 'This item is no longer available.' : failureMessages[kind];
-  const userMessage = code ? messagesByCode[code] : (status < 500 && rawMessage && knownValidationMessages.has(rawMessage))
-    ? rawMessage : status === 401 && path.endsWith('/auth/login') ? 'Invalid email/username or password.' : generic;
-  return { code, error: userMessage };
+  const googleSignIn = path.endsWith('/auth/google');
+  let error = generic;
+  if (code) {
+    error = messagesByCode[code];
+  } else if (status < 500 && rawMessage && knownValidationMessages.has(rawMessage)) {
+    error = rawMessage;
+  } else if (status === 403 && googleSignIn && rawMessage) {
+    error = googleSignInDenials.get(rawMessage) ?? generic;
+  } else if (status === 401 && googleSignIn) {
+    error = 'Google sign-in could not be verified. Please try again.';
+  } else if (status === 401 && path.endsWith('/auth/login')) {
+    error = 'Invalid email/username or password.';
+  }
+  return { code, error };
 }
 
 export type ConnectionIssue = 'offline' | 'service' | null;

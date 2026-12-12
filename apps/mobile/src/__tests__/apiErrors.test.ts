@@ -23,6 +23,19 @@ test('registration shows the existing-account response', () => {
   assert.equal(safeApiFailure(409, { error }, '/auth/register/request-otp').error, error);
 });
 
+test('Google sign-in shows the account verification and account status instructions', () => {
+  const googlePath = 'https://greenart.example/api/v1/auth/google';
+  const unverified = {
+    error: 'An unverified account with this email already exists. Complete email verification before linking Google sign-in.',
+  };
+  assert.match(safeApiFailure(403, unverified, googlePath).error, /Open Create account and finish verifying your email/);
+  assert.match(safeApiFailure(403, { error: 'Your account is Suspended. Please contact support.' }, googlePath).error, /account is suspended/);
+  assert.match(safeApiFailure(403, { error: 'Your account is Deactivated. Please contact support.' }, googlePath).error, /account is deactivated/);
+  assert.equal(safeApiFailure(401, null, googlePath).error, 'Google sign-in could not be verified. Please try again.');
+  assert.equal(safeApiFailure(403, unverified, '/me').error, 'You don’t have access to this action.');
+  assert.equal(safeApiFailure(403, { error: 'Internal provider details' }, googlePath).error, 'You don’t have access to this action.');
+});
+
 test('network recovery publishes one recovery event after service access returns', () => {
   let recovered = 0;
   const unsubscribe = connection.onRecovered(() => recovered++);
