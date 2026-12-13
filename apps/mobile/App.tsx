@@ -1,3 +1,5 @@
+import { useSellerReview } from './src/hooks/useSellerReview';
+import { sellerNotice } from './src/utils/sellerNotice';
 import { PublicBrokerProfile } from './src/components/BrokerCardView';
 import { randomUUID } from 'expo-crypto';
 import { ConnectionStatus } from './src/components/ConnectionStatus';
@@ -168,6 +170,10 @@ function GreenartMobileApp() {
   const [landingAnimDone, setLandingAnimDone] = useState<boolean>(false);
   const [isLoggingIn, setIsLoggingIn] = useState<boolean>(false);
   const [authError, setAuthError] = useState<string | null>(null);
+
+  const review = useSellerReview(isAuthenticated ? currentUser?.id : undefined);
+  const notice = sellerNotice(review.sellerStatus);
+  const [dismissedReview, setDismissedReview] = useState<string>();
 
   // Device Location State
   const [userDeviceLocation, setUserDeviceLocation] = useState<{ latitude: number; longitude: number } | null>(null);
@@ -955,6 +961,34 @@ function GreenartMobileApp() {
           }}
         />
 
+        {notice && notice.id !== dismissedReview && !detailModalVisible && !pdfModalVisible && !dayPassVisible && (
+          <RN.Modal
+            transparent
+            animationType="fade"
+            onRequestClose={() => setDismissedReview(notice.id)}
+          >
+            <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20, backgroundColor: 'rgba(23, 9, 38, 0.55)' }}>
+              <View accessibilityViewIsModal style={{ width: '100%', maxWidth: 420, maxHeight: '80%', backgroundColor: '#FFFFFF', borderRadius: 20, padding: 22, gap: 16 }}>
+                <Text accessibilityRole="header" style={{ color: '#320950', fontSize: 21, fontWeight: '700' }}>
+                  {notice.title}
+                </Text>
+                <RN.ScrollView style={{ flexShrink: 1, flexGrow: 0 }}>
+                  <Text accessibilityRole="alert" selectable style={{ color: '#35294A', fontSize: 16, lineHeight: 24 }}>
+                    {notice.message}
+                  </Text>
+                </RN.ScrollView>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  onPress={() => setDismissedReview(notice.id)}
+                  style={{ backgroundColor: '#420B69', borderRadius: 12, padding: 14, alignItems: 'center' }}
+                >
+                  <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 16 }}>Got it</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </RN.Modal>
+        )}
+
         {/* Screen Viewport Container */}
         <View style={styles.screenContainer}>
           {activeTab === 'home' && (
@@ -1144,7 +1178,7 @@ function GreenartMobileApp() {
 
           {(sellerWorkspaceVisited || activeTab === 'sell') && (
             <View style={[{ flex: 1 }, activeTab !== 'sell' && { display: 'none' }]}>
-              <SellLandFlowView key={currentUser?.id} visible={activeTab === 'sell'}
+              <SellLandFlowView review={review} key={currentUser?.id} visible={activeTab === 'sell'}
                 listingsLoading={sellerListingsLoading} listingsError={sellerListingsError}
                 userListings={userSubmittedListings} onSelectListing={handleSelectListing} currentUser={currentUser}
                 onRefreshSellerListings={refreshSellerListings} />

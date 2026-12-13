@@ -21,6 +21,9 @@ export const SellerVerificationView: React.FC = () => {
   const [reviewNotesInput, setReviewNotesInput] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
+  const pending = normalizeSellerStatus(selectedDetail?.application.status) === 'PendingReview';
+  const [decisionError, setDecisionError] = useState<string | null>(null);
+
   const loadQueue = async () => {
     setLoading(true);
     setError(null);
@@ -42,7 +45,9 @@ export const SellerVerificationView: React.FC = () => {
     setError(null);
     try {
       const detail = await api.getSellerApplicationDetail(id);
+      setDecisionError(null);
       setSelectedDetail(detail);
+      requestAnimationFrame(() => document.getElementById('seller-review')?.scrollIntoView({ block: 'start' }));
       setFeedbackInput(detail.application.applicantFeedback || '');
       setReviewNotesInput(detail.reviewNotes || '');
     } catch (err: any) {
@@ -51,14 +56,14 @@ export const SellerVerificationView: React.FC = () => {
   };
 
   const handleDecision = async (decision: 'Approved' | 'Rejected' | 'NeedsInformation') => {
-    if (!selectedDetail || submitting) return;
+    if (!selectedDetail || !pending || submitting) return;
     if (decision !== 'Approved' && !feedbackInput.trim()) {
-      setError('Please provide feedback explaining the rejection or requested corrections.');
+      setDecisionError('Please provide feedback explaining the rejection or requested corrections.');
       return;
     }
 
     setSubmitting(true);
-    setError(null);
+    setDecisionError(null);
     try {
       await api.reviewSellerApplication(selectedDetail.application.id, {
         decision,
@@ -69,7 +74,7 @@ export const SellerVerificationView: React.FC = () => {
       setSelectedDetail(null);
       await loadQueue();
     } catch (err: any) {
-      setError(err?.message || 'Unable to submit seller review decision.');
+      setDecisionError(err?.message || 'Unable to submit seller review decision.');
     } finally {
       setSubmitting(false);
     }
@@ -127,7 +132,7 @@ export const SellerVerificationView: React.FC = () => {
             className={`btn ${statusFilter === status ? 'btn-primary' : 'btn-secondary'}`}
             onClick={() => setStatusFilter(status)}
           >
-            {status || 'All Applications'}
+            {status ? formatStatusLabel(status) : 'All Applications'}
           </button>
         ))}
         <button type="button" className="btn btn-secondary" onClick={() => void loadQueue()}>
@@ -175,7 +180,7 @@ export const SellerVerificationView: React.FC = () => {
                       </span>
                     </td>
                     <td style={{ padding: '12px 14px', display: 'flex', gap: '0.5rem' }}>
-                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => void openDetail(item.id)}>
+                      <button type="button" className="btn btn-secondary btn-sm" disabled={submitting} onClick={() => void openDetail(item.id)}>
                         Inspect
                       </button>
                       {normalizedStatus === 'Approved' && (
@@ -198,14 +203,14 @@ export const SellerVerificationView: React.FC = () => {
       )}
 
       {selectedDetail && (
-        <div className="card" style={{ padding: '1.5rem', border: '1px solid #CBD5E1', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+        <div id="seller-review" className="card" style={{ scrollMarginTop: '5rem', overflowWrap: 'anywhere', padding: '1.5rem', border: '1px solid #CBD5E1', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <h2 style={{ margin: 0 }}>Application: {selectedDetail.application.details.applicantName}</h2>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSelectedDetail(null)}>
+            <button type="button" className="btn btn-secondary btn-sm" disabled={submitting} onClick={() => setSelectedDetail(null)}>
               Close
             </button>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.75rem', fontSize: '0.9rem' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: '0.75rem', fontSize: '0.9rem' }}>
             <div><strong>Seller Type:</strong> {formatSellerType(selectedDetail.application.details.sellerType)}</div>
             <div><strong>Contact:</strong> {selectedDetail.application.details.contactInformation}</div>
             <div><strong>District:</strong> {selectedDetail.application.details.operatingDistrict}</div>
@@ -215,9 +220,12 @@ export const SellerVerificationView: React.FC = () => {
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginTop: '0.5rem' }}>
-            <label style={{ fontSize: '0.85rem', fontWeight: 600 }}>Applicant Feedback (required for Reject / Needs Info)</label>
+            <label htmlFor="seller-feedback" style={{ fontSize: '0.85rem', fontWeight: 600 }}>Message to seller {pending && '(required for rejection or corrections)'}</label>
             <textarea
-              rows={2}
+              id="seller-feedback"
+              readOnly={!pending || submitting}
+              maxLength={1000}
+              rows={3}
               value={feedbackInput}
               onChange={(e) => setFeedbackInput(e.target.value)}
               placeholder="Explain any missing documents or rejection reason..."
@@ -225,6 +233,8 @@ export const SellerVerificationView: React.FC = () => {
             />
             <label style={{ fontSize: '0.85rem', fontWeight: 600 }}>Internal Review Notes (optional)</label>
             <input
+              readOnly={!pending || submitting}
+              maxLength={2000}
               type="text"
               value={reviewNotesInput}
               onChange={(e) => setReviewNotesInput(e.target.value)}
@@ -233,8 +243,9 @@ export const SellerVerificationView: React.FC = () => {
             />
           </div>
 
-          {selectedDetail.application.status === 'PendingReview' && (
-            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginTop: '0.5rem' }}>
+          {decisionError && <div className="flash-banner flash-error" role="alert">{decisionError}</div>}
+          {pending && (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))', gap: '0.5rem', marginTop: '0.5rem' }}>
               <button type="button" className="btn btn-primary" disabled={submitting} onClick={() => void handleDecision('Approved')}>
                 Approve Seller
               </button>

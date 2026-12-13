@@ -27,7 +27,6 @@ import {
   ListingStatus,
   listingStatusLabel,
   SellerStatus,
-  SellerStatusDto,
   SellerType,
   LandUsageType,
   UserProfile,
@@ -36,7 +35,10 @@ import { mobileApi, PropertyDraftFields, SellerPropertyDraft } from '../services
 import { ScreenButton } from './ScreenButton';
 import { authService } from '../services/auth';
 
+import type { useSellerReview } from '../hooks/useSellerReview';
+
 export interface SellLandFlowViewProps {
+  review: ReturnType<typeof useSellerReview>;
   userListings: MarketplaceListing[];
   visible: boolean;
   listingsLoading: boolean;
@@ -60,6 +62,7 @@ interface QueuedMediaItem {
 }
 
 export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
+  review,
   userListings,
   visible,
   listingsLoading,
@@ -120,8 +123,7 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
   };
 
   // Seller Verification State
-  const [sellerStatus, setSellerStatus] = useState<SellerStatusDto | null>(null);
-  const [loadingSellerStatus, setLoadingSellerStatus] = useState(false);
+  const { sellerStatus, loadingSellerStatus, refreshError } = review;
   const [sellerError, setSellerError] = useState<string | null>(null);
   const [showSellerForm, setShowSellerForm] = useState(false);
   const [submittingSellerApp, setSubmittingSellerApp] = useState(false);
@@ -134,44 +136,18 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
   const [authorisationInfo, setAuthorisationInfo] = useState('');
   const [declaresAccuracy, setDeclaresAccuracy] = useState(true);
 
-  const loadSellerStatus = async () => {
-    const token = authService.getAccessToken();
-    if (!token) {
-      setSellerStatus(null);
-      return;
-    }
-    setLoadingSellerStatus(true);
-    setSellerError(null);
-    try {
-      const status = await mobileApi.getMySellerStatus(token);
-      setSellerStatus(status);
-      if (status.application?.details) {
-        const d = status.application.details;
-        setApplicantName(d.applicantName || currentUser?.fullName || '');
-        setSellerTypeInput(d.sellerType || SellerType.IndividualOwner);
-        setContactInfo(d.contactInformation || currentUser?.phoneNumber || currentUser?.email || '');
-        setOperatingDistrict(d.operatingDistrict || 'Erode');
-        setOperatingLocality(d.operatingLocality || '');
-        setBusinessDetails(d.businessDetails || '');
-        setAuthorisationInfo(d.authorisationInformation || '');
-      }
-    } catch (err: any) {
-      setSellerError(err?.message || 'Unable to load seller verification status.');
-    } finally {
-      setLoadingSellerStatus(false);
-    }
-  };
-
   useEffect(() => {
-    void loadSellerStatus();
-    const appState = (RN as any).AppState;
-    const sub = appState?.addEventListener?.('change', (nextState: string) => {
-      if (nextState === 'active') {
-        void loadSellerStatus();
-      }
-    });
-    return () => sub?.remove?.();
-  }, [currentUser?.id]);
+    if (showSellerForm) return;
+    const d = sellerStatus?.application?.details;
+    if (!d) return;
+    setApplicantName(d.applicantName || currentUser?.fullName || '');
+    setSellerTypeInput(d.sellerType || SellerType.IndividualOwner);
+    setContactInfo(d.contactInformation || currentUser?.phoneNumber || currentUser?.email || '');
+    setOperatingDistrict(d.operatingDistrict || 'Erode');
+    setOperatingLocality(d.operatingLocality || '');
+    setBusinessDetails(d.businessDetails || '');
+    setAuthorisationInfo(d.authorisationInformation || '');
+  }, [sellerStatus?.application?.details, showSellerForm]);
 
   const handleSubmitSellerApplication = async () => {
     if (submittingSellerApp) return;
@@ -214,7 +190,7 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
         ? await mobileApi.correctSellerApplication(token, { ...payload, version: sellerStatus!.application!.version })
         : await mobileApi.applyAsSeller(token, payload);
 
-      setSellerStatus(updated);
+      review.submitted(updated);
       setShowSellerForm(false);
     } catch (err: any) {
       setSellerError(err?.message || 'Unable to submit seller application.');
@@ -729,7 +705,7 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
           </View>
 
           {loadingSellerStatus && <ActivityIndicator size="small" color={P.violet} />}
-          {sellerError && <Text accessibilityRole="alert" style={styles.sellerErrorText}>{sellerError}</Text>}
+          {(sellerError || refreshError) && <Text accessibilityRole="alert" style={styles.sellerErrorText}>{sellerError || refreshError}</Text>}
 
           {!authService.getAccessToken() ? (
             <Text style={styles.sellerHelperText}>

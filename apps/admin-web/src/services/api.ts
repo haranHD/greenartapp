@@ -999,9 +999,10 @@ class ApiClient {
     id: string,
     payload: { decision: 'Approved' | 'Rejected' | 'NeedsInformation'; applicantFeedback?: string; reviewNotes?: string; version: number }
   ): Promise<unknown> {
+    const decision = { NeedsInformation: 2, Approved: 3, Rejected: 4 }[payload.decision];
     return this.request(`/admin/sellers/applications/${id}`, {
       method: 'PATCH',
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ ...payload, decision }),
     });
   }
 
