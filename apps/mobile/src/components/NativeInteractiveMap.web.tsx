@@ -232,7 +232,7 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
       const createPinIcon = () =>
         L.divIcon({
           className: 'custom-pin',
-          html: '<div style="background-color:#240046;width:24px;height:24px;border-radius:12px;border:3px solid #D4AF37;box-shadow:0 3px 8px rgba(36,0,70,0.5);display:flex;align-items:center;justify-content:center;cursor:grab;"><div style="background-color:#ffffff;width:6px;height:6px;border-radius:3px;"></div></div>',
+          html: '<div style="background-color:#240046;width:24px;height:24px;border-radius:12px;border:2px solid #fff;box-sizing:border-box;box-shadow:0 1px 3px rgba(36,0,70,0.22);display:flex;align-items:center;justify-content:center;cursor:grab;"><div style="background-color:#D4AF37;width:6px;height:6px;border-radius:3px;"></div></div>',
           iconSize: [24, 24],
           iconAnchor: [12, 12],
         });
@@ -272,7 +272,7 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
         const circle = L.circle([targetLat, targetLng], {
           radius: circleRadius,
           color: '#D4AF37',
-          weight: 2,
+          weight: 1.5,
           fillColor: '#D4AF37',
           fillOpacity: 0.12,
         }).addTo(map);

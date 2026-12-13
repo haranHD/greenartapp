@@ -133,11 +133,11 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
       top: 10px;
       right: 10px;
       z-index: 1000;
-      background: rgba(255, 255, 255, 0.94);
+      background: #FFFFFF;
       backdrop-filter: blur(4px);
-      border: 1px solid rgba(212, 175, 55, 0.35);
-      border-radius: 20px;
-      padding: 3px;
+      border: 1px solid #E5E0E9;
+      border-radius: 11px;
+      padding: 2px;
       display: flex;
       gap: 3px;
       box-shadow: 0 2px 8px rgba(0,0,0,0.14);
@@ -146,9 +146,10 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
       border: none;
       background: transparent;
       padding: 5px 10px;
-      border-radius: 16px;
-      font-size: 11px;
-      font-weight: 700;
+      border-radius: 8px;
+      font-size: 12px;
+      line-height: 16px;
+      font-weight: 600;
       color: #475569;
       cursor: pointer;
       transition: all 0.18s ease;
@@ -173,36 +174,23 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
       align-items: center;
       justify-content: center;
     }
-    .pin-ring-pulse {
-      position: absolute;
-      width: 32px;
-      height: 32px;
-      border-radius: 50%;
-      background: rgba(212, 175, 55, 0.35);
-      animation: pulseAura 2s infinite ease-out;
-    }
     .pin-core-disc {
       position: relative;
       width: 22px;
       height: 22px;
       border-radius: 50%;
       background: #240046;
-      border: 2.5px solid #D4AF37;
-      box-shadow: 0 2px 6px rgba(36, 0, 70, 0.5);
+      border: 2px solid #fff;
+      box-shadow: 0 1px 3px rgba(36, 0, 70, 0.22);
       display: flex;
       align-items: center;
       justify-content: center;
     }
-    .pin-inner-white {
+    .pin-accent {
       width: 6px;
       height: 6px;
       border-radius: 50%;
-      background: #FFFFFF;
-    }
-    @keyframes pulseAura {
-      0% { transform: scale(0.85); opacity: 0.8; }
-      50% { transform: scale(1.25); opacity: 0.25; }
-      100% { transform: scale(0.85); opacity: 0.8; }
+      background: #D4AF37;
     }
 
     .leaflet-control-attribution {
@@ -402,7 +390,7 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
 
       var pinIcon = L.divIcon({
         className: 'target-pin-wrap',
-        html: '<div class="luxury-target-pin"><div class="pin-ring-pulse"></div><div class="pin-core-disc"><div class="pin-inner-white"></div></div></div>',
+        html: '<div class="luxury-target-pin"><div class="pin-core-disc"><div class="pin-accent"></div></div></div>',
         iconSize: [28, 28],
         iconAnchor: [14, 14]
       });
@@ -421,8 +409,8 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
         radius: ${circleRadius},
         color: '#D4AF37',
         fillColor: '#D4AF37',
-        fillOpacity: 0.14,
-        weight: 2
+        fillOpacity: 0.11,
+        weight: 1.5
       }).addTo(lMap);
 
       lRecordLayer = L.layerGroup().addTo(lMap);
