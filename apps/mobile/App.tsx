@@ -1,3 +1,4 @@
+import { deviceLocationHint } from './src/services/deviceGeocoding';
 import { useSellerReview } from './src/hooks/useSellerReview';
 import { sellerNotice } from './src/utils/sellerNotice';
 import { PublicBrokerProfile } from './src/components/BrokerCardView';
@@ -241,7 +242,11 @@ function GreenartMobileApp() {
         setUserDeviceLocation({ latitude, longitude });
         handleSelectCoordinates(latitude, longitude, 'My Current Location');
         setLocationStatusMessage(`Centered map on current location (lat: ${latitude.toFixed(4)}, lng: ${longitude.toFixed(4)})`);
-        const resolved = await mobileApi.resolveLocation(latitude, longitude);
+        const selection = calculationSeqRef.current;
+        const remote = await mobileApi.resolveLocation(latitude, longitude);
+        const resolved = remote?.locality && remote.district && remote.state
+          ? remote : await deviceLocationHint(latitude, longitude) ?? remote;
+        if (selection !== calculationSeqRef.current) return;
         if (resolved?.locality || resolved?.district) {
           const label = [resolved.locality, resolved.district].filter(Boolean).join(', ');
           handleSelectCoordinates(latitude, longitude, label || 'My Current Location', {
@@ -649,7 +654,7 @@ function GreenartMobileApp() {
     setResolvingPlaceId(suggestion.placeId);
     setSelectionError(null);
     try {
-      const details = await mobileApi.getLocalityDetails(suggestion.placeId);
+      const details = suggestion.deviceResult ?? await mobileApi.getLocalityDetails(suggestion.placeId);
       if (sequence !== selectionSequence.current) return;
       if (!details) throw new Error('This place could not be located. Choose another result or place the pin on the map.');
       handleSelectCoordinates(details.latitude, details.longitude, details.name, details);
@@ -693,16 +698,10 @@ function GreenartMobileApp() {
     setLatInput(lat.toFixed(4));
     setLngInput(lng.toFixed(4));
     setActiveLocality(localityName);
-    setHomeSearchQuery(
-      localityName === 'Map Pin' || localityName === 'Custom Coordinates' || localityName === 'My Current Location'
-        ? ''
-        : localityName
-    );
-    setSearchTabQuery(
-      localityName === 'Map Pin' || localityName === 'Custom Coordinates' || localityName === 'My Current Location'
-        ? ''
-        : localityName
-    );
+    setLocationStatusMessage(null);
+    setSelectionError(null);
+    setHomeSearchQuery('');
+    setSearchTabQuery('');
   };
 
   const [isLocatingAddress, setIsLocatingAddress] = useState<boolean>(false);
@@ -812,7 +811,7 @@ function GreenartMobileApp() {
         try {
           result = await mobileApi.getAreaValuation(pin, token, controller.signal, requestId);
         } catch (error) {
-          if (error instanceof ValuationRequestError && error.code === 'ValuationRequestPending' &&
+          if (error instanceof ValuationRequestError && ['ValuationRequestPending', 'DuplicateRequestInFlight'].includes(error.code ?? '') &&
             isCurrent() && Date.now() + delay < deadline) {
             await new Promise(resolve => setTimeout(resolve, delay));
             delay = Math.min(delay * 2, 30000);

@@ -289,3 +289,18 @@ test('expired saved prices display only as explicitly labelled older evidence-ba
     global.fetch = original;
   }
 });
+
+test('transient valuation retry is bounded and preserves the same usage key', async () => {
+  const original = global.fetch;
+  const keys: string[] = [];
+  try {
+    global.fetch = async (_, options) => {
+      keys.push(JSON.parse(String(options?.body)).idempotencyKey);
+      return Response.json({ code: 'UpstreamServerError' }, { status: 502 });
+    };
+    await assert.rejects(mobileApi.getAreaValuation({ latitude: 10.45, longitude: 77.5161 }, 'test-token', undefined, 'same-key'));
+    assert.deepEqual(keys, ['same-key', 'same-key']);
+  } finally {
+    global.fetch = original;
+  }
+});

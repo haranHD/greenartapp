@@ -547,7 +547,7 @@ public sealed class ClaudeValuationProvider(
         return (sb, citations, webSearchCount, searchQueries, retrievedResultCount, toolError);
     }
 
-    private static AiValuationResult MapHttpFailure(
+    internal static AiValuationResult MapHttpFailure(
         HttpStatusCode statusCode,
         string model,
         long elapsedMs,
@@ -557,6 +557,8 @@ public sealed class ClaudeValuationProvider(
         {
             HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden =>
                 Failure(AiFailureKind.AuthenticationFailure, "Anthropic authentication failed. Check ANTHROPIC_API_KEY.", model, elapsedMs, requestId, upstreamHttpStatusCode ?? (int)statusCode),
+            _ when (int)statusCode is >= 500 and <= 599 =>
+                Failure(AiFailureKind.UpstreamServerError, "Market research is temporarily unavailable.", model, elapsedMs, requestId, upstreamHttpStatusCode ?? (int)statusCode),
             HttpStatusCode.TooManyRequests =>
                 Failure(AiFailureKind.QuotaExhausted, "Anthropic rate limit or quota exceeded.", model, elapsedMs, requestId, upstreamHttpStatusCode ?? (int)statusCode),
             _ =>

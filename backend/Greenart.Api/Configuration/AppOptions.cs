@@ -128,6 +128,10 @@ public sealed class AnthropicProviderOptions
 public sealed class GoogleMapsOptions
 {
     public string ApiKey { get; set; } = string.Empty;
+    public string? GeocodingApiKey { get; set; }
+    public string? PlacesApiKey { get; set; }
+    public string GeocodingKey => string.IsNullOrWhiteSpace(GeocodingApiKey) ? ApiKey : GeocodingApiKey;
+    public string PlacesKey => string.IsNullOrWhiteSpace(PlacesApiKey) ? ApiKey : PlacesApiKey;
     public string GeocodingBaseUrl { get; set; } = "https://maps.googleapis.com/maps/api/geocode/json";
     public string PlacesBaseUrl { get; set; } = "https://places.googleapis.com/v1";
     public string DefaultRegion { get; set; } = "in";
@@ -204,6 +208,9 @@ public static class ConfigurationExtensions
         var mapsKey = Environment.GetEnvironmentVariable("GOOGLE_MAPS_API_KEY");
         var geocodingKey = Environment.GetEnvironmentVariable("GEOCODING_API_KEY");
         options.ApiKey = !string.IsNullOrWhiteSpace(mapsKey) ? mapsKey.Trim() : (geocodingKey?.Trim() ?? options.ApiKey);
+        if (!string.IsNullOrWhiteSpace(geocodingKey)) options.GeocodingApiKey = geocodingKey.Trim();
+        var placesKey = Environment.GetEnvironmentVariable("GOOGLE_PLACES_API_KEY");
+        if (!string.IsNullOrWhiteSpace(placesKey)) options.PlacesApiKey = placesKey.Trim();
         options.DefaultRegion = EnvOrConfig("GEOCODING_DEFAULT_REGION", options.DefaultRegion);
         options.PlacesBaseUrl = EnvOrConfig("GEOCODING_API_BASE_URL", options.PlacesBaseUrl).TrimEnd('/');
         return options;

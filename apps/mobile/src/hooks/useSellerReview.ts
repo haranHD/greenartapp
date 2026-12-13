@@ -1,3 +1,4 @@
+import { watchSellerPush } from '../services/sellerPush';
 import { useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { SellerStatus, SellerStatusDto } from '@greenart/shared-types';
@@ -9,6 +10,12 @@ export function useSellerReview(userId?: string) {
   const [submission, setSubmission] = useState(0);
   const request = useRef(0);
   const current = result?.owner === userId ? result : undefined;
+
+  const pending = current?.data?.status === SellerStatus.PendingReview;
+  useEffect(() => {
+    const token = authService.getAccessToken();
+    if (pending && token) return watchSellerPush(token, () => setSubmission(value => value + 1));
+  }, [pending, userId, current?.data?.application?.version]);
 
   useEffect(() => {
     if (!userId) {

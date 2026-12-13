@@ -54,3 +54,12 @@ test('network recovery publishes one recovery event after service access returns
     unsubscribe();
   }
 });
+
+test('password login gives verification and account guidance only for recognized denials', () => {
+  const login = '/api/v1/auth/login';
+  const unverified = { error: 'Please verify your email address before signing in.' };
+  assert.match(safeApiFailure(403, unverified, login).error, /verification code/);
+  assert.match(safeApiFailure(403, { error: 'Your account is Suspended. Please contact support.' }, login).error, /suspended/);
+  assert.match(safeApiFailure(403, { error: 'Your account is Deactivated. Please contact support.' }, login).error, /deactivated/);
+  assert.doesNotMatch(safeApiFailure(403, unverified, '/me').error, /verification code/);
+});

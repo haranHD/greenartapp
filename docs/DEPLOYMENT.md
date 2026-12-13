@@ -86,6 +86,8 @@ Configure these in the Render Dashboard under **Environment**:
 | `JWT_ISSUER` | Yes | JWT issuer domain (e.g. `greenart.group`). |
 | `JWT_AUDIENCE` | Yes | JWT audience identifier (e.g. `greenart-clients`). |
 | `GOOGLE_MAPS_API_KEY` | For Google Maps features | Backend key for geocoding and Places. Use a separate restricted key from any browser or WebView key. |
+| `GOOGLE_PLACES_API_KEY` | Optional | Server key for Places API (New), overriding the shared key for autocomplete, details and amenities. |
+| `GEOCODING_API_KEY` | Optional | Server key for forward and reverse geocoding. Overrides the shared key for these requests. |
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `TAVILY_API_KEY` | By configured provider | Store each configured provider credential in the backend host’s environment. |
 | `SMTP_HOST` | Optional | SMTP mail host (e.g. `smtp.gmail.com`). |
 | `SMTP_PORT` | Optional | SMTP mail port (e.g. `587`). |

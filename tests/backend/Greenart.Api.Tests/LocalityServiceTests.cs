@@ -6,6 +6,18 @@ namespace Greenart.Api.Tests;
 public sealed class LocalityServiceTests
 {
     [Fact]
+    public void DedicatedLocationKeysOverrideSharedKey()
+    {
+        var options = new Greenart.Api.Configuration.GoogleMapsOptions { ApiKey = "shared" };
+        Assert.Equal("shared", options.GeocodingKey);
+        Assert.Equal("shared", options.PlacesKey);
+        options.GeocodingApiKey = "geocode";
+        options.PlacesApiKey = "places";
+        Assert.Equal("geocode", options.GeocodingKey);
+        Assert.Equal("places", options.PlacesKey);
+    }
+
+    [Fact]
     public void ParseAutocompleteResponse_ExtractsSuggestions()
     {
         const string json = """

@@ -28,6 +28,7 @@
     },
     "plugins": [
       "./plugins/withMonorepoPaths",
+      "expo-notifications",
       [
         "expo-image-picker",
         {

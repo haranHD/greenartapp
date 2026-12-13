@@ -40,7 +40,7 @@ public sealed class LocationService(
             IsResolved = false
         };
 
-        if (string.IsNullOrWhiteSpace(_options.ApiKey))
+        if (string.IsNullOrWhiteSpace(_options.GeocodingKey))
         {
             fallback.Limitation = "Location search is temporarily unavailable.";
             return fallback;
@@ -51,7 +51,7 @@ public sealed class LocationService(
             var latStr = latitude.ToString("G17", CultureInfo.InvariantCulture);
             var lngStr = longitude.ToString("G17", CultureInfo.InvariantCulture);
             var region = string.IsNullOrWhiteSpace(_options.DefaultRegion) ? "in" : _options.DefaultRegion;
-            var url = $"{_options.GeocodingBaseUrl.TrimEnd('?')}?latlng={latStr},{lngStr}&region={Uri.EscapeDataString(region)}&key={Uri.EscapeDataString(_options.ApiKey)}";
+            var url = $"{_options.GeocodingBaseUrl.TrimEnd('?')}?latlng={latStr},{lngStr}&region={Uri.EscapeDataString(region)}&key={Uri.EscapeDataString(_options.GeocodingKey)}";
 
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             cts.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(_options.TimeoutSeconds, 3, 60)));

@@ -1,3 +1,4 @@
+import { disconnectSellerPush } from './sellerPush';
 import { connection } from './apiErrors';
 // Secure Authentication Service for Greenart Properties Mobile & Web
 // Handles Google OAuth, OTP Verification, Password Auth, JWT lifecycle,
@@ -304,6 +305,8 @@ class AuthService {
    * Revokes current refresh session and clears local credentials.
    */
   public async logout(): Promise<void> {
+    const access = tokenStore.getAccessToken();
+    if (access) await disconnectSellerPush(access);
     const refreshToken = tokenStore.getRefreshToken();
     if (refreshToken) {
       try {

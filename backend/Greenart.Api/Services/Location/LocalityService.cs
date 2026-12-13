@@ -35,7 +35,7 @@ public sealed class LocalityService(
             return new(true, StatusCodes.Status200OK, [], null, null);
         }
 
-        if (string.IsNullOrWhiteSpace(_options.ApiKey))
+        if (string.IsNullOrWhiteSpace(_options.PlacesKey))
         {
             return new(false, StatusCodes.Status503ServiceUnavailable, null, "geocoding_unconfigured", "Location search is temporarily unavailable.");
         }
@@ -54,7 +54,7 @@ public sealed class LocalityService(
             {
                 Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json")
             };
-            request.Headers.Add("X-Goog-Api-Key", _options.ApiKey);
+            request.Headers.Add("X-Goog-Api-Key", _options.PlacesKey);
 
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             cts.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(_options.TimeoutSeconds, 3, 30)));
@@ -88,7 +88,7 @@ public sealed class LocalityService(
             return new(false, StatusCodes.Status400BadRequest, null, "invalid_place_id", "placeId is required.");
         }
 
-        if (string.IsNullOrWhiteSpace(_options.ApiKey))
+        if (string.IsNullOrWhiteSpace(_options.PlacesKey))
         {
             return new(false, StatusCodes.Status503ServiceUnavailable, null, "geocoding_unconfigured", "Location search is temporarily unavailable.");
         }
@@ -97,7 +97,7 @@ public sealed class LocalityService(
         {
             var url = $"{_options.PlacesBaseUrl.TrimEnd('/')}/places/{Uri.EscapeDataString(trimmed)}";
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
-            request.Headers.Add("X-Goog-Api-Key", _options.ApiKey);
+            request.Headers.Add("X-Goog-Api-Key", _options.PlacesKey);
             request.Headers.Add("X-Goog-FieldMask", "id,displayName,formattedAddress,location,addressComponents");
 
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -143,7 +143,7 @@ public sealed class LocalityService(
             return new(false, StatusCodes.Status400BadRequest, null, "invalid_address", "address is required.");
         }
 
-        if (string.IsNullOrWhiteSpace(_options.ApiKey))
+        if (string.IsNullOrWhiteSpace(_options.GeocodingKey))
         {
             return new(false, StatusCodes.Status503ServiceUnavailable, null, "geocoding_unconfigured", "Location search is temporarily unavailable.");
         }
@@ -151,7 +151,7 @@ public sealed class LocalityService(
         try
         {
             var region = string.IsNullOrWhiteSpace(_options.DefaultRegion) ? "in" : _options.DefaultRegion.Trim();
-            var url = $"{_options.GeocodingBaseUrl.TrimEnd('?')}?address={Uri.EscapeDataString(trimmed)}&region={Uri.EscapeDataString(region)}&key={Uri.EscapeDataString(_options.ApiKey)}";
+            var url = $"{_options.GeocodingBaseUrl.TrimEnd('?')}?address={Uri.EscapeDataString(trimmed)}&region={Uri.EscapeDataString(region)}&key={Uri.EscapeDataString(_options.GeocodingKey)}";
 
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             cts.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(_options.TimeoutSeconds, 3, 30)));
@@ -164,6 +164,14 @@ public sealed class LocalityService(
                 return new(false, StatusCodes.Status502BadGateway, null, "geocoding_upstream_error", "Address geocoding failed.");
             }
 
+            using var document = JsonDocument.Parse(body);
+            if (document.RootElement.TryGetProperty("status", out var status) &&
+                status.GetString() is not ("OK" or "ZERO_RESULTS"))
+            {
+                var code = status.GetString() == "REQUEST_DENIED" ? "geocoding_denied" : "geocoding_upstream_error";
+                logger.LogWarning("Forward geocoding failed with status {Status}", status.GetString());
+                return new(false, StatusCodes.Status502BadGateway, null, code, "Address lookup is unavailable.");
+            }
             var details = ParseForwardGeocodingResponse(body, trimmed);
             if (details is null)
             {

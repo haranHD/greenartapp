@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Landzo | Land prices and property listings</title>
+  <meta name="description" content="Explore land listings, compare asking prices and check indicative land values in India with Landzo.">
+  <link rel="stylesheet" href="/site.css">
+  <style>
+    #root { display:none }
+    html.app,html.app body { height:100%; overflow:hidden }
+    .app #root { display:flex; height:100%; flex:1 }
+    .app .site { display:none }
+  </style>
+  <script>
+    // Google returns to the registered origin with the sign-in result in the fragment.
+    const callback = new URLSearchParams(location.hash.slice(1));
+    if (location.pathname !== '/' || new URLSearchParams(location.search).has('app') ||
+        callback.has('id_token') || (callback.has('error') && callback.has('state'))) {
+      document.documentElement.classList.add('app');
+    }
+  </script>
+</head>
+<body>
+  <div id="root"></div>
+  <div class="site">
+    <header>
+      <a class="brand" href="/"><span aria-hidden="true">L</span>Landzo</a>
+      <nav aria-label="Information"><a href="/privacy">Privacy Policy</a><a href="/terms">Terms of Service</a></nav>
+      <a class="action" href="/?app=1">Open Landzo</a>
+    </header>
+    <main>
+      <section class="hero">
+        <div class="intro">
+          <p class="eyebrow">Property insights · India</p>
+          <h1>What’s land worth <em>near you?</em></h1>
+          <p>Choose a spot on the map, explore local land prices and compare what nearby sellers are asking.</p>
+          <a class="action" href="/?app=1">Explore properties</a>
+        </div>
+        <div class="villa" aria-hidden="true"></div>
+      </section>
+      <section class="features" aria-label="What you can do in Landzo">
+        <div>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+          <h2>Choose a location</h2>
+          <p>Search by town, place a pin or use your current location. Check the pin before requesting a price.</p>
+        </div>
+        <div>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3v18h18M8 16v-5m5 5V5m5 11V8"/></svg>
+          <h2>Compare price estimates</h2>
+          <p>Review available estimates by land use and unit. Asking prices can differ from the final sale price.</p>
+        </div>
+        <div>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m2 11 10-8 10 8M5 9v12h14V9M10 21v-7h4v7"/></svg>
+          <h2>Buy or list land</h2>
+          <p>Save listings and contact sellers. To list your own property, apply for seller verification in the Sell tab.</p>
+        </div>
+      </section>
+      <p class="signin"><strong>Signing in with Google?</strong> Landzo uses your Google account ID, email, name and profile picture when available to identify you and set up your profile. You can also sign up with email. Read our <a href="/privacy">Privacy Policy</a>.</p>
+    </main>
+    <footer>© 2026 Landzo<nav aria-label="Legal"><a href="/privacy">Privacy Policy</a><a href="/terms">Terms of Service</a></nav></footer>
+  </div>
+</body>
+</html>

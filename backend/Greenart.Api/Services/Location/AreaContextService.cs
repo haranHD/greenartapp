@@ -24,7 +24,7 @@ public sealed class AreaContextService(
         ResolvedLocation location,
         CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(_options.ApiKey))
+        if (string.IsNullOrWhiteSpace(_options.PlacesKey))
         {
             return new AreaContextInfo
             {
@@ -140,7 +140,7 @@ public sealed class AreaContextService(
         {
             Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json")
         };
-        request.Headers.Add("X-Goog-Api-Key", _options.ApiKey);
+        request.Headers.Add("X-Goog-Api-Key", _options.PlacesKey);
         request.Headers.Add("X-Goog-FieldMask", "places.displayName,places.primaryTypeDisplayName");
 
         using var response = await httpClient.SendAsync(request, cancellationToken);

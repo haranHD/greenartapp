@@ -580,6 +580,7 @@ export interface LocalityReference {
 }
 
 export interface LocalitySuggestionDto {
+  deviceResult?: LocalityDetailsDto;
   placeId: string;
   mainText: string;
   secondaryText: string;
@@ -784,7 +785,8 @@ class MobileApiClient {
         if (url.endsWith('/health') || connection.issue() === 'service') connection.publish(null);
         return response;
       }
-      if ([502, 503, 504].includes(response.status)) connection.publish('service');
+      // A feature's upstream provider can fail while the API is still reachable.
+      if (url.endsWith('/health') && response.status >= 500) connection.publish('service');
       const rawBody = await response.json().catch(() => null);
       const safe = safeApiFailure(response.status, rawBody, url);
       // Replace upstream errors before older feature code can read raw JSON or HTTP reason phrases.
@@ -826,6 +828,15 @@ class MobileApiClient {
     } catch {
       return { status: 'Offline' };
     }
+  }
+
+  async setSellerPush(access: string, token: string, enabled: boolean): Promise<void> {
+    const response = await this.fetchWithTimeout('/sellers/me/push', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + access },
+      body: JSON.stringify({ token, enabled }),
+    }, enabled ? 10000 : 3000);
+    if (!response.ok) throw new Error('Unable to update seller notifications.');
   }
 
   async getMySellerStatus(token: string): Promise<SellerStatusDto> {
@@ -915,12 +926,21 @@ class MobileApiClient {
   }
 
   async getAreaValuation(pin: ConfirmedPin, token: string, signal?: AbortSignal, idempotencyKey?: string): Promise<AreaValuationResponse> {
-    const response = await this.fetchWithTimeout('/estimates/area-market', {
+    const send = () => this.fetchWithTimeout('/estimates/area-market', {
       method: 'POST', signal,
       headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify({ latitude: pin.latitude, longitude: pin.longitude, location: pin.location,
         includeIndustrial: true, acceptOlderResearch: true, idempotencyKey }),
     }, 185000);
+    const response = await send();
+    // Only repeat a transient failure when the server can deduplicate the check.
+    if (idempotencyKey && [502, 503, 504].includes(response.status)) {
+      const failure = await response.clone().json().catch(() => null);
+      if (['UpstreamServerError', 'ValuationUsageUnavailable', 'ValuationCacheUnavailable'].includes(failure?.code)) {
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        if (!signal?.aborted) return this.readAreaValuation(await send(), pin, false);
+      }
+    }
     return this.readAreaValuation(response, pin, false);
   }
 

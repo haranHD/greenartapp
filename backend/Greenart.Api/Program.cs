@@ -137,6 +137,18 @@ switch (emailProvider)
 }
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<ISellerService, SellerService>();
+if (builder.Configuration.GetValue<bool>("SellerPush:Enabled") && !string.IsNullOrWhiteSpace(postgresConnectionString))
+{
+    builder.Services.AddHttpClient("SellerPush", client =>
+    {
+        client.BaseAddress = new Uri("https://exp.host/--/api/v2/push/");
+        client.Timeout = TimeSpan.FromSeconds(10);
+        var access = builder.Configuration["SellerPush:AccessToken"];
+        if (!string.IsNullOrWhiteSpace(access))
+            client.DefaultRequestHeaders.Authorization = new("Bearer", access);
+    }).RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+    builder.Services.AddHostedService<SellerPushWorker>();
+}
 builder.Services.AddScoped<IPropertyService, PropertyService>();
 builder.Services.AddScoped<IMarketplaceInteractionService, MarketplaceInteractionService>();
 builder.Services.AddSingleton<IAdminSecurityAuditStore, AdminSecurityAuditStore>();

@@ -1,3 +1,5 @@
+import { legalLinks } from '../services/legalLinks';
+import { verifyBeforeLogin } from '../services/apiErrors';
 import { isExpoGoNative, requestGoogleIdentity } from '../services/googleIdentity';
 import { finishGoogleWebSignIn } from '../services/googleWebSignIn';
 import { AuthFormLayout } from '../components/AuthFormLayout';
@@ -11,6 +13,7 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   KeyboardAvoidingView,
+  Linking,
   ScrollView,
   StyleSheet,
   Platform,
@@ -162,6 +165,17 @@ export const AuthGatewayScreen: React.FC<AuthGatewayScreenProps> = ({
       await authService.loginWithPassword(cleanId, cleanPwd);
       onSuccess();
     } catch (err: any) {
+      setShowLoginPassword(false);
+      if (err?.message === verifyBeforeLogin) {
+        setLoginPassword('');
+        setRegEmail(cleanId.includes('@') ? cleanId : '');
+        setRegFullName('');
+        setRegPhone('');
+        setOtpCode('');
+        setTempVerificationToken('');
+        setRegisterStep('details');
+        setAuthMode('register');
+      }
       setErrorMessage(err?.message || 'Login failed. Please check credentials.');
     } finally {
       setLoading(false);
@@ -807,6 +821,14 @@ export const AuthGatewayScreen: React.FC<AuthGatewayScreenProps> = ({
           </KeyboardAvoidingView>
         </SafeAreaView>
       </Modal>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 18 }}>
+        {legalLinks.map(({ label, url }) => (
+          <TouchableOpacity key={label} accessibilityRole="link" style={{ paddingVertical: 12 }}
+            onPress={() => void Linking.openURL(url).catch(() => setErrorMessage('Unable to open ' + label + '.'))}>
+            <Text style={{ color: '#50258F', fontSize: 14, textDecorationLine: 'underline' }}>{label}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
     </AuthFormLayout>
   );
 };

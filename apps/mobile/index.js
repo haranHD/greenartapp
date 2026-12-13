@@ -1,10 +1,8 @@
 import { registerRootComponent } from 'expo';
 import { Platform } from 'react-native';
-import App from './App';
 
-if (Platform.OS === 'web' && typeof document !== 'undefined') {
-  document.title = 'Landzo';
+const web = Platform.OS === 'web' && typeof document !== 'undefined';
+if (!web || document.documentElement.classList.contains('app') || !document.querySelector('.site')) {
+  if (web) document.title = 'Landzo';
+  registerRootComponent(require('./App').default);
 }
-
-registerRootComponent(App);
-

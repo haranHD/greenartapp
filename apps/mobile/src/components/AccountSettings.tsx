@@ -1,3 +1,4 @@
+import { legalLinks } from '../services/legalLinks';
 import type { PremiumPaymentRecord } from '@greenart/shared-types';
 import { PremiumMembership } from './PremiumMembership';
 import { useRef, useState, type ReactNode } from 'react';
@@ -69,11 +70,6 @@ export function AccountSettings({ user, usage, onPremium, onRefreshUsage, onSign
   const checkForUpdate = useAppUpdateCheck();
   const appVersion = nativeApplicationVersion ?? Constants.expoConfig?.version ?? '';
   const initials = user.fullName.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase();
-  const legal = [
-    { label: 'Terms & Conditions', icon: 'file-text' as const, url: process.env.EXPO_PUBLIC_TERMS_URL },
-    { label: 'Privacy Policy', icon: 'shield' as const, url: process.env.EXPO_PUBLIC_PRIVACY_URL },
-  ];
-
   const open = (value: Panel | null) => {
     if (running.current) return;
     setPanel(value);
@@ -211,7 +207,7 @@ export function AccountSettings({ user, usage, onPremium, onRefreshUsage, onSign
     <Group title="Support & Information">
       <Row label="Help & Support" icon="help-circle" onPress={() => open(panel === 'help' ? null : 'help')} />
       {panel === 'help' && <Text style={ScreenUI.subtitle}>If a check fails, use Retry once your connection returns. For a payment question, keep the reference from Payment History.</Text>}
-      {legal.filter(item => !!item.url && /^https:\/\//i.test(item.url)).map(item =>
+      {legalLinks.map(item =>
         <Row key={item.label} label={item.label} icon={item.icon} onPress={() => void run(() => Linking.openURL(item.url!))} />)}
       <Row label="About Application" icon="info" onPress={() => open(panel === 'about' ? null : 'about')} />
       {panel === 'about' && <Text style={ScreenUI.subtitle}>GreenArt provides property listings, land records, and indicative land price estimates.</Text>}

@@ -1,0 +1,52 @@
+:root{--ink:#290c40;--gold:#efc963;--muted:#60576a;--line:#e6dfeb}
+body{margin:0}
+.site{font:17px/1.65 system-ui,sans-serif;color:var(--ink);background:#fcfaf7;min-height:100vh;display:flex;flex-direction:column}
+.site *{box-sizing:border-box}
+.site a{color:inherit;text-underline-offset:4px}
+.site a:focus-visible{outline:3px solid #99721b;outline-offset:4px}
+.site header,.site main,.site footer{width:min(1120px,90%);margin-inline:auto}
+.site header,.site footer,.site nav,.brand,.action{display:flex;align-items:center;gap:24px}
+.site header,.site footer{justify-content:space-between;padding-block:24px}
+.site header a,.site footer a,.action{text-decoration:none;font-weight:600;font-size:15px}
+.site nav a:hover,.site footer a:hover{text-decoration:underline}
+.site .brand{font-size:26px;letter-spacing:-1px;gap:10px;font-weight:750}
+.brand span{display:grid;place-items:center;background:#280442;color:var(--gold);width:40px;height:40px;border-radius:13px;font-size:23px}
+.site .action{display:inline-flex;gap:18px;background:#31094d;color:white;padding:12px 22px;border-radius:12px}
+.site .action:hover{background:#50206c}
+.site .action:after{content:'→';font-size:20px;line-height:1}
+.site footer{margin-top:auto;border-top:1px solid var(--line);color:var(--muted);font-size:14px}
+.hero{border-radius:28px;overflow:hidden;background:#270540;display:grid;grid-template-columns:1.05fr 1fr;color:white}
+.intro{padding:clamp(30px,5vw,68px) 0 clamp(30px,5vw,68px) clamp(30px,5vw,68px)}
+.villa{background:linear-gradient(90deg,#270540,transparent 42%),url('/landzo-villa.jpg') 63% center/cover;min-height:230px}
+.eyebrow{font-size:12px;font-weight:750;letter-spacing:2px;text-transform:uppercase;color:#845d0b;margin:0 0 18px}
+.hero .eyebrow,.hero em{color:var(--gold)}
+.site h1{font:normal clamp(44px,5vw,72px)/1.07 Georgia,serif;letter-spacing:-.038em;margin:0}
+.intro p:not(.eyebrow){color:#eee6f3;max-width:420px;margin:22px 0 32px}
+.hero .action{color:#2a0d38;background:var(--gold)}
+.hero .action:hover{background:#ffe298}
+.features{display:grid;grid-template-columns:repeat(3,1fr);gap:5%;padding:52px 3%}
+.features h2,.paper h2{font-size:21px;line-height:1.35;letter-spacing:-.5px;margin:0 0 10px}
+.features p,.paper p{color:var(--muted);margin:0 0 14px}
+.features svg{width:30px;height:30px;fill:none;stroke:#855c0a;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;margin-bottom:14px}
+.signin{background:#f1ebf6;padding:24px 32px;border-radius:18px;margin:0 0 44px;font-size:16px}
+.site .paper{max-width:760px;padding:44px 0 64px}
+.paper h1{margin-bottom:24px}
+.paper h2{margin-top:36px}
+.paper strong{color:var(--ink)}
+.paper .eyebrow{color:#845d0b}
+.paper .summary{font-size:19px;border-bottom:1px solid var(--line);padding-bottom:26px}
+.site [aria-current]{text-decoration:underline;text-decoration-color:#bb8d2d;text-decoration-thickness:2px}
+@media(max-width:760px){
+.site header,.site footer{flex-wrap:wrap;gap:12px;padding-block:18px}
+.site header nav{order:3;width:100%;gap:18px}
+.site footer nav{flex-wrap:wrap;gap:16px}
+.site .brand{font-size:22px}
+.site .action{font-size:14px;padding:11px 15px;gap:10px}
+.hero,.features{grid-template-columns:1fr}
+.intro{padding:32px 24px 0}
+.villa{min-height:210px;background-image:linear-gradient(#270540,transparent 36%),url('/landzo-villa.jpg')}
+.features{gap:18px;padding:32px 3%}
+.features svg{margin-bottom:6px}
+.signin{padding:20px}
+.site .paper{padding-top:24px}
+}

@@ -28,6 +28,14 @@ const messagesByCode: Record<string, string> = {
   ValuationUsageUnavailable: failureMessages.interrupted,
   ValuationRetryPending: 'Market research is temporarily unavailable. Please try again shortly.',
   ValuationCacheUnavailable: failureMessages.interrupted,
+  geocoding_upstream_error: 'Place suggestions are unavailable. Select a saved location or move the map pin.',
+  geocoding_timeout: 'Location search timed out. Try again or move the map pin.',
+  geocoding_error: 'Location search failed. Try again or move the map pin.',
+  DuplicateRequestInFlight: 'A price check is already in progress for this location.',
+  UpstreamServerError: failureMessages.interrupted,
+  ValuationFailed: 'The valuation could not be completed. Please retry this pin.',
+  InvalidOrIncompleteResponse: 'The market data could not be verified. Please retry this pin.',
+  WebSearchToolFailure: 'Market research could not be retrieved. Please retry this pin.',
   geocoding_unconfigured: failureMessages.configuration,
   geocoding_denied: failureMessages.configuration,
   geocoding_permissiondenied: failureMessages.configuration,
@@ -57,6 +65,8 @@ const knownValidationMessages = new Set([
   'Listing has changed. Reload and try again.',
 ]);
 
+export const verifyBeforeLogin = 'Verify your email to sign in. Complete your details below to request a verification code.';
+
 const googleSignInDenials = new Map([
   ['An unverified account with this email already exists. Complete email verification before linking Google sign-in.',
     'An account with this email is waiting for verification. Open Create account and finish verifying your email, then try Google sign-in again.'],
@@ -82,6 +92,9 @@ export function safeApiFailure(status: number, body: unknown, path: string) {
     error = messagesByCode[code];
   } else if (status < 500 && rawMessage && knownValidationMessages.has(rawMessage)) {
     error = rawMessage;
+  } else if (status === 403 && path.endsWith('/auth/login') && rawMessage) {
+    error = rawMessage === 'Please verify your email address before signing in.'
+      ? verifyBeforeLogin : googleSignInDenials.get(rawMessage) ?? generic;
   } else if (status === 403 && googleSignIn && rawMessage) {
     error = googleSignInDenials.get(rawMessage) ?? generic;
   } else if (status === 401 && googleSignIn) {

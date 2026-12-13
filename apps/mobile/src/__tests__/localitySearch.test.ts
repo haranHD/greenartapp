@@ -83,3 +83,11 @@ test('details preserve the selected place coordinates and district', async () =>
   assert.equal(result!.latitude, 11.4471);
   assert.equal(result!.district, 'Erode');
 });
+
+test('Places upstream failure keeps the rest of the app online', async () => {
+  const { connection } = await import('../services/apiErrors');
+  connection.publish(null);
+  globalThis.fetch = async () => Response.json({ code: 'geocoding_upstream_error' }, { status: 502 });
+  await assert.rejects(mobileApi.searchLocalities('Palani'), /map pin/);
+  assert.equal(connection.issue(), null);
+});
