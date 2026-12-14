@@ -287,14 +287,6 @@ export const LocationExplorerScreen: React.FC<LocationExplorerScreenProps> = ({
           </ScrollView>}
         </View>
 
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Use My Current Location"
-          accessibilityState={{ busy: isLocating }} style={styles.currentLocation}
-          onPress={onUseCurrentLocation} disabled={isLocating} activeOpacity={0.75}>
-          {isLocating ? <ActivityIndicator size="small" color="#240046" /> :
-            <Feather name="crosshair" size={16} color="#240046" />}
-          <Text style={styles.label}>Use My Current Location</Text>
-        </TouchableOpacity>
-
         <View style={styles.mapCard}>
           <View style={styles.panel}>
             <View style={styles.row}>
@@ -338,6 +330,20 @@ export const LocationExplorerScreen: React.FC<LocationExplorerScreenProps> = ({
                   <Feather name={isMapExpanded ? 'minimize-2' : 'maximize-2'} size={18} color="#240046" />
                 </View>
               </TouchableOpacity>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Use My Current Location"
+                accessibilityState={{ busy: isLocating, disabled: isLocating }}
+                style={styles.touch}
+                onPress={onUseCurrentLocation}
+                disabled={isLocating}
+                activeOpacity={0.75}
+              >
+                <View style={styles.icon}>
+                  {isLocating ? <ActivityIndicator size="small" color="#240046" /> :
+                    <Feather accessible={false} name="crosshair" size={20} color="#240046" />}
+                </View>
+              </TouchableOpacity>
             </View>
           </View>
         </View>
@@ -368,8 +374,6 @@ const styles = StyleSheet.create({
   title: { flexShrink: 1, fontSize: 24, lineHeight: 31, fontWeight: '700', color: '#240046', letterSpacing: -0.5 },
   subtitle: { marginTop: -8, fontSize: 13, lineHeight: 19, color: '#645B6C' },
   gpsStatus: { fontSize: 11, color: '#047857', fontWeight: '600' },
-  currentLocation: { alignSelf: 'flex-start', minHeight: 44, paddingHorizontal: 13, borderRadius: 12,
-    flexDirection: 'row', gap: 8, alignItems: 'center', borderWidth: 1, borderColor: '#DDD0E8', backgroundColor: '#FFFFFF' },
   mapCard: { backgroundColor: '#FFFFFF', borderRadius: 14, borderWidth: 1, borderColor: '#E5E0E9', overflow: 'hidden' },
   searchBarBox: {
     minHeight: 50, paddingLeft: 12, paddingRight: 5, gap: 7, flexDirection: 'row', alignItems: 'center',
