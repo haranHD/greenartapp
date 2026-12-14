@@ -24,7 +24,9 @@
       },
       "android": {
         "buildType": "apk"
-      }
+      },
+      "channel": "preview",
+      "environment": "preview"
     },
     "preview~": {
       "distribution": "internal",
@@ -44,11 +46,19 @@
         "EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID": "336212526910-v9m1h6r9giu1ro780ec6e1qmsngd1eqb.apps.googleusercontent.com"
       },
       "android": {
-        "buildType": "apk"
-      }
+        "buildType": "app-bundle"
+      },
+      "channel": "production",
+      "environment": "production",
+      "autoIncrement": true
     }
   },
   "submit": {
-    "production": {}
+    "production": {
+      "android": {
+        "track": "internal",
+        "releaseStatus": "draft"
+      }
+    }
   }
 }

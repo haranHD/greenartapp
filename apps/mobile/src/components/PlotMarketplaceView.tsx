@@ -86,17 +86,6 @@ export const PlotMarketplaceView: React.FC<PlotMarketplaceViewProps> = ({
   return (
     <ScrollView style={styles.container} contentContainerStyle={[styles.contentContainer, isCompact && { paddingHorizontal: 14, paddingTop: 16 }]} keyboardShouldPersistTaps="handled">
       <ScreenEntrance>
-        {/* Top Marketplace Header */}
-        <View style={styles.headerBox}>
-          <View style={styles.headerBadge}>
-            <Text style={styles.headerBadgeText}>BUY DIRECT MARKETPLACE</Text>
-          </View>
-          <Text style={styles.headerTitle}>Tamil Nadu Land Listings</Text>
-          <Text style={styles.headerSubtitle}>
-            Browse land offered by owners and promoters. Compare asking prices and review the available property details.
-          </Text>
-        </View>
-
         {/* Search Input */}
         <View style={styles.searchContainer}>
           <View style={[styles.searchInputWrapper, searchFocused && { borderColor: P.highlight }]}><Feather accessible={false} name="search" size={18} color={P.secondary} style={{ marginRight: 10 }} />
@@ -271,37 +260,6 @@ const styles = withScreenStyles({
     paddingHorizontal: 20,
     paddingTop: 24,
     paddingBottom: 32,
-  },
-  headerBox: {
-    marginBottom: 16,
-  },
-  headerBadge: {
-    alignSelf: 'flex-start',
-    backgroundColor: '#FEFCE8',
-    borderWidth: 1,
-    borderColor: '#FDE68A',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 4,
-    marginBottom: 6,
-  },
-  headerBadgeText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#B45309',
-    letterSpacing: 0.5,
-  },
-  headerTitle: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: '#0F172A',
-    letterSpacing: -0.3,
-  },
-  headerSubtitle: {
-    fontSize: 12,
-    lineHeight: 18,
-    color: '#475569',
-    marginTop: 4,
   },
   searchContainer: {
     marginBottom: 12,
@@ -585,8 +543,6 @@ const styles = withScreenStyles({
   },
 }, {
   container: ScreenUI.canvas,
-  headerBox: { marginBottom: 0 }, headerBadge: { padding: 0, borderWidth: 0, backgroundColor: 'transparent', marginBottom: 8 },
-  headerBadgeText: ScreenUI.eyebrow, headerTitle: ScreenUI.heading, headerSubtitle: { ...ScreenUI.subtitle, marginTop: 8 },
   searchContainer: { marginBottom: 0 }, searchInputWrapper: { borderRadius: 12, minHeight: 54, height: undefined, borderColor: P.border, shadowOpacity: 0 }, searchInput: { minWidth: 0, paddingVertical: 12, color: P.text, fontSize: 14 }, clearBtn: { minHeight: 44, minWidth: 36, alignItems: 'center', justifyContent: 'center' },
   card: { borderRadius: 20, borderColor: P.border, backgroundColor: P.surface, marginBottom: 0, shadowOpacity: .04 },
   cardTitle: { color: P.text, fontSize: 18, lineHeight: 25 }, cardBody: { padding: 18 }, locationText: { color: P.secondary, flex: 1 }, priceRow: { flexWrap: 'wrap', gap: 12 }, priceTotal: { color: P.violet }, rateValue: { color: P.purple },

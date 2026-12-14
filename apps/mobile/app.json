@@ -57,6 +57,15 @@
         "projectId": "7d2023a9-994b-4449-87bc-7d5b99deec02"
       }
     },
-    "owner": "haran_hd"
+    "owner": "haran_hd",
+    "updates": {
+      "url": "https://u.expo.dev/7d2023a9-994b-4449-87bc-7d5b99deec02",
+      "enabled": true,
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
+    },
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    }
   }
 }

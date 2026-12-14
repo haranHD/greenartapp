@@ -1,5 +1,6 @@
 import { deviceLocationHint } from './src/services/deviceGeocoding';
 import { useSellerReview } from './src/hooks/useSellerReview';
+import { sellerDismissal } from './src/services/sellerDismissal';
 import { sellerNotice } from './src/utils/sellerNotice';
 import { PublicBrokerProfile } from './src/components/BrokerCardView';
 import { randomUUID } from 'expo-crypto';
@@ -174,7 +175,18 @@ function GreenartMobileApp() {
 
   const review = useSellerReview(isAuthenticated ? currentUser?.id : undefined);
   const notice = sellerNotice(review.sellerStatus);
-  const [dismissedReview, setDismissedReview] = useState<string>();
+  const userId = currentUser?.id;
+  const noticeId = notice?.id;
+  const dismissal = useMemo(() => {
+    if (!userId || !noticeId) return;
+    const record = sellerDismissal(userId, noticeId);
+    return record.isDismissed() ? undefined : record;
+  }, [userId, noticeId]);
+  const [dismissedReview, setDismissedReview] = useState<typeof dismissal>();
+  const dismissReview = () => {
+    setDismissedReview(dismissal);
+    dismissal?.dismiss();
+  };
 
   // Device Location State
   const [userDeviceLocation, setUserDeviceLocation] = useState<{ latitude: number; longitude: number } | null>(null);
@@ -960,11 +972,11 @@ function GreenartMobileApp() {
           }}
         />
 
-        {notice && notice.id !== dismissedReview && !detailModalVisible && !pdfModalVisible && !dayPassVisible && (
+        {notice && dismissal && dismissal !== dismissedReview && !detailModalVisible && !pdfModalVisible && !dayPassVisible && (
           <RN.Modal
             transparent
             animationType="fade"
-            onRequestClose={() => setDismissedReview(notice.id)}
+            onRequestClose={dismissReview}
           >
             <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20, backgroundColor: 'rgba(23, 9, 38, 0.55)' }}>
               <View accessibilityViewIsModal style={{ width: '100%', maxWidth: 420, maxHeight: '80%', backgroundColor: '#FFFFFF', borderRadius: 20, padding: 22, gap: 16 }}>
@@ -978,7 +990,7 @@ function GreenartMobileApp() {
                 </RN.ScrollView>
                 <TouchableOpacity
                   accessibilityRole="button"
-                  onPress={() => setDismissedReview(notice.id)}
+                  onPress={dismissReview}
                   style={{ backgroundColor: '#420B69', borderRadius: 12, padding: 14, alignItems: 'center' }}
                 >
                   <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 16 }}>Got it</Text>

@@ -436,20 +436,14 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
 
         {engine === 'google' && (
           <View style={styles.typeSwitcher}>
-            <TouchableOpacity onPress={() => setMapType('roadmap')}>
-              <Text
-                style={[styles.typeBtn, mapType === 'roadmap' && styles.typeBtnActive]}
-              >
-                Road
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity onPress={() => setMapType('hybrid')}>
-              <Text
-                style={[styles.typeBtn, mapType === 'hybrid' && styles.typeBtnActive]}
-              >
-                Hybrid
-              </Text>
-            </TouchableOpacity>
+            {(['roadmap', 'hybrid', 'satellite'] as const).map(type => (
+              <TouchableOpacity key={type} accessibilityRole="button"
+                accessibilityState={{ selected: mapType === type }} onPress={() => setMapType(type)}>
+                <Text style={[styles.typeBtn, mapType === type && styles.typeBtnActive]}>
+                  {type === 'roadmap' ? 'Road' : type === 'hybrid' ? 'Hybrid' : 'Satellite'}
+                </Text>
+              </TouchableOpacity>
+            ))}
           </View>
         )}
       </View>}
@@ -483,6 +477,8 @@ const styles = StyleSheet.create({
     top: 8,
     left: 8,
     right: 8,
+    flexWrap: 'wrap',
+    gap: 4,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
@@ -518,24 +514,24 @@ const styles = StyleSheet.create({
   typeSwitcher: {
     flexDirection: 'row',
     backgroundColor: 'rgba(255, 255, 255, 0.96)',
-    borderRadius: 8,
+    borderRadius: 11,
     borderWidth: 1,
-    borderColor: '#E9D5FF',
+    borderColor: '#E5E0E9',
     padding: 2,
     gap: 2,
     shadowColor: '#240046',
     shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.15,
+    shadowOpacity: 0.06,
     shadowRadius: 3,
     elevation: 2,
   },
   typeBtn: {
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: '700',
     color: '#6B7280',
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: 6,
+    paddingHorizontal: 9,
+    paddingVertical: 7,
+    borderRadius: 8,
   },
   typeBtnActive: {
     backgroundColor: '#240046',

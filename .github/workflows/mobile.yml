@@ -1,0 +1,67 @@
+name: Landzo Android
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      action:
+        type: choice
+        description: Android release action
+        options: [preview, promote, rollback]
+        required: true
+      group:
+        description: Tested preview group ID for promotion or known-good production group ID for rollback
+        type: string
+      confirmation:
+        description: Type PRODUCTION for promotion or rollback
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.23.5
+          cache: npm
+      - run: npm ci
+      - run: npm test --workspace @greenart/mobile
+      - run: npx --no-install tsc --noEmit
+        working-directory: apps/mobile
+
+  release:
+    needs: checks
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.action == 'preview' && 'preview' || 'production' }}
+    concurrency:
+      group: landzo-android-release
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.23.5
+          cache: npm
+      - run: npm ci
+        working-directory: .
+      - run: npm install --global eas-cli@28.3.0
+      - name: Publish candidate or republish an approved group
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          ACTION: ${{ inputs.action }}
+          UPDATE_GROUP: ${{ inputs.group }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+        run: bash scripts/release-android.sh

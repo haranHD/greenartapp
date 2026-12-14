@@ -209,11 +209,6 @@ export const LandValuationCard: React.FC<LandValuationCardProps> = ({
                 <View style={styles.rangeMarkerInner} />
               </View>
             </View>
-            <View style={styles.rangeScaleLabels}>
-              <Text style={styles.rangeScaleText}>{formatInrCompact(low.perCent)}</Text>
-              <Text style={styles.rangeScaleCenterText}>Central</Text>
-              <Text style={styles.rangeScaleText}>{formatInrCompact(high.perCent)}</Text>
-            </View>
           </View>
         </>
       )}
@@ -364,15 +359,15 @@ export const LandValuationCard: React.FC<LandValuationCardProps> = ({
 const styles = StyleSheet.create({
   card: {
     backgroundColor: CARD_BG,
-    borderRadius: 18,
+    borderRadius: 14,
     padding: 16,
     borderWidth: 1,
     borderColor: BORDER,
     shadowColor: VIOLET,
     shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.06,
+    shadowOpacity: 0.025,
     shadowRadius: 10,
-    elevation: 2,
+    elevation: 1,
     gap: 12,
   },
   headerRow: {
@@ -429,7 +424,7 @@ const styles = StyleSheet.create({
   },
   heroPanel: {
     backgroundColor: VIOLET,
-    borderRadius: 14,
+    borderRadius: 12,
     paddingHorizontal: 16,
     paddingVertical: 14,
     borderWidth: 1,
@@ -459,8 +454,8 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   heroPrice: {
-    fontSize: 28,
-    lineHeight: 34,
+    fontSize: 30,
+    lineHeight: 36,
     fontWeight: '800',
     color: '#FFFFFF',
     fontVariant: ['tabular-nums'],
@@ -480,7 +475,7 @@ const styles = StyleSheet.create({
     minWidth: 0,
     backgroundColor: BG_NEUTRAL,
     borderRadius: 12,
-    paddingHorizontal: 12,
+    paddingHorizontal: 10,
     paddingVertical: 10,
     borderWidth: 1,
     borderColor: BORDER,
@@ -498,7 +493,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   boundPrice: {
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: '700',
     color: VIOLET,
     fontVariant: ['tabular-nums'],
@@ -548,21 +543,6 @@ const styles = StyleSheet.create({
     height: 4,
     borderRadius: 2,
     backgroundColor: GOLD,
-  },
-  rangeScaleLabels: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  rangeScaleText: {
-    fontSize: 10,
-    color: SECONDARY_TEXT,
-    fontVariant: ['tabular-nums'],
-  },
-  rangeScaleCenterText: {
-    fontSize: 10,
-    fontWeight: '600',
-    color: VIOLET,
   },
   conversionRow: {
     flexDirection: 'row',
@@ -684,14 +664,14 @@ const styles = StyleSheet.create({
   },
   unavailableCard: {
     backgroundColor: CARD_BG,
-    borderRadius: 16,
+    borderRadius: 14,
     padding: 14,
     borderWidth: 1,
     borderColor: BORDER,
     gap: 5,
   },
   unavailableHeader: {
-    flexDirection: 'row',
+    flexDirection: 'row', flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,

@@ -48,7 +48,8 @@ const EXTENT_PRESETS: { label: string; cents: number }[] = [
 ];
 
 const sharedUsage = { ...ScreenUI.card, flexDirection: 'row' as const, alignItems: 'center' as const,
-  justifyContent: 'space-between' as const, flexWrap: 'wrap' as const, gap: 8, padding: 12 };
+  justifyContent: 'space-between' as const, flexWrap: 'wrap' as const, gap: 6, paddingHorizontal: 12,
+  paddingVertical: 8, borderRadius: 12, elevation: 0, shadowOpacity: 0 };
 
 export interface ValuationScreenProps {
   usageLabel?: string;
@@ -114,7 +115,6 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
   const { reduced } = useReducedMotion();
   const { width, fontScale } = useWindowDimensions();
   const isCompact = width < 370;
-  const stackLocationHeader = width / fontScale < 640 || activeLocality.length > 32;
   const calculate = () => {
     if (!loadingEstimate) {
       executeCalculation(targetLat, targetLng);
@@ -224,10 +224,10 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
       keyboardShouldPersistTaps="handled"
       nestedScrollEnabled={true}
     >
-      <ScreenEntrance>
+      <ScreenEntrance style={{ gap: 12 }}>
         {!synthetic && (
           <PremiumTabNavigation
-            accessibilityLabel="Valuation steps"
+            segmented accessibilityLabel="Valuation steps"
             items={[
               { id: 'selection', label: 'Location', icon: 'map-marker-outline' },
               { id: 'result', label: 'Valuation Result', icon: 'file-chart-outline' },
@@ -239,31 +239,36 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
 
         {/* STEP 1: SELECTION */}
         {usageLabel && <View style={sharedUsage}>
-          <Text accessibilityLiveRegion="polite" style={ScreenUI.subtitle}>{usageLabel}</Text>
+          <View style={styles.usageStatus}>
+            <Feather accessible={false} name="activity" size={14} color={P.violet} />
+            <Text accessibilityLiveRegion="polite" style={styles.usageText}>{usageLabel}</Text>
+          </View>
           {onOpenDayPass && <ScreenButton label="Premium Day Pass" variant="compact" onPress={onOpenDayPass} />}
         </View>}
 
         {estimateStep === 'selection' && (
-          <View style={[styles.card, isCompact && { padding: 14 }]}>
-            {/* Target Location Header */}
-            <View style={[styles.cardHeaderRow, stackLocationHeader && styles.locationHeaderStacked]}>
-              <View style={[styles.locationSummary, stackLocationHeader && styles.locationSummaryStacked]}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}><Feather accessible={false} name="map-pin" size={15} color={P.purple} /><Text style={styles.cardSectionLabel}>TARGET LOCATION</Text></View>
-                <Text style={styles.cardTitle}>{activeLocality}</Text>
-                <Text style={styles.cardSubtitle}>
-                  {targetLat.toFixed(4)}° N, {targetLng.toFixed(4)}° E{activeDistrict ? ` · ${activeDistrict}` : ''}
-                </Text>
+          <View>
+            <View style={styles.locationCard}>
+              <View style={styles.cardHeaderRow}>
+                <Text style={styles.locationLabel}>SELECTED LOCATION</Text>
+                <Feather accessible={false} name="map-pin" size={15} color={P.gold} />
               </View>
+              <Text style={styles.cardTitle}>{activeLocality}</Text>
+              {!!activeDistrict && <Text style={styles.locationDistrict}>{activeDistrict}</Text>}
+              <Text style={styles.locationCoords}>
+                {targetLat.toFixed(4)}° N, {targetLng.toFixed(4)}° E
+              </Text>
               <TouchableOpacity
-                style={[styles.changeLocBtn, stackLocationHeader && styles.changeLocBtnStacked]}
+                accessibilityRole="button"
+                style={styles.changeLocBtn}
                 onPress={() => setActiveTab('search')}
                 activeOpacity={0.8}
               >
+                <Feather accessible={false} name="map" size={14} color={P.gold} />
                 <Text style={styles.changeLocBtnText}>Change on Map</Text>
+                <Feather accessible={false} name="arrow-up-right" size={14} color={P.gold} />
               </TouchableOpacity>
             </View>
-
-            <View style={styles.cardDivider} />
 
             {/* Collapsible Advanced Coordinates Drawer */}
             <TouchableOpacity
@@ -271,9 +276,11 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
               style={styles.advancedDrawerToggle}
               onPress={() => setShowAdvancedCoords(!showAdvancedCoords)}
             >
+              <Feather accessible={false} name="crosshair" size={14} color={P.violet} />
               <Text style={styles.advancedDrawerText}>
-                {showAdvancedCoords ? 'Hide coordinate inputs' : 'Manual coordinate override'}
+                {showAdvancedCoords ? 'Hide coordinate inputs' : 'Enter coordinates manually'}
               </Text>
+              <Feather accessible={false} name={showAdvancedCoords ? 'chevron-up' : 'chevron-down'} size={16} color={P.secondary} />
             </TouchableOpacity>
 
             {showAdvancedCoords && (
@@ -313,7 +320,7 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
 
             {/* Primary Calculate Valuation CTA */}
             <PremiumPressable reducedMotion={reduced}
-              style={[styles.primaryActionBtn, { marginTop: 16 }, loadingEstimate && { opacity: 0.6 }]}
+              style={[styles.primaryActionBtn, { marginTop: 8 }, loadingEstimate && { opacity: 0.6 }]}
               onPress={calculate}
               disabled={loadingEstimate}
             >
@@ -332,7 +339,7 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
                   <Text style={styles.cardSubtitle}>
                     {synthetic
                       ? 'Loading local development fixtures.'
-                      : 'Identifying selected location, researching current land market information, and preparing market valuation.'}
+                      : 'Reviewing local evidence for the selected location.'}
                   </Text>
                 </View>
                 {[0, 1, 2].map((idx) => (
@@ -353,11 +360,9 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
                   <View style={styles.marketHeaderTopRow}>
                     <View style={{ flex: 1, minWidth: 0 }}>
                       <Text style={styles.marketEyebrow}>
-                        {synthetic ? 'DEVELOPMENT FIXTURE' : 'AREA ANALYTICS'}
+                        {synthetic ? 'DEVELOPMENT FIXTURE' : 'MARKET VALUATION'}
                       </Text>
-                      <Text style={styles.marketHeaderTitle}>
-                        {synthetic ? 'Synthetic Valuation' : 'Market Valuation'}
-                      </Text>
+                      {synthetic && <Text style={styles.marketHeaderTitle}>Synthetic Valuation</Text>}
                     </View>
                     {!synthetic && (
                       <TouchableOpacity
@@ -366,15 +371,15 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
                         activeOpacity={0.75}
                         accessibilityRole="button"
                       >
-                        <Feather accessible={false} name="edit-2" size={12} color={P.violet} />
+                        <Feather accessible={false} name="edit-2" size={13} color={P.gold} />
                         <Text style={styles.changeLocationChipText}>Change Location</Text>
                       </TouchableOpacity>
                     )}
                   </View>
 
                   <View style={styles.marketLocationRow}>
-                    <Feather accessible={false} name="map-pin" size={14} color="#C9A227" />
-                    <Text style={styles.marketLocationText} numberOfLines={2}>
+                    <Feather accessible={false} name="map-pin" size={14} color={P.gold} />
+                    <Text style={styles.marketLocationText}>
                       {cleanedLocationTitle}
                     </Text>
                   </View>
@@ -382,7 +387,7 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
                   <View style={styles.marketMetaBar}>
                     {!!estimate?.researchDate && (
                       <View style={styles.metaChip}>
-                        <Feather accessible={false} name="calendar" size={11} color="#74677F" />
+                        <Feather accessible={false} name="calendar" size={11} color={P.champagne} />
                         <Text style={styles.metaChipText}>{estimate.cacheStatus === 'OlderResearch' ? 'Older research · ' : 'Researched '}{estimate.researchDate}</Text>
                       </View>
                     )}
@@ -392,7 +397,7 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
                       activeOpacity={0.75}
                       accessibilityRole="button"
                     >
-                      <Feather accessible={false} name="crosshair" size={11} color="#74677F" />
+                      <Feather accessible={false} name="crosshair" size={11} color={P.champagne} />
                       <Text style={styles.metaChipText}>
                         {showCoordsDetails ? 'Hide coordinates' : 'Coordinates'}
                       </Text>
@@ -400,7 +405,7 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
                         accessible={false}
                         name={showCoordsDetails ? 'chevron-up' : 'chevron-down'}
                         size={12}
-                        color="#74677F"
+                        color={P.champagne}
                       />
                     </TouchableOpacity>
                   </View>
@@ -463,17 +468,23 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
                     ))}
 
                     <TouchableOpacity
-                      style={[styles.secondaryActionBtn, loadingEstimate && { opacity: 0.6 }, { flexDirection: 'row', gap: 8 }]}
+                      style={[styles.primaryActionBtn, loadingEstimate && { opacity: 0.6 }, { flexDirection: 'row', gap: 8 }]}
                       onPress={calculate}
                       activeOpacity={0.8}
                       disabled={loadingEstimate}
                     >
-                      <Feather accessible={false} name="refresh-cw" size={14} color={P.violet} />
-                      <Text style={styles.secondaryActionBtnText}>Refresh Market Prices</Text>
+                      <Feather accessible={false} name="refresh-cw" size={14} color="#FFFFFF" />
+                      <Text style={styles.primaryActionBtnText}>Check Again</Text>
                     </TouchableOpacity>
                   </View>
                 ) : !estimateError ? (
                   <View style={{ gap: 10 }}>
+                    {!estimate?.landLens && !estimate?.categories.length && (
+                      <View style={styles.nearbyEmptyBox}>
+                        <Feather accessible={false} name="bar-chart-2" size={16} color={P.secondary} />
+                        <Text style={styles.nearbyEmptyText}>No valuation available for this location.</Text>
+                      </View>
+                    )}
                     {!estimate?.landLens && estimate?.categories.map((row) => (
                       <LandValuationCard
                         key={row.category}
@@ -697,16 +708,15 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
                 </View>
               </View>
 
-              <Text style={styles.nearbyNoticeText}>
-                Advertised asking prices from active listings near this location. These represent owner/broker expectations and are distinct from verified statutory registrations.
-              </Text>
-
               {loadingNearbyAsks ? (
                 <ActivityIndicator accessibilityLabel="Loading nearby property listings" color={P.violet} />
               ) : nearbyAskingError ? (
                 <Text accessibilityRole="alert" style={styles.nearbyEmptyText}>{nearbyAskingError}</Text>
               ) : nearbyAskingListings.length > 0 ? (
                 <View style={styles.nearbyListingsGrid}>
+                  <Text style={styles.nearbyNoticeText}>
+                    Listing prices reflect seller expectations. Registered sale prices may differ.
+                  </Text>
                   {nearbyAskingListings.map((listing) => (
                     <TouchableOpacity
                       key={listing.id}
@@ -747,19 +757,14 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
                 </View>
               ) : (
                 <View style={styles.nearbyEmptyBox}>
-                  <Feather name="info" size={18} color="#94A3B8" style={{ marginBottom: 6 }} />
+                  <Feather accessible={false} name="map-pin" size={16} color={P.secondary} />
                   <Text style={styles.nearbyEmptyText}>
-                    No published listings were found within the search radius of this pin.
+                    No nearby listings found.
                   </Text>
                 </View>
               )}
             </View>}
 
-            {!synthetic && !loadingEstimate && (
-              <TouchableOpacity style={styles.secondaryActionBtn} onPress={() => setEstimateStep('selection')} activeOpacity={0.8}>
-                <Text style={styles.secondaryActionBtnText}>Change Location</Text>
-              </TouchableOpacity>
-            )}
           </>
         )}
       </ScreenEntrance>
@@ -769,6 +774,8 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
 
 const styles = withScreenStyles({
   liveRate: { color: P.violet, fontSize: 30, lineHeight: 40, fontWeight: '800' },
+  usageStatus: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
+  usageText: { flexShrink: 1, color: P.secondary, fontSize: 12, lineHeight: 18 },
   scrollBody: {
     width: '100%',
     maxWidth: 960,
@@ -776,22 +783,13 @@ const styles = withScreenStyles({
     padding: 20,
     gap: 18,
   },
-  card: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 8,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: '#E9D5FF',
-    shadowColor: '#240046',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 6,
-    elevation: 2,
+  locationCard: {
+    backgroundColor: P.violet, borderRadius: 12, paddingHorizontal: 14,
+    paddingTop: 16, paddingBottom: 4, marginBottom: 8,
   },
-  locationHeaderStacked: { flexDirection: 'column', alignItems: 'stretch' },
-  locationSummary: { flex: 1, minWidth: 0 },
-  locationSummaryStacked: { flex: 0, width: '100%' },
-  changeLocBtnStacked: { alignSelf: 'flex-start', maxWidth: '100%' },
+  locationLabel: { flexShrink: 1, color: P.gold, fontSize: 12, fontWeight: '500' },
+  locationDistrict: { color: '#E2D6ED', fontSize: 13, marginTop: 8 },
+  locationCoords: { color: '#C7B6DA', fontSize: 12, marginTop: 5, fontVariant: ['tabular-nums'] },
   cardHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -804,34 +802,17 @@ const styles = withScreenStyles({
     letterSpacing: 0.5,
     marginBottom: 4,
   },
-  cardDivider: {
-    height: 1,
-    backgroundColor: '#F1F5F9',
-    marginVertical: 14,
-  },
-  cardTitle: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: '#0F172A',
-  },
+  cardTitle: { fontSize: 17, lineHeight: 24, fontWeight: '700', color: '#FFFFFF', marginTop: 14 },
   cardSubtitle: {
     fontSize: 12,
     color: '#64748B',
     marginTop: 2,
   },
   changeLocBtn: {
-    backgroundColor: '#FAF5FF',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#E9D5FF',
+    flexDirection: 'row', alignItems: 'center', gap: 9, marginTop: 15, minHeight: 48,
+    borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.2)',
   },
-  changeLocBtnText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#240046',
-  },
+  changeLocBtnText: { flex: 1, fontSize: 13, fontWeight: '500', color: '#FFFFFF' },
   usageGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -1091,15 +1072,14 @@ const styles = withScreenStyles({
   nearbySectionCard: {
     backgroundColor: '#FFFFFF',
     borderRadius: 14,
-    padding: 18,
+    padding: 16,
     borderWidth: 1,
     borderColor: '#E8E2EC',
     shadowColor: '#240046',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
+    shadowOpacity: 0.025,
     shadowRadius: 8,
-    elevation: 2,
-    marginTop: 6,
+    elevation: 1,
   },
   nearbySectionHeader: {
     flexDirection: 'row',
@@ -1107,26 +1087,26 @@ const styles = withScreenStyles({
     alignItems: 'center',
     flexWrap: 'wrap',
     gap: 8,
-    marginBottom: 6,
+    marginBottom: 12,
   },
   nearbySectionTitle: {
-    fontSize: 15,
-    fontWeight: '800',
+    flexShrink: 1, fontSize: 15,
+    fontWeight: '700',
     color: '#240046',
     letterSpacing: -0.2,
   },
   advertisedBadge: {
-    backgroundColor: '#FEF3C7',
+    backgroundColor: '#FFF8E6',
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 6,
     borderWidth: 1,
-    borderColor: '#FDE68A',
+    borderColor: '#F1DFB4',
   },
   advertisedBadgeText: {
     fontSize: 10,
     fontWeight: '700',
-    color: '#B45309',
+    color: '#805B12',
     textTransform: 'uppercase',
     letterSpacing: 0.4,
   },
@@ -1210,16 +1190,16 @@ const styles = withScreenStyles({
     color: '#5A189A',
   },
   nearbyEmptyBox: {
-    padding: 20,
+    padding: 16, flexDirection: 'row', justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#F8FAFC',
+    backgroundColor: '#F8F7FB',
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: '#E8E0EF',
     gap: 8,
   },
   nearbyEmptyText: {
-    fontSize: 12,
+    flexShrink: 1, fontSize: 12,
     lineHeight: 18,
     color: '#64748B',
     textAlign: 'center',
@@ -1238,8 +1218,8 @@ const styles = withScreenStyles({
   },
   skeletonCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 18,
+    borderRadius: 14,
+    padding: 16,
     borderWidth: 1,
     borderColor: P.border,
   },
@@ -1271,7 +1251,7 @@ const styles = withScreenStyles({
   },
   calculatorCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 16,
+    borderRadius: 14,
     padding: 16,
     borderWidth: 1,
     borderColor: P.border,
@@ -1335,23 +1315,23 @@ const styles = withScreenStyles({
     gap: 10,
   },
   marketHeaderCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 18,
+    backgroundColor: P.violet,
+    borderRadius: 14,
     padding: 16,
     borderWidth: 1,
-    borderColor: '#E8E0EF',
+    borderColor: P.violet,
     borderTopWidth: 2,
-    borderTopColor: '#C9A227',
+    borderTopColor: P.gold,
     shadowColor: '#240046',
     shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.06,
+    shadowOpacity: 0.025,
     shadowRadius: 10,
-    elevation: 2,
+    elevation: 1,
     gap: 10,
   },
   marketHeaderTopRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'space-between',
     flexWrap: 'wrap',
     gap: 10,
@@ -1360,12 +1340,12 @@ const styles = withScreenStyles({
     fontSize: 10,
     fontWeight: '700',
     letterSpacing: 0.9,
-    color: '#C9A227',
+    color: P.gold,
   },
   marketHeaderTitle: {
     fontSize: 22,
     fontWeight: '800',
-    color: '#240046',
+    color: '#FFFFFF',
     marginTop: 2,
   },
   changeLocationChip: {
@@ -1374,15 +1354,15 @@ const styles = withScreenStyles({
     gap: 5,
     paddingHorizontal: 11,
     paddingVertical: 7,
-    borderRadius: 999,
-    backgroundColor: '#F7F5FA',
+    borderRadius: 10,
+    backgroundColor: 'rgba(255,255,255,0.09)',
     borderWidth: 1,
-    borderColor: '#E8E0EF',
+    borderColor: 'rgba(255,255,255,0.22)',
   },
   changeLocationChipText: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#240046',
+    color: '#FFFFFF',
   },
   marketLocationRow: {
     flexDirection: 'row',
@@ -1391,9 +1371,9 @@ const styles = withScreenStyles({
   },
   marketLocationText: {
     flex: 1,
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#240046',
+    fontSize: 20, lineHeight: 26,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
   marketMetaBar: {
     flexDirection: 'row',
@@ -1407,18 +1387,18 @@ const styles = withScreenStyles({
     paddingHorizontal: 9,
     paddingVertical: 5,
     borderRadius: 999,
-    backgroundColor: '#F7F5FA',
+    backgroundColor: 'rgba(255,255,255,0.09)',
     borderWidth: 1,
-    borderColor: '#E8E0EF',
+    borderColor: 'rgba(255,255,255,0.22)',
   },
   metaChipText: {
     fontSize: 11,
     fontWeight: '600',
-    color: '#74677F',
+    color: '#E2D6ED',
   },
   coordsDetailText: {
     fontSize: 11,
-    color: '#74677F',
+    color: '#E2D6ED',
     fontVariant: ['tabular-nums'],
   },
   errorBannerCard: {
@@ -1503,10 +1483,10 @@ const styles = withScreenStyles({
     marginTop: 4,
   },
 }, {
-  card: ScreenUI.card, cardHeaderRow: { flexWrap: 'wrap', gap: 14 }, cardTitle: { color: P.text, fontSize: 20, lineHeight: 28 }, cardSubtitle: { ...ScreenUI.subtitle, marginTop: 5 }, cardSectionLabel: { ...ScreenUI.section, marginBottom: 4 }, cardDivider: { backgroundColor: P.border, marginVertical: 22 },
-  changeLocBtn: ScreenUI.secondary, changeLocBtnText: ScreenUI.secondaryText,
-  advancedDrawerToggle: { minHeight: 46, paddingVertical: 12, borderColor: P.border }, advancedDrawerText: { color: P.purple, fontSize: 13 }, advancedDrawerContent: { backgroundColor: P.lavender, borderRadius: 14, padding: 14 }, coordInputsRow: { flexWrap: 'wrap', gap: 12 }, coordTextInput: ScreenUI.input, applyCoordBtn: ScreenUI.secondary, applyCoordBtnText: ScreenUI.secondaryText,
-  primaryActionBtn: ScreenUI.primary, primaryActionBtnText: ScreenUI.primaryText, secondaryActionBtn: ScreenUI.secondary, secondaryActionBtnText: ScreenUI.secondaryText,
+  cardSubtitle: { ...ScreenUI.subtitle, marginTop: 5 },
+  cardSectionLabel: { ...ScreenUI.section, marginBottom: 4 },
+  advancedDrawerToggle: { minHeight: 44, marginTop: 0, flexDirection: 'row', gap: 8 }, advancedDrawerText: { flex: 1, color: P.violet, fontSize: 13, fontWeight: '500' }, advancedDrawerContent: { backgroundColor: P.lavender, borderRadius: 14, padding: 14 }, coordInputsRow: { flexWrap: 'wrap', gap: 12 }, coordTextInput: ScreenUI.input, applyCoordBtn: ScreenUI.secondary, applyCoordBtnText: ScreenUI.secondaryText,
+  primaryActionBtn: { ...ScreenUI.primary, minHeight: 48, paddingVertical: 10 }, primaryActionBtnText: { ...ScreenUI.primaryText, flexShrink: 1 }, secondaryActionBtn: ScreenUI.secondary, secondaryActionBtnText: ScreenUI.secondaryText,
   valuationHeroCard: { ...ScreenUI.card, borderTopWidth: 2, borderTopColor: P.gold }, valLocalityTitle: { color: P.text, fontSize: 20 }, estimatedRangeBanner: { flexWrap: 'wrap', gap: 12, borderRadius: 14, backgroundColor: P.lavender, borderColor: P.border }, insufficientDataCard: { ...ScreenUI.card, borderLeftWidth: 2, borderLeftColor: P.gold }, loadingCard: ScreenUI.card,
 });
 

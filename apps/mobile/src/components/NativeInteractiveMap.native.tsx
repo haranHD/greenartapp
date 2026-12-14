@@ -140,12 +140,12 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
       padding: 2px;
       display: flex;
       gap: 3px;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.14);
+      box-shadow: 0 1px 4px rgba(36,0,70,0.08);
     }
     .mode-btn {
       border: none;
       background: transparent;
-      padding: 5px 10px;
+      padding: 7px 9px;
       border-radius: 8px;
       font-size: 12px;
       line-height: 16px;
@@ -157,7 +157,7 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
     .mode-btn.active {
       background: #240046;
       color: #FFFFFF;
-      box-shadow: 0 1px 3px rgba(36, 0, 70, 0.3);
+      box-shadow: none;
     }
 
     /* Luxury Pin for Leaflet Fallback */

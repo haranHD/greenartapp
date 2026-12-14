@@ -1,3 +1,4 @@
+import { sellerDismissal } from '../services/sellerDismissal';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { SellerStatus, SellerStatusDto } from '@greenart/shared-types';
@@ -24,4 +25,22 @@ test('pending, suspended and absent applications do not display decisions', () =
   assert.equal(sellerNotice(), null);
   assert.equal(sellerNotice(review(SellerStatus.PendingReview)), null);
   assert.equal(sellerNotice({ ...review(SellerStatus.Approved), status: SellerStatus.Suspended }), null);
+});
+
+test('Got it survives reopening and only dismisses that user and review', () => {
+  const saved = new Map<string, string>();
+  const localStorage = {
+    getItem: (key: string) => saved.get(key),
+    setItem: (key: string, value: string) => saved.set(key, value),
+  };
+  Object.assign(globalThis, { window: { localStorage } });
+  try {
+    assert.equal(sellerDismissal('a', 'review-1').isDismissed(), false);
+    sellerDismissal('a', 'review-1').dismiss();
+    assert.equal(sellerDismissal('a', 'review-1').isDismissed(), true);
+    assert.equal(sellerDismissal('b', 'review-1').isDismissed(), false);
+    assert.equal(sellerDismissal('a', 'review-2').isDismissed(), false);
+  } finally {
+    Reflect.deleteProperty(globalThis, 'window');
+  }
 });

@@ -28,10 +28,11 @@ interface NavigationProps<Id extends string> {
   activeTab: Id;
   onTabChange: (id: Id) => void;
   accessibilityLabel: string;
+  segmented?: boolean;
 }
 
 export function PremiumTabNavigation<Id extends string>({
-  items, activeTab, onTabChange, accessibilityLabel,
+  items, activeTab, onTabChange, accessibilityLabel, segmented = false,
 }: NavigationProps<Id>) {
   const { reduced } = useReducedMotion();
   const { fontScale } = useWindowDimensions();
@@ -112,6 +113,8 @@ export function PremiumTabNavigation<Id extends string>({
             } as const : {})}
             style={({ pressed }) => [
               styles.tab,
+              segmented && styles.segment,
+              segmented && selected && styles.activeSegment,
               scrollable ? { width: tabWidth } : styles.equalWidth,
               item.disabled && styles.disabled,
               pressed && styles.pressed,
@@ -133,7 +136,7 @@ export function PremiumTabNavigation<Id extends string>({
   );
 
   return (
-    <View accessibilityRole="tablist" accessibilityLabel={accessibilityLabel} style={styles.surface}>
+    <View accessibilityRole="tablist" accessibilityLabel={accessibilityLabel} style={[styles.surface, segmented && styles.segmentSurface]}>
       <View onLayout={event => setViewportWidth(event.nativeEvent.layout.width)}>
         {scrollable ? (
           <ScrollView ref={scrollRef} horizontal showsHorizontalScrollIndicator={false} nestedScrollEnabled>
@@ -189,6 +192,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 9,
   },
+  segmentSurface: { borderRadius: 14, paddingHorizontal: 5, paddingVertical: 5 },
+  segment: { borderRadius: 10, justifyContent: 'center', paddingBottom: 5, minHeight: 52 },
+  activeSegment: { backgroundColor: '#F5F1F8' },
   row: { flexDirection: 'row', gap, position: 'relative' },
   tab: { minWidth: 44, minHeight: 48, position: 'relative', justifyContent: 'flex-start', paddingBottom: 10 },
   equalWidth: { flex: 1 },

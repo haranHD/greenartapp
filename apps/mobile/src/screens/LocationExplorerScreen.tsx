@@ -110,10 +110,11 @@ export const LocationExplorerScreen: React.FC<LocationExplorerScreenProps> = ({
     >
       <ScreenEntrance style={styles.layout}>
         <View style={styles.header}>
-          <Text style={styles.title}>Select Location</Text>
+          <Text style={styles.title}>Location Explorer</Text>
           {userDeviceLocation && <Text style={styles.gpsStatus}>GPS Active</Text>}
         </View>
-        <View style={styles.search}>
+        <Text style={styles.subtitle}>Search for an address or place a pin on the map.</Text>
+        <View>
           <View style={[styles.searchBarBox, searchFocused && { borderColor: '#240046' }]}>
             <Feather accessible={false} name="search" size={18} color="#817889" />
             <TextInput
@@ -123,7 +124,7 @@ export const LocationExplorerScreen: React.FC<LocationExplorerScreenProps> = ({
               onFocus={() => setSearchFocused(true)}
               onBlur={() => setSearchFocused(false)}
               placeholder="Search locality or address"
-              placeholderTextColor="#817889"
+              placeholderTextColor="#90869B"
               value={searchTabQuery}
               onChangeText={setSearchTabQuery}
               onSubmitEditing={() => onLocateAddress && onLocateAddress(searchTabQuery)}
@@ -144,9 +145,9 @@ export const LocationExplorerScreen: React.FC<LocationExplorerScreenProps> = ({
               {isLocatingAddress ? (
                 <ActivityIndicator size="small" color="#FFFFFF" />
               ) : compactSearch ? (
-                <Feather name="arrow-right" color="#FFFFFF" size={18} />
+                <Feather name="arrow-right" color={searchTabQuery.trim() ? '#FFFFFF' : '#70647E'} size={18} />
               ) : (
-                <Text style={styles.locateBtnText}>Move Pin</Text>
+                <Text style={[styles.locateBtnText, !searchTabQuery.trim() && { color: '#70647E' }]}>Move Pin</Text>
               )}
             </TouchableOpacity>
           </View>
@@ -286,79 +287,74 @@ export const LocationExplorerScreen: React.FC<LocationExplorerScreenProps> = ({
           </ScrollView>}
         </View>
 
-        <View
-          style={[styles.map, isMapExpanded && { minHeight: Math.max(360, height * 0.72) }]}
-          onLayout={({ nativeEvent }) => setMapHeight(Math.round(nativeEvent.layout.height))}
-        >
-          <View style={StyleSheet.absoluteFill}>
-            <NativeInteractiveMap
-              targetLat={targetLat}
-              targetLng={targetLng}
-              mapZoom={mapZoom}
-              activeLocality={activeLocality}
-              records={records}
-              userLocation={userDeviceLocation}
-              height={mapHeight}
-              circleRadius={bufferMeters}
-              onSelectLocation={(lat, lng) => handleSelectCoordinates(lat, lng, 'Map Pin')}
-            />
-          </View>
-          <View style={styles.controls}>
-            <TouchableOpacity
-              accessibilityRole="button" accessibilityState={{ expanded: isMapExpanded }}
-              accessibilityLabel={isMapExpanded ? 'Collapse map' : 'Expand map'}
-              style={styles.touch}
-              onPress={() => setIsMapExpanded(!isMapExpanded)}
-              activeOpacity={0.8}
-            >
-              <View style={styles.icon}>
-                <Feather name={isMapExpanded ? 'minimize-2' : 'maximize-2'} size={18} color="#240046" />
-              </View>
-            </TouchableOpacity>
-            <TouchableOpacity
-              accessibilityRole="button" accessibilityLabel="Use My Current Location"
-              accessibilityState={{ busy: isLocating }}
-              style={styles.touch}
-              onPress={onUseCurrentLocation}
-              disabled={isLocating}
-              activeOpacity={0.75}
-            >
-              <View style={styles.icon}>
-                {isLocating ? <ActivityIndicator size="small" color="#240046" /> :
-                  <Feather name="crosshair" size={20} color="#240046" />}
-              </View>
-            </TouchableOpacity>
-          </View>
-        </View>
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Use My Current Location"
+          accessibilityState={{ busy: isLocating }} style={styles.currentLocation}
+          onPress={onUseCurrentLocation} disabled={isLocating} activeOpacity={0.75}>
+          {isLocating ? <ActivityIndicator size="small" color="#240046" /> :
+            <Feather name="crosshair" size={16} color="#240046" />}
+          <Text style={styles.label}>Use My Current Location</Text>
+        </TouchableOpacity>
 
-        <View style={styles.panel}>
-          <View style={styles.row}>
-            <Feather name="map-pin" size={14} color="#240046" />
-            <Text style={styles.label}>Selected Location</Text>
-            <Text style={styles.meta}>{bufferMeters} m buffer · {pinRecordsWithin1km} Comp{pinRecordsWithin1km === 1 ? '' : 's'}</Text>
+        <View style={styles.mapCard}>
+          <View style={styles.panel}>
+            <View style={styles.row}>
+              <Feather name="map-pin" size={14} color="#A57A19" />
+              <Text style={styles.label}>Selected location</Text>
+              <Text style={styles.meta}>{bufferMeters} m buffer · {pinRecordsWithin1km} Comp{pinRecordsWithin1km === 1 ? '' : 's'}</Text>
+            </View>
+            <Text style={styles.name}>{activeLocality}</Text>
+            {district && <Text style={styles.district}>{district}</Text>}
+            <View style={styles.row}>
+              <Text style={styles.meta}>{targetLat.toFixed(4)}° N, {targetLng.toFixed(4)}° E</Text>
+              <Text style={styles.meta}>{currentUsageObj.label}</Text>
+            </View>
           </View>
-          <Text style={styles.name}>{activeLocality}</Text>
-          {district && <Text style={styles.district}>{district}</Text>}
-          <View style={styles.row}>
-            <Text style={styles.meta}>{targetLat.toFixed(4)}° N, {targetLng.toFixed(4)}° E</Text>
-            <Text style={styles.meta}>{currentUsageObj.label}</Text>
-          </View>
-          {/* Primary CTA */}
-          <PremiumPressable reducedMotion={reduced}
-            style={styles.primaryFindBtn}
-            onPress={() => executeCalculation(targetLat, targetLng, landUsage)}
-            disabled={loadingEstimate}
+          <View
+            style={[styles.map, isMapExpanded && { minHeight: Math.max(360, height * 0.72) }]}
+            onLayout={({ nativeEvent }) => setMapHeight(Math.round(nativeEvent.layout.height))}
           >
-            {loadingEstimate ? (
-              <ActivityIndicator color="#FFFFFF" size="small" />
-            ) : (
-              <>
-                <Text style={styles.primaryFindBtnText}>Find Land Value</Text>
-                <Feather name="arrow-right" size={17} color="#D4AF37" />
-              </>
-            )}
-          </PremiumPressable>
+            <View style={StyleSheet.absoluteFill}>
+              <NativeInteractiveMap
+                targetLat={targetLat}
+                targetLng={targetLng}
+                mapZoom={mapZoom}
+                activeLocality={activeLocality}
+                records={records}
+                userLocation={userDeviceLocation}
+                height={mapHeight}
+                circleRadius={bufferMeters}
+                onSelectLocation={(lat, lng) => handleSelectCoordinates(lat, lng, 'Map Pin')}
+              />
+            </View>
+            <View style={styles.controls}>
+              <TouchableOpacity
+                accessibilityRole="button" accessibilityState={{ expanded: isMapExpanded }}
+                accessibilityLabel={isMapExpanded ? 'Collapse map' : 'Expand map'}
+                style={styles.touch}
+                onPress={() => setIsMapExpanded(!isMapExpanded)}
+                activeOpacity={0.8}
+              >
+                <View style={styles.icon}>
+                  <Feather name={isMapExpanded ? 'minimize-2' : 'maximize-2'} size={18} color="#240046" />
+                </View>
+              </TouchableOpacity>
+            </View>
+          </View>
         </View>
+        <PremiumPressable reducedMotion={reduced}
+          style={styles.primaryFindBtn}
+          onPress={() => executeCalculation(targetLat, targetLng, landUsage)}
+          disabled={loadingEstimate}
+        >
+          {loadingEstimate ? (
+            <ActivityIndicator color="#FFFFFF" size="small" />
+          ) : (
+            <>
+              <Text style={styles.primaryFindBtnText}>Find Land Value</Text>
+              <Feather name="arrow-right" size={17} color="#D4AF37" />
+            </>
+          )}
+        </PremiumPressable>
       </ScreenEntrance>
     </ScrollView>
   );
@@ -367,18 +363,21 @@ export const LocationExplorerScreen: React.FC<LocationExplorerScreenProps> = ({
 const styles = StyleSheet.create({
   scrollView: { flex: 1, backgroundColor: '#F8F8FA' },
   scrollBody: { flexGrow: 1, width: '100%', maxWidth: 960, alignSelf: 'center' },
-  layout: { flexGrow: 1, gap: 0 },
-  header: { minHeight: 56, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  title: { fontSize: 21, fontWeight: '600', color: '#21142B' },
+  layout: { padding: 16, gap: 12 },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
+  title: { flexShrink: 1, fontSize: 24, lineHeight: 31, fontWeight: '700', color: '#240046', letterSpacing: -0.5 },
+  subtitle: { marginTop: -8, fontSize: 13, lineHeight: 19, color: '#645B6C' },
   gpsStatus: { fontSize: 11, color: '#047857', fontWeight: '600' },
-  search: { paddingHorizontal: 16, paddingBottom: 12 },
+  currentLocation: { alignSelf: 'flex-start', minHeight: 44, paddingHorizontal: 13, borderRadius: 12,
+    flexDirection: 'row', gap: 8, alignItems: 'center', borderWidth: 1, borderColor: '#DDD0E8', backgroundColor: '#FFFFFF' },
+  mapCard: { backgroundColor: '#FFFFFF', borderRadius: 14, borderWidth: 1, borderColor: '#E5E0E9', overflow: 'hidden' },
   searchBarBox: {
-    minHeight: 48, paddingLeft: 14, paddingRight: 5, gap: 7, flexDirection: 'row', alignItems: 'center',
-    backgroundColor: '#F6F5F8', borderWidth: 1, borderColor: '#E5E0E9', borderRadius: 11,
+    minHeight: 50, paddingLeft: 12, paddingRight: 5, gap: 7, flexDirection: 'row', alignItems: 'center',
+    backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E5E0E9', borderRadius: 13,
   },
   searchBarInput: { flex: 1, minWidth: 0, fontSize: 14, color: '#21142B', padding: 0 },
   locateBtn: { minWidth: 36, minHeight: 36, paddingHorizontal: 9, borderRadius: 8, backgroundColor: '#240046', alignItems: 'center', justifyContent: 'center' },
-  locateBtnDisabled: { backgroundColor: '#93899E' },
+  locateBtnDisabled: { backgroundColor: '#F2EEF6' },
   locateBtnText: { color: '#FFFFFF', fontSize: 12, fontWeight: '600' },
   addressStatusBanner: {
     marginTop: 8,
@@ -520,7 +519,7 @@ const styles = StyleSheet.create({
     color: '#817889',
     textAlign: 'center',
   },
-  map: { flexGrow: 1, minHeight: 200, backgroundColor: '#E5E0E9', overflow: 'hidden' },
+  map: { minHeight: 260, backgroundColor: '#E5E0E9', overflow: 'hidden' },
   controls: { position: 'absolute', left: 8, bottom: 46 },
   touch: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
   icon: {
@@ -528,14 +527,14 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF', borderRadius: 10, borderColor: '#E5E0E9', borderWidth: 1,
     shadowColor: '#21142B', shadowOffset: { width: 0, height: 1 }, shadowRadius: 3, shadowOpacity: 0.1, elevation: 2,
   },
-  panel: { backgroundColor: '#FFFFFF', borderTopLeftRadius: 16, borderTopRightRadius: 16, paddingHorizontal: 16, paddingVertical: 12, gap: 2 },
+  panel: { backgroundColor: '#FFFFFF', padding: 14, gap: 4 },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 6 },
-  label: { flexGrow: 1, fontSize: 12, color: '#240046', fontWeight: '600' },
+  label: { flexShrink: 1, fontSize: 12, color: '#240046', fontWeight: '600' },
   name: { fontSize: 18, fontWeight: '600', color: '#21142B' },
   district: { fontSize: 13, color: '#645B6C' },
   meta: { fontSize: 12, color: '#756B7D' },
   primaryFindBtn: {
-    marginTop: 10, minHeight: 48, borderRadius: 10, backgroundColor: '#240046',
+    minHeight: 48, borderRadius: 12, backgroundColor: '#240046',
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
   },
   primaryFindBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '600' },

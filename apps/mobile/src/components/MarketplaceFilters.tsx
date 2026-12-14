@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ComponentProps } from 'react';
-import { Animated, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Animated, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Feather from '@expo/vector-icons/Feather';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
@@ -57,14 +57,25 @@ function FilterChoice({ label, group, selected, reduced, icon, onPress }: Filter
   const borderColor = selection.interpolate({ inputRange: [0, 1], outputRange: [palette.border, palette.gold] });
   const labelColor = selection.interpolate({ inputRange: [0, 1], outputRange: [palette.muted, palette.surface] });
 
+  if (icon) {
+    return (
+      <PremiumPressable reducedMotion={reduced} onPress={onPress}
+        accessibilityLabel={`${group}: ${label}`} accessibilityState={{ selected }}
+        containerStyle={styles.usageCell} style={styles.usageButton}>
+        <View style={[styles.usageCard, selected && styles.usageActive]}>
+          <MaterialCommunityIcons accessible={false} name={icon} size={24} color={selected ? '#D4AF37' : palette.violet} />
+        </View>
+        {selected && <View style={styles.usageIndicator} />}
+      </PremiumPressable>
+    );
+  }
+
   return (
     <PremiumPressable reducedMotion={reduced} onPress={onPress}
       accessibilityLabel={`${group}: ${label}`} accessibilityState={{ selected }}
-      containerStyle={icon ? styles.usageCell : undefined}
-      style={icon ? styles.usageButton : styles.districtButton}>
-      <Animated.View style={[icon ? styles.usageCard : styles.chip, { backgroundColor, borderColor }]}>
-        {icon && <MaterialCommunityIcons accessible={false} name={icon} size={21} color={selected ? palette.gold : palette.violet} />}
-        <Animated.Text style={[icon ? styles.usageLabel : styles.chipLabel, {
+      style={styles.districtButton}>
+      <Animated.View style={[styles.chip, { backgroundColor, borderColor }]}>
+        <Animated.Text style={[styles.chipLabel, {
           color: labelColor,
           fontFamily: fontForWeight('500', containsTamil(label)),
         }]}>{label}</Animated.Text>
@@ -83,7 +94,6 @@ interface MarketplaceFiltersProps {
 }
 
 export function MarketplaceFilters({ districts, district, usage, resultCount, onDistrictChange, onUsageChange }: MarketplaceFiltersProps) {
-  const { width, fontScale } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const { reduced } = useReducedMotion();
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -100,9 +110,7 @@ export function MarketplaceFilters({ districts, district, usage, resultCount, on
   const allDistricts = [...knownDistricts.values()].slice(1).sort((first, second) => first.localeCompare(second, 'en-IN'));
   const search = query.trim().toLowerCase();
   const matchingDistricts = ['All', ...allDistricts].filter(name => name.toLowerCase().includes(search));
-  const usageRows = width / fontScale < 350
-    ? [usageOptions.slice(0, 2), usageOptions.slice(2)]
-    : [usageOptions];
+  const usageLabel = usageOptions.find(option => option.value === usage)?.label;
 
   const closeSheet = () => {
     Keyboard.dismiss();
@@ -141,15 +149,16 @@ export function MarketplaceFilters({ districts, district, usage, resultCount, on
       </View>
 
       <View style={styles.usageSection}>
-        <Text style={styles.sectionLabel}>Land usage</Text>
-        {usageRows.map(row => (
-          <View key={row[0].value} style={styles.usageRow}>
-            {row.map(option => (
-              <FilterChoice key={option.value} group="Land usage" label={option.label} icon={option.icon}
-                selected={usage === option.value} reduced={reduced} onPress={() => onUsageChange(option.value)} />
-            ))}
-          </View>
-        ))}
+        <Text style={styles.sectionLabel} numberOfLines={1}>
+          Land usage<Text style={styles.usageLabel}>{`  ·  ${usageLabel}`}</Text>
+        </Text>
+        <ScrollView horizontal={true} showsHorizontalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled" contentContainerStyle={styles.usageRow}>
+          {usageOptions.map(option => (
+            <FilterChoice key={option.value} group="Land usage" label={option.label} icon={option.icon}
+              selected={usage === option.value} reduced={reduced} onPress={() => onUsageChange(option.value)} />
+          ))}
+        </ScrollView>
       </View>
 
       <View style={styles.results} accessibilityLiveRegion="polite">
@@ -203,11 +212,13 @@ const styles = StyleSheet.create({
   chip: { minHeight: 38, paddingHorizontal: 12, paddingVertical: 7, borderWidth: 1, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
   chipLabel: { fontSize: 13, lineHeight: 19 },
   usageSection: { gap: 8, marginTop: 4 },
-  usageRow: { flexDirection: 'row', gap: 6 },
-  usageCell: { flex: 1, minWidth: 0 },
-  usageButton: { flex: 1 },
-  usageCard: { flex: 1, minHeight: 72, paddingVertical: 9, paddingHorizontal: 3, borderWidth: 1, borderRadius: 16, alignItems: 'center', justifyContent: 'center', gap: 6 },
-  usageLabel: { maxWidth: '100%', fontSize: 11, lineHeight: 16, textAlign: 'center' },
+  usageRow: { flexGrow: 1, flexDirection: 'row', flexWrap: 'nowrap', justifyContent: 'space-between', gap: 12 },
+  usageCell: { flexShrink: 0 },
+  usageButton: { alignItems: 'center', height: 57, gap: 4 },
+  usageCard: { width: 50, height: 50, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F5F1F8' },
+  usageActive: { backgroundColor: palette.violet },
+  usageIndicator: { width: 14, height: 3, borderRadius: 2, backgroundColor: '#D4AF37' },
+  usageLabel: { fontWeight: '700' },
   results: { flexDirection: 'row', alignItems: 'center', gap: 8, borderTopWidth: 1, borderColor: palette.border, marginTop: 12, paddingVertical: 11 },
   indicator: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#539A6C' },
   emptyIndicator: { backgroundColor: '#AAA0B5' },
