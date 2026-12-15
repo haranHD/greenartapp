@@ -1,3 +1,4 @@
+import { MembershipManagement } from './components/MembershipManagement';
 import { PremiumManagement } from './components/PremiumManagement';
 import { UsageMonetizationView } from './components/UsageMonetizationView';
 import React, { useState, useEffect, useRef } from 'react';
@@ -154,6 +155,7 @@ type TabView =
   | 'providers'
   | 'methodology'
   | 'app-versions'
+  | 'memberships'
   | 'monetization'
   | 'settings';
 
@@ -169,7 +171,7 @@ export const App = () => {
       const pathSlug = window.location.pathname.replace(/^\/+/, '').split('/')[0];
       const hash = window.location.hash.replace('#', '');
       const candidate = (hash || pathSlug) as TabView;
-      const allowed: TabView[] = ['dashboard', 'users', 'valuations', 'marketplace', 'sellers', 'enquiries', 'audit', 'documents', 'records', 'methodology', 'app-versions', 'monetization', 'settings'];
+      const allowed: TabView[] = ['dashboard', 'users', 'valuations', 'marketplace', 'sellers', 'enquiries', 'audit', 'documents', 'records', 'methodology', 'app-versions', 'monetization', 'memberships', 'settings'];
       if (allowed.includes(candidate)) return candidate;
       if (['surveys', 'price-research', 'explorer', 'statewide'].includes(candidate)) return 'valuations';
       if (candidate === 'import') return 'records';
@@ -887,6 +889,7 @@ export const App = () => {
   }
 
   const activePageTitle =
+    activeTab === 'memberships' ? 'Membership Management' :
     activeTab === 'monetization' ? 'Usage & Monetization' :
     activeTab === 'app-versions' ? 'App Version Management' :
     activeTab === 'valuations' ? 'Valuation Database' :
@@ -910,7 +913,7 @@ export const App = () => {
   const activeSectionGroup =
     activeTab === 'valuations' || activeTab === 'price-research' || activeTab === 'surveys' || activeTab === 'explorer' || activeTab === 'records' || activeTab === 'import'
       ? 'Market Intelligence'
-      : activeTab === 'monetization' || activeTab === 'app-versions' || activeTab === 'audit' || activeTab === 'statewide' || activeTab === 'providers' || activeTab === 'methodology' || activeTab === 'settings'
+      : activeTab === 'memberships' || activeTab === 'monetization' || activeTab === 'app-versions' || activeTab === 'audit' || activeTab === 'statewide' || activeTab === 'providers' || activeTab === 'methodology' || activeTab === 'settings'
         ? 'System'
         : 'Workspace';
 
@@ -1043,6 +1046,11 @@ export const App = () => {
             <span className="nav-label">Valuation Rules</span>
           </button>
 
+          <button className={`nav-item ${activeTab === 'memberships' ? 'active' : ''}`}
+            aria-current={activeTab === 'memberships' ? 'page' : undefined}
+            title="Membership Management" onClick={() => setActiveTab('memberships')}>
+            <Icons.Providers /><span className="nav-label">Membership Management</span>
+          </button>
           <button className={`nav-item ${activeTab === 'monetization' ? 'active' : ''}`}
             aria-current={activeTab === 'monetization' ? 'page' : undefined}
             title="Usage & Monetization" onClick={() => setActiveTab('monetization')}>
@@ -2633,6 +2641,7 @@ export const App = () => {
 
 
           {activeTab === 'app-versions' && <AppVersionManagementView />}
+          {activeTab === 'memberships' && <MembershipManagement />}
           {activeTab === 'monetization' && <><UsageMonetizationView /><PremiumManagement /></>}
 
           {activeTab === 'settings' && (

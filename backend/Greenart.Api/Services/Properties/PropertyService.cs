@@ -1051,7 +1051,7 @@ public sealed class PropertyService(GreenartDbContext db) : IPropertyService
         return kinds.Contains(ListingMediaKind.Photo) && kinds.Contains(ListingMediaKind.VerificationDocument);
     }
 
-    private static bool CanEditListingMedia(ListingStatus status) =>
+    internal static bool CanEditListingMedia(ListingStatus status) =>
         status is ListingStatus.Draft or ListingStatus.Rejected or ListingStatus.NeedsChanges or ListingStatus.Active;
 
     private void RecordMediaChange(MarketplaceListingEntity listing, Guid sellerId)
@@ -1230,7 +1230,7 @@ public sealed class PropertyService(GreenartDbContext db) : IPropertyService
         return Convert.ToHexString(hash).ToLowerInvariant();
     }
 
-    private static double HaversineMeters(double lat1, double lon1, double lat2, double lon2)
+    internal static double HaversineMeters(double lat1, double lon1, double lat2, double lon2)
     {
         const double R = 6371000.0;
         var dLat = (lat2 - lat1) * Math.PI / 180.0;

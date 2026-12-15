@@ -956,6 +956,10 @@ class MobileApiClient {
     return payload as T;
   }
 
+  membership(token: string, signal?: AbortSignal) {
+    return this.accountRequest<import("./membership").AccountMembership>("/memberships/me", undefined, token, signal);
+  }
+
   getPremiumMembership(token: string, signal?: AbortSignal) {
     return this.accountRequest<PremiumMembership>('/premium/membership', undefined, token, signal);
   }

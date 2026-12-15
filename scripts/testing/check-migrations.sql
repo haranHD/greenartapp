@@ -12,3 +12,22 @@ BEGIN
         RAISE EXCEPTION 'Premium tables must have row-level security';
     END IF;
 END $$;
+
+DO $$
+BEGIN
+    IF (SELECT count(*) FROM pg_class WHERE oid IN ('public.gps_evidence'::regclass,
+        'public.gps_review'::regclass) AND relrowsecurity) <> 2 THEN
+        RAISE EXCEPTION 'GPS evidence requires row-level security';
+    END IF;
+END $$;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM public.user_memberships m JOIN public.users u ON m.user_id=u.id
+        WHERE u.email='migration-baseline@example.invalid' AND m.tier='Free' AND m.source='Migration') THEN
+        RAISE EXCEPTION 'Existing customer missing Free membership';
+    END IF;
+    IF (SELECT count(*) FROM public.plan_feature_permissions) <> 2 THEN
+        RAISE EXCEPTION 'Expected Free and Premium permissions';
+    END IF;
+END $$;

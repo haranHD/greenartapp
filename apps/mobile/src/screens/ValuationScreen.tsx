@@ -53,7 +53,7 @@ const sharedUsage = { ...ScreenUI.card, flexDirection: 'row' as const, alignItem
 
 export interface ValuationScreenProps {
   usageLabel?: string;
-  onOpenDayPass?: () => void;
+  onExplorePremium?: () => void;
 
   developmentFixture?: boolean;
   estimateStep: EstimateStep;
@@ -104,7 +104,7 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
   handleGenerateValuationPdf,
   setActiveTab,
   usageLabel,
-  onOpenDayPass,
+  onExplorePremium,
   nearbyAskingListings,
   nearbyAskingError,
   loadingNearbyAsks,
@@ -243,7 +243,7 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
             <Feather accessible={false} name="activity" size={14} color={P.violet} />
             <Text accessibilityLiveRegion="polite" style={styles.usageText}>{usageLabel}</Text>
           </View>
-          {onOpenDayPass && <ScreenButton label="Premium Day Pass" variant="compact" onPress={onOpenDayPass} />}
+          {onExplorePremium && <ScreenButton label="Explore Premium" variant="compact" onPress={onExplorePremium} />}
         </View>}
 
         {estimateStep === 'selection' && (

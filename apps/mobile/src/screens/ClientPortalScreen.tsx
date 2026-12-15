@@ -26,7 +26,6 @@ export interface ClientPortalScreenProps {
   setProfileViewMode: (m: 'overview' | 'vault' | 'enquiries') => void;
   submittedEnquiries: ListingEnquiry[];
   usage: DailyValuationUsage | null;
-  onPremium: () => void;
   onRefreshUsage: () => void;
   setActiveTab: (tab: MobileTab) => void;
   setPreviousTab: (tab: MobileTab) => void;
@@ -42,7 +41,6 @@ export const ClientPortalScreen: React.FC<ClientPortalScreenProps> = ({
   setProfileViewMode,
   submittedEnquiries,
   usage,
-  onPremium,
   onRefreshUsage,
   setActiveTab,
   setPreviousTab,
@@ -193,7 +191,7 @@ export const ClientPortalScreen: React.FC<ClientPortalScreenProps> = ({
         ) : (
           <>
             {currentUser && <AccountSettings key={currentUser.id} user={currentUser} usage={usage}
-              onPremium={onPremium} onRefreshUsage={onRefreshUsage} onSignOut={onLogout} />}
+              onRefreshUsage={onRefreshUsage} onSignOut={onLogout} />}
 
             {/* Quick Services & Tools */}
             <View style={styles.card}>

@@ -1,3 +1,4 @@
+import { GpsReview } from "./GpsReview";
 import { useEffect, useRef, useState } from 'react';
 import { ListingStatus, listingStatusLabel, normalizeListingSaleStatus, normalizeListingStatus } from '@greenart/shared-types';
 import { api, type AdminPropertyReview, type PropertyDecision, type PropertyReviewMedia } from '../services/api';
@@ -234,6 +235,7 @@ export function ListingModerationView({ refreshKey, onReviewed }: { refreshKey: 
             </dl>
             {listing.description && <p className="review-description">{listing.description}</p>}
             <PropertyAttachments key={`${listing.id}:${listing.version}`} media={listing.media} />
+            <GpsReview key={listing.id + listing.version} listing={listing} />
             {!!detail.moderationHistory.length && <section className="review-section"><h4>Review history</h4><ul>
               {detail.moderationHistory.map(entry => <li key={entry.listingVersion}>
                 <strong>{listingStatusLabel(normalizeListingStatus(entry.newStatus))}</strong> · {new Date(entry.createdAtUtc).toLocaleString()}

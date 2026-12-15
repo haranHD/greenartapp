@@ -1,0 +1,10 @@
+.membership-view { min-width:0; max-width:100%; overflow-wrap:anywhere }
+.membership-stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(145px,1fr)); gap:12px }
+.membership-stats div { background:white; border:1px solid #e9e2f0; border-radius:12px; padding:16px; color:#605370 }
+.membership-stats strong { display:block; font-size:1.6rem; margin-top:6px; color:#240046 }
+.membership-view [aria-pressed=true] { background:#240046; color:white }
+.membership-view table { width:100%; border-collapse:collapse; background:white; margin-top:16px }
+.membership-view :is(td,th) { padding:12px; text-align:left; white-space:nowrap; border-bottom:1px solid #e9e2f0 }
+.membership-view small { color:#605370 }
+.membership-loading { width:100%; height:140px; background:#f5f0fa; border-radius:10px; margin-block:14px }
+@media(max-width:700px){.membership-view .review-filters{grid-template-columns:1fr}}

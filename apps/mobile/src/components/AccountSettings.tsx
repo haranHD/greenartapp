@@ -1,25 +1,22 @@
 import { legalLinks } from '../services/legalLinks';
-import type { PremiumPaymentRecord } from '@greenart/shared-types';
-import { PremiumMembership } from './PremiumMembership';
+import { MembershipStatusCard } from './MembershipAccess';
 import { useRef, useState, type ReactNode } from 'react';
 import { Linking, StyleSheet, TouchableOpacity, View } from 'react-native';
 import { nativeApplicationVersion, nativeBuildVersion } from 'expo-application';
 import Constants from 'expo-constants';
 import Feather from '@expo/vector-icons/Feather';
-import type { DailyValuationUsage, DayPassTransaction, UserProfile } from '@greenart/shared-types';
+import type { DailyValuationUsage, UserProfile } from '@greenart/shared-types';
 import { AppText as Text } from './AppText';
 import { useAppUpdateCheck } from './AppUpdateGate';
 import { FormField } from './FormField';
-import { LoadingStatus } from './LoadingStatus';
 import { midnightLabel, remainingChecksLabel } from './PremiumDayPass';
 import { ScreenButton } from './ScreenButton';
-import { mobileApi } from '../services/api';
 import { authService } from '../services/auth';
 import { requestGoogleIdentity } from '../services/googleIdentity';
 import { ScreenUI } from '../theme/screenUI';
 import { Premium as P } from '../theme/premium';
 
-type Panel = 'profile' | 'password' | 'security' | 'usage' | 'payments' | 'help' | 'about' | 'delete';
+type Panel = 'profile' | 'password' | 'security' | 'usage' | 'help' | 'about' | 'delete';
 type Icon = React.ComponentProps<typeof Feather>['name'];
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
@@ -44,15 +41,12 @@ function Row({ label, icon, onPress, detail, destructive = false }: {
     : <View style={styles.row}>{content}</View>;
 }
 
-export function AccountSettings({ user, usage, onPremium, onRefreshUsage, onSignOut }: {
+export function AccountSettings({ user, usage, onRefreshUsage, onSignOut }: {
   user: UserProfile;
   usage: DailyValuationUsage | null;
-  onPremium: () => void;
   onRefreshUsage: () => void;
   onSignOut?: () => void;
 }) {
-  const [membershipPanel, setMembershipPanel] = useState<'membership' | 'card' | null>(null);
-  const accessToken = authService.getAccessToken();
   const [panel, setPanel] = useState<Panel | null>(null);
   const [name, setName] = useState(user.fullName);
   const [phone, setPhone] = useState(user.phoneNumber ?? '');
@@ -64,8 +58,6 @@ export function AccountSettings({ user, usage, onPremium, onRefreshUsage, onSign
   const [feedback, setFeedback] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [payments, setPayments] = useState<DayPassTransaction[]>([]);
-  const [subscriptionPayments, setSubscriptionPayments] = useState<PremiumPaymentRecord[]>([]);
   const running = useRef(false);
   const checkForUpdate = useAppUpdateCheck();
   const appVersion = nativeApplicationVersion ?? Constants.expoConfig?.version ?? '';
@@ -97,13 +89,6 @@ export function AccountSettings({ user, usage, onPremium, onRefreshUsage, onSign
       setBusy(false);
     }
   };
-  const loadPayments = () => void run(async () => {
-    const token = authService.getAccessToken();
-    if (!token) throw new Error('Sign in again to view payment history.');
-    const history = await mobileApi.getPaymentHistory(token);
-    setPayments(history.items);
-    setSubscriptionPayments(history.subscriptionItems ?? []);
-  });
   const messages = <>
     {!!feedback && <Text accessibilityLiveRegion="polite" style={styles.feedback}>{feedback}</Text>}
     {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
@@ -116,7 +101,6 @@ export function AccountSettings({ user, usage, onPremium, onRefreshUsage, onSign
       <View style={styles.identity}>
         <Text style={styles.userName}>{user.fullName}</Text>
         <Text style={ScreenUI.subtitle}>{user.email}</Text>
-        <Text style={styles.plan}>{usage?.premiumExpiresAt ? 'Premium member' : usage?.paidAllowance ? 'Day Pass' : 'Free plan'}</Text>
       </View>
       <ScreenButton label="Edit profile" variant="compact" onPress={() => open('profile')} disabled={busy} />
     </View>
@@ -158,7 +142,8 @@ export function AccountSettings({ user, usage, onPremium, onRefreshUsage, onSign
       </>}
     </Group>
 
-    <Group title="Usage & Payments">
+    <Group title="My Membership"><MembershipStatusCard profile /></Group>
+    <Group title="Search usage">
       {usage ? <View style={styles.usage}>
         <Text style={styles.title}>{remainingChecksLabel(usage)}</Text>
         <Text style={ScreenUI.subtitle}>{usage.freeUsed} of {usage.freeAllowance + (usage.premiumAdditionalAllowance ?? 0)} plan searches used today.
@@ -170,32 +155,6 @@ export function AccountSettings({ user, usage, onPremium, onRefreshUsage, onSign
         onRefreshUsage();
       }} />
       {panel === 'usage' && <Text style={ScreenUI.subtitle}>Successful price checks count toward your daily allowance. Viewing a saved result or converting units uses no checks.</Text>}
-      <Row label="Current Membership" icon="award" onPress={() => setMembershipPanel('membership')} />
-      <Row label={usage?.premiumExpiresAt ? 'Manage Subscription' : 'Upgrade to Premium'} icon="award"
-        onPress={() => setMembershipPanel('membership')} />
-      <Row label="My Broker Card" icon="credit-card" onPress={() => setMembershipPanel('card')} />
-      {accessToken && membershipPanel && <PremiumMembership token={accessToken} userId={user.id}
-        initialPanel={membershipPanel} onClose={() => setMembershipPanel(null)} onVerified={onRefreshUsage}
-        onDayPass={() => { setMembershipPanel(null); onPremium(); }} />}
-      <Row label="Day Pass" icon="award" onPress={onPremium} />
-      <Row label="Payment History" icon="credit-card" onPress={() => { open('payments'); loadPayments(); }} />
-      {panel === 'payments' && error && messages}
-      {panel === 'payments' && (busy ? <LoadingStatus label="Loading payments…" /> : <>
-        {!payments.length && !subscriptionPayments.length && !error && <Text style={ScreenUI.subtitle}>No payments to show.</Text>}
-        {subscriptionPayments.map(payment => <View key={payment.orderReference} style={styles.payment}>
-          <Text style={styles.rowLabel}>Premium subscription · {payment.state.toLowerCase().replaceAll('_', ' ')}</Text>
-          <Text style={ScreenUI.subtitle}>Order {payment.orderReference} · {midnightLabel(payment.updatedAt)}
-            {payment.currency && payment.amountMinor != null && ` · ${new Intl.NumberFormat('en-IN', {
-              style: 'currency', currency: payment.currency,
-            }).format(payment.amountMinor / 100)}`}</Text>
-        </View>)}
-        {payments.map(payment => <View key={payment.id} style={styles.payment}>
-          <Text style={styles.rowLabel}>{payment.state} · {payment.currency && payment.amountMinor != null
-            ? new Intl.NumberFormat('en-IN', { style: 'currency', currency: payment.currency }).format(payment.amountMinor / 100)
-            : 'Day Pass'}</Text>
-          <Text style={ScreenUI.subtitle}>Reference {payment.reference} · {midnightLabel(payment.purchasedAt)}</Text>
-        </View>)}
-      </>)}
     </Group>
 
     <Group title="Application">
@@ -206,7 +165,7 @@ export function AccountSettings({ user, usage, onPremium, onRefreshUsage, onSign
 
     <Group title="Support & Information">
       <Row label="Help & Support" icon="help-circle" onPress={() => open(panel === 'help' ? null : 'help')} />
-      {panel === 'help' && <Text style={ScreenUI.subtitle}>If a check fails, use Retry once your connection returns. For a payment question, keep the reference from Payment History.</Text>}
+      {panel === 'help' && <Text style={ScreenUI.subtitle}>If a check fails, use Retry once your connection returns.</Text>}
       {legalLinks.map(item =>
         <Row key={item.label} label={item.label} icon={item.icon} onPress={() => void run(() => Linking.openURL(item.url!))} />)}
       <Row label="About Application" icon="info" onPress={() => open(panel === 'about' ? null : 'about')} />
@@ -243,14 +202,12 @@ const styles = StyleSheet.create({
   initials: { color: '#FFFFFF', fontWeight: '700', fontSize: 17 },
   identity: { flexGrow: 1, flexShrink: 1, minWidth: 120 },
   userName: { color: P.text, fontWeight: '700', fontSize: 18 },
-  plan: { color: P.purple, fontWeight: '600', fontSize: 12 },
   group: { ...ScreenUI.card, paddingVertical: 12, gap: 10 },
   title: { color: P.violet, fontWeight: '700', fontSize: 16 },
   row: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 9, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: P.border },
   rowLabel: { color: P.violet, fontWeight: '600', fontSize: 14, flex: 1 },
   rowDetail: { color: P.secondary, fontSize: 12, flexShrink: 1 },
   usage: { backgroundColor: P.lavender, padding: 12, borderRadius: 11, gap: 4 },
-  payment: { backgroundColor: P.lavender, padding: 10, borderRadius: 11 },
   feedback: { color: '#166534', fontSize: 13 },
   error: { color: '#991B1B', fontSize: 13 },
 });

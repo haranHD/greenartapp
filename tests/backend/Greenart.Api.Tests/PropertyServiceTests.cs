@@ -8,7 +8,7 @@ using Xunit;
 
 namespace Greenart.Api.Tests;
 
-public sealed class PropertyServiceTests
+public sealed partial class PropertyServiceTests
 {
     private static (PropertyService Service, GreenartDbContext Db) CreateHarness()
     {

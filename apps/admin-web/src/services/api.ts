@@ -413,6 +413,16 @@ export interface AdminSessionUser {
 
 export type PropertyDecision = 'Active' | 'Rejected' | 'NeedsChanges' | 'Suspended';
 
+export type ReviewStatus = 'Accepted' | 'Replacement' | 'Flagged' | 'Rejected';
+export interface GpsEvidenceReview {
+  id: string; status: ReviewStatus; reviewerId: string; comments?: string; reviewedAt: string;
+}
+export interface Evidence {
+  id: string; latitude: number; longitude: number; selectedLatitude: number; selectedLongitude: number;
+  distance: number; mismatch: boolean; accuracy: number; quality: string; mocked: boolean | null;
+  address?: string; capturedAt: string; readingAt: string; receivedAt: string; history: GpsEvidenceReview[];
+}
+
 export interface PropertyReviewMedia {
   id: string;
   kind: string | number;
@@ -880,6 +890,10 @@ class ApiClient {
     });
   }
 
+  memberships<T>(path: string, options?: RequestInit) {
+    return this.request<T>('/admin/memberships/' + path, options);
+  }
+
   getPremiumAdmin(filters: URLSearchParams, signal?: AbortSignal) {
     return this.request<PremiumAdminData>(`/admin/premium?${filters}`, { signal });
   }
@@ -911,12 +925,22 @@ class ApiClient {
     return this.request<AppVersionPolicy>(`/admin/app-versions/${platform}`, { method: 'PUT', body: JSON.stringify(policy) });
   }
 
+  gpsEvidence(listing: string) {
+    return this.request<Evidence[]>(`/properties/${listing}/gps`);
+  }
+
+  reviewEvidence(listing: string, id: string, status: ReviewStatus, comments: string) {
+    return this.request<GpsEvidenceReview>(`/properties/${listing}/gps/${id}/reviews`, {
+      method: 'POST', body: JSON.stringify({ status, comments }),
+    });
+  }
+
   async fetchAuthorizedMediaObjectUrl(mediaUrl: string): Promise<string> {
     const base = new URL(API_BASE_URL, window.location.origin);
     const url = new URL(mediaUrl, base.origin);
     const apiPath = base.pathname.replace(/\/$/, '');
     const uuid = '[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}';
-    const protectedPath = new RegExp(`^/(?:properties/${uuid}/media/${uuid}|admin/documents/${uuid}/file)$`, 'i');
+    const protectedPath = new RegExp(`^/(?:properties/${uuid}/media/${uuid}|properties/${uuid}/gps/${uuid}/(?:original|watermarked)|admin/documents/${uuid}/file)$`, 'i');
     if (url.origin !== base.origin || url.username || url.password || url.search || url.hash ||
         !url.pathname.startsWith(apiPath + '/') || !protectedPath.test(url.pathname.slice(apiPath.length))) {
       throw new Error('Invalid protected media address.');

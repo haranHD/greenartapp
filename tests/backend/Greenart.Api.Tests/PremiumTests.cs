@@ -17,7 +17,7 @@ using Xunit;
 namespace Greenart.Api.Tests;
 
 [Collection("PostgreSQL usage settings")]
-public sealed class PremiumTests
+public sealed partial class PremiumTests
 {
     private const string Product = "premium_monthly_499";
     private const string Token = "isolated-play-test-token";

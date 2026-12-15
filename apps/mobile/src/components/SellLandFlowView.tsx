@@ -9,6 +9,7 @@ import { ScreenUI, withScreenStyles } from '../theme/screenUI';
 import { ScreenEntrance } from './ScreenEntrance';
 import { PremiumChoice } from './PremiumChoice';
 import { PremiumTabNavigation, premiumTabScreenBackground } from './PremiumTabNavigation';
+import { GpsCamera } from './GpsCamera';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
@@ -285,37 +286,7 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
     }
   };
 
-  const handleCapturePhoto = async () => {
-    setMediaError(null);
-    const perm = await ImagePicker.requestCameraPermissionsAsync();
-    if (!perm.granted) {
-      setMediaError('Camera permission is required to capture property photographs.');
-      return;
-    }
-    const result = await ImagePicker.launchCameraAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      quality: 0.85,
-    });
-    if (result.canceled || !result.assets?.[0]) return;
-    const asset = result.assets[0];
-    if (asset.fileSize && asset.fileSize > MAX_FILE_BYTES) {
-      setMediaError('Captured photo exceeds the 10 MB limit.');
-      return;
-    }
-    setQueuedPhotos((prev) => [
-      ...prev,
-      {
-        localId: `cam-${Date.now()}`,
-        uri: asset.uri,
-        name: asset.fileName || `camera_${Date.now()}.jpg`,
-        mimeType: asset.mimeType || 'image/jpeg',
-        size: asset.fileSize,
-        webFile: (asset as any).file,
-        isCover: prev.length === 0,
-        status: 'queued' as const,
-      },
-    ].slice(0, 12));
-  };
+  const [cameraToken, setCameraToken] = useState<string | null>(null);
 
   const handlePickDocuments = async () => {
     setMediaError(null);
@@ -533,7 +504,7 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
     }
   };
 
-  const handleSubmitListing = async (status: ListingStatus) => {
+  const handleSubmitListing = async (status: ListingStatus, camera = false) => {
     if (operation.current) return;
     const token = authService.getAccessToken();
     const coordinates = { latitude: Number(latitude), longitude: Number(longitude) };
@@ -595,12 +566,22 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
         version: draftVersion.current || undefined,
         savePrivately: true,
       };
+      if (camera && previous?.status === ListingStatus.Active) {
+        if (coordinates.latitude !== previous.latitude || coordinates.longitude !== previous.longitude)
+          setMediaError('Save your changed property pin before taking a GPS photo.');
+        else setCameraToken(token);
+        return;
+      }
       const saved = activeDraftId
         ? await mobileApi.updatePropertyDraft(activeDraftId, payload, token)
         : await mobileApi.createPropertyDraft(payload, token);
       setActiveDraftId(saved.id);
       draftSnapshot.current = saved;
       draftVersion.current = saved.version;
+      if (camera) {
+        setCameraToken(token);
+        return;
+      }
 
       let coverId: string | undefined;
       let allUploadsOk = true;
@@ -1221,11 +1202,24 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
               {mediaError && <Text accessibilityRole="alert" style={styles.sellerErrorText}>{mediaError}</Text>}
 
               <View style={[styles.cardActions, { marginBottom: 12 }]}>
-                <ScreenButton variant="compact" label="Select photos" disabled={submitting} onPress={() => void handlePickGalleryPhotos()} />
-                <ScreenButton variant="compact" label="Camera" disabled={submitting} onPress={() => void handleCapturePhoto()} />
+                <ScreenButton variant="compact" label="Upload from Gallery" disabled={submitting} onPress={() => void handlePickGalleryPhotos()} />
+                {RN.Platform.OS !== 'web' && <ScreenButton variant="compact" label="Capture GPS Photo"  disabled={submitting || queuedPhotos.length >= 12} onPress={() => void handleSubmitListing(ListingStatus.Draft, true)} />}
                 <ScreenButton variant="compact" label="Attach document" disabled={submitting} onPress={() => void handlePickDocuments()} />
               </View>
 
+              {RN.Platform.OS !== 'web' && <Text style={styles.inputLabel}>{draftSnapshot.current?.status === ListingStatus.Active
+                ? 'Adding a GPS photo removes this listing from publication until a new review.'
+                : 'GPS Camera saves this draft privately before opening. GPS details stay private.'}</Text>}
+              {cameraToken && activeDraftId && visible && <GpsCamera listing={activeDraftId} token={cameraToken}
+                close={() => setCameraToken(null)}
+                saved={(id, version, uri) => {
+                  draftVersion.current = version;
+                  setQueuedPhotos(prev => prev.some(x => x.remoteId === id) ? prev : [...prev, {
+                    localId: id, remoteId: id, name: 'GPS photo', mimeType: 'image/jpeg', uri,
+                    isCover: !prev.length, status: 'uploaded' as const,
+                  }]);
+                  setCameraToken(null);
+                }} />}
               {queuedPhotos.length > 0 && (
                 <View style={{ gap: 8, marginBottom: 14 }}>
                   <Text style={styles.inputLabel}>SELECTED PHOTOGRAPHS ({queuedPhotos.length}/12)</Text>

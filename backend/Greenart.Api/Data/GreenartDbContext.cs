@@ -9,6 +9,11 @@ namespace Greenart.Api.Data;
 /// </summary>
 public sealed class GreenartDbContext(DbContextOptions<GreenartDbContext> options) : DbContext(options)
 {
+    public DbSet<GpsEvidence> Evidence => Set<GpsEvidence>();
+    public DbSet<GpsReview> EvidenceReviews => Set<GpsReview>();
+    public DbSet<UserMembership> Memberships => Set<UserMembership>();
+    public DbSet<MembershipEvent> MembershipHistory => Set<MembershipEvent>();
+    public DbSet<MembershipPlan> MembershipPlans => Set<MembershipPlan>();
     public DbSet<UserEntity> Users => Set<UserEntity>();
     public DbSet<UserRefreshTokenEntity> UserRefreshTokens => Set<UserRefreshTokenEntity>();
     public DbSet<SellerApplicationEntity> SellerApplications => Set<SellerApplicationEntity>();

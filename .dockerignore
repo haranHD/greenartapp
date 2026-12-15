@@ -20,3 +20,7 @@
 **/uploads/
 **/private-uploads/
 **/research-responses/
+
+!database/
+!database/migrations/
+!database/migrations/010_memberships.sql

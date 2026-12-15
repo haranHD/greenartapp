@@ -5,7 +5,8 @@ import { sellerNotice } from './src/utils/sellerNotice';
 import { PublicBrokerProfile } from './src/components/BrokerCardView';
 import { randomUUID } from 'expo-crypto';
 import { ConnectionStatus } from './src/components/ConnectionStatus';
-import { PremiumDayPass, remainingChecksLabel } from './src/components/PremiumDayPass';
+import { MembershipProvider, MembershipLimit } from './src/components/MembershipAccess';
+import { remainingChecksLabel } from './src/components/PremiumDayPass';
 import { connection } from './src/services/apiErrors';
 import { AppText as Text } from './src/components/AppText';
 import { AppUpdateGate } from './src/components/AppUpdateGate';
@@ -287,7 +288,7 @@ function GreenartMobileApp() {
   const [loadingLocalities, setLoadingLocalities] = useState<boolean>(false);
   const [backendHealth, setBackendHealth] = useState<HealthStatusResponse | null>(null);
   const [dailyUsage, setDailyUsage] = useState<DailyValuationUsage | null>(null);
-  const [dayPassVisible, setDayPassVisible] = useState(false);
+  const [membershipRequested, setMembershipRequested] = useState(false);
   const usageOwner = useRef<string | null>(null);
   const recentResults = useRef(new Map<string, AreaValuationResponse>());
   const retryCheck = useRef<{ latitude: number; longitude: number; id: string } | null>(null);
@@ -307,7 +308,7 @@ function GreenartMobileApp() {
     if (usageOwner.current !== (currentUser?.id ?? null)) {
       usageOwner.current = currentUser?.id ?? null;
       setDailyUsage(null);
-      setDayPassVisible(false);
+      setMembershipRequested(false);
       recentResults.current.clear();
       retryCheck.current = null;
       setValuationHistory([]);
@@ -871,7 +872,7 @@ function GreenartMobileApp() {
       }
     } catch (err: unknown) {
       if (isCurrent()) {
-        if (err instanceof ValuationRequestError && err.code === 'DailyValuationLimit') setDayPassVisible(true);
+        if (err instanceof ValuationRequestError && err.code === 'DailyValuationLimit') setMembershipRequested(true);
         setEstimateError(err instanceof Error ? err.message : 'Area valuation could not be loaded.');
       }
     } finally {
@@ -957,6 +958,7 @@ function GreenartMobileApp() {
     <SafeAreaView edges={['top', 'left', 'right']} style={[styles.container, { backgroundColor: '#FFFFFF' }]}>
       <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
 
+      <MembershipProvider key={currentUser?.id} user={currentUser?.id}>
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -972,7 +974,7 @@ function GreenartMobileApp() {
           }}
         />
 
-        {notice && dismissal && dismissal !== dismissedReview && !detailModalVisible && !pdfModalVisible && !dayPassVisible && (
+        {notice && dismissal && dismissal !== dismissedReview && !detailModalVisible && !pdfModalVisible && !membershipRequested && (
           <RN.Modal
             transparent
             animationType="fade"
@@ -1090,8 +1092,8 @@ function GreenartMobileApp() {
               loadingNearbyAsks={loadingNearbyAsks}
               freshCategories={freshCategories}
               usageLabel={dailyUsage ? remainingChecksLabel(dailyUsage) : undefined}
-              onOpenDayPass={dailyUsage && !dailyUsage.freeRemaining && !dailyUsage.paidRemaining
-                ? () => setDayPassVisible(true) : undefined}
+              onExplorePremium={dailyUsage && !dailyUsage.freeRemaining && !dailyUsage.paidRemaining
+                ? () => setMembershipRequested(true) : undefined}
               onSelectListing={openNearbyListing}
             />
           )}
@@ -1130,7 +1132,6 @@ function GreenartMobileApp() {
               submittedEnquiries={submittedEnquiries}
               usage={dailyUsage}
               onRefreshUsage={() => void refreshUsage()}
-              onPremium={() => setDayPassVisible(true)}
               setActiveTab={setActiveTab}
               setPreviousTab={setPreviousTab}
               currentUser={currentUser}
@@ -1197,9 +1198,7 @@ function GreenartMobileApp() {
           )}
         </View>
 
-        {currentUser && dayPassVisible && authService.getAccessToken() && <PremiumDayPass visible
-          usage={dailyUsage} userId={currentUser.id} token={authService.getAccessToken()!}
-          onClose={() => setDayPassVisible(false)} onVerified={() => void refreshUsage()} />}
+        {currentUser && membershipRequested && <MembershipLimit dismiss={() => setMembershipRequested(false)} />}
 
         {/* Institutional Modals */}
         <PlotDetailModal
@@ -1234,6 +1233,7 @@ function GreenartMobileApp() {
           }}
         />
       </KeyboardAvoidingView>
+      </MembershipProvider>
     </SafeAreaView>
   );
 }

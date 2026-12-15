@@ -1,3 +1,4 @@
+import { MembershipStatusCard } from '../components/MembershipAccess';
 import { AppText as Text, AppTextInput as TextInput } from '../components/AppText';
 import React, { useEffect, useRef, useState } from 'react';
 import Feather from '@expo/vector-icons/Feather';
@@ -345,6 +346,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
         </View>
 
+        <MembershipStatusCard />
         {/* PRIMARY GREENART MODULES (Section 8 Requirement) */}
         <View style={styles.sectionHeading}>
           <Text style={styles.sectionTitle}>GreenArt Services</Text>

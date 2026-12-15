@@ -1,3 +1,4 @@
+using Greenart.Api.Services.Memberships;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Greenart.Api.Contracts.Requests;
@@ -56,8 +57,9 @@ public sealed class ValuationUsageService(IServiceProvider services, TimeProvide
         var paidAllowance = await Db.ValuationDayPasses.AsNoTracking().Where(row =>
             row.UserId == user && row.State == "Verified" && row.ExpiresAt > now)
             .SumAsync(row => (int?)row.Allowance, ct) ?? 0;
-        var premiumExpiry = settings.PremiumEnabled ? await PremiumEntitlements.ExpiryAsync(Db, user, now, ct) : null;
-        var premiumExtra = premiumExpiry.HasValue ? settings.PremiumAdditionalAllowance : 0;
+        var premiumExpiry = services.GetService<MembershipAccessService>() is { } membership
+            ? await membership.EffectiveExpiry(user, now, ct) : settings.PremiumEnabled ? await PremiumEntitlements.ExpiryAsync(Db, user, now, ct) : null;
+        var premiumExtra = FeaturePermissionService.Extra(settings, premiumExpiry.HasValue);
         var standardAllowance = settings.FreeAllowance + premiumExtra;
         // Existing Day Passes remain usable. Premium members cannot start another Day Pass checkout.
         var store = services.GetRequiredService<IStorePurchaseVerifier>();

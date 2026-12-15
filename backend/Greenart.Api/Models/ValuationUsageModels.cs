@@ -13,6 +13,7 @@ public sealed class ValuationUsageSettings
     [Column("premium_additional_allowance")] public int PremiumAdditionalAllowance { get; set; } = 5;
     [Column("premium_checkout_enabled")] public bool PremiumCheckoutEnabled { get; set; }
     [Column("premium_enabled")] public bool PremiumEnabled { get; set; }
+    [Column("extra_searches_enabled")] public bool ExtraSearchesEnabled { get; set; } = true;
     [Column("broker_cards_enabled")] public bool BrokerCardsEnabled { get; set; }
     [Column("enabled")] public bool Enabled { get; set; }
     [Column("android_product")] public string? AndroidProduct { get; set; }

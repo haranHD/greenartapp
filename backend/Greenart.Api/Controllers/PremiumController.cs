@@ -1,3 +1,4 @@
+using Greenart.Api.Services.Memberships;
 using System.ComponentModel.DataAnnotations;
 using System.Security.Claims;
 using System.Text.Json;
@@ -257,9 +258,10 @@ public sealed class PremiumController(IServiceProvider services, ValuationUsageS
     private async Task<DateTimeOffset?> CardExpiry(Guid user, CancellationToken ct)
     {
         var settings = await usage.SettingsAsync(ct);
-        if (!settings.PremiumEnabled || !settings.BrokerCardsEnabled ||
+        if (!settings.BrokerCardsEnabled ||
             !await Db.Users.AnyAsync(row => row.Id == user && row.AccountStatus == AccountStatus.Active, ct)) return null;
-        return await PremiumEntitlements.ExpiryAsync(Db, user, clock.GetUtcNow(), ct);
+        if (services.GetService<MembershipAccessService>() is { } access) return await access.EffectiveExpiry(user, clock.GetUtcNow(), ct);
+        return settings.PremiumEnabled ? await PremiumEntitlements.ExpiryAsync(Db, user, clock.GetUtcNow(), ct) : null;
     }
 
     private object CardView(PremiumBrokerProfile card, DateTimeOffset? expiry)

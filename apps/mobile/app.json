@@ -29,6 +29,7 @@
     "plugins": [
       "./plugins/withMonorepoPaths",
       "expo-notifications",
+      ["expo-camera", {"cameraPermission":"Allow Landzo to capture property photos.", "recordAudioAndroid":false, "microphonePermission":false,"barcodeScannerEnabled":false}],
       [
         "expo-image-picker",
         {
@@ -39,7 +40,7 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Allow GreenArt to access your live GPS location to center the map on your land."
+          "locationWhenInUsePermission": "Allow GreenArt to access your live GPS location to center the map and tag optional GPS property photos."
         }
       ],
       "@react-native-google-signin/google-signin",

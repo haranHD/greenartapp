@@ -1,3 +1,4 @@
+using Greenart.Api.Services.Memberships;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json.Serialization;
@@ -29,6 +30,9 @@ using Microsoft.OpenApi.Models;
 EnvLoader.LoadNearestDotEnv();
 
 var builder = WebApplication.CreateBuilder(args);
+// Phase 1 never starts or verifies store purchases, including via legacy routes.
+builder.Configuration.AddInMemoryCollection(new Dictionary<string,string?> {
+    ["PREMIUM_CHECKOUT_APPROVED"]="false", ["PREMIUM_VERIFICATION_ENABLED"]="false", ["VALUATION_CHECKOUT_APPROVED"]="false" });
 
 var portEnv = Environment.GetEnvironmentVariable("PORT");
 var urlsEnv = Environment.GetEnvironmentVariable("ASPNETCORE_URLS");
@@ -91,6 +95,11 @@ builder.Services.AddSingleton<ValuationCachePolicy>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddMemoryCache();
 builder.Services.AddScoped<ValuationUsageService>();
+var membershipPolicy = new MembershipPolicy(builder.Environment.IsDevelopment() && builder.Configuration.GetValue<bool>("Memberships:EnableSimulation"));
+builder.Services.AddSingleton(membershipPolicy);
+builder.Services.AddScoped<MembershipAccessService>();
+builder.Services.AddScoped<MembershipService>();
+builder.Services.AddScoped<MembershipAuditService>();
 builder.Services.AddSingleton<RecoveryEmailQueue>();
 builder.Services.AddHostedService(services => services.GetRequiredService<RecoveryEmailQueue>());
 builder.Services.AddScoped<IStorePurchaseVerifier, StorePurchaseVerifier>();
@@ -240,7 +249,7 @@ builder.Services.AddCors(options =>
     });
 });
 
-builder.Services.AddControllers()
+builder.Services.AddControllers(options => options.Conventions.Add(new Greenart.Api.Controllers.MembershipRoutes(membershipPolicy.Development)))
     .ConfigureApiBehaviorOptions(options => options.SuppressConsumesConstraintForFormFileParameters = true)
     .AddJsonOptions(options =>
     {
