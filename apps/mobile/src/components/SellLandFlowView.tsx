@@ -46,6 +46,25 @@ const usageLabels: Record<LandUsageType, string> = {
   [LandUsageType.MixedUse]: 'Mixed use',
 };
 
+function ListingAction({ label, onPress, disabled }: {
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+}) {
+  const { reduced } = useReducedMotion();
+  return (
+    <PremiumPressable
+      accessibilityLabel={label}
+      reducedMotion={reduced}
+      disabled={disabled}
+      onPress={onPress}
+      style={styles.pill}
+    >
+      <Text numberOfLines={1} style={styles.pillText}>{label}</Text>
+    </PremiumPressable>
+  );
+}
+
 function LandUsageSelector({ value, onChange }: {
   value: LandUsageType;
   onChange: (usage: LandUsageType) => void;
@@ -76,8 +95,8 @@ function LandUsageSelector({ value, onChange }: {
         nestedScrollEnabled
         keyboardShouldPersistTaps="handled"
         showsHorizontalScrollIndicator={false}
-        style={styles.usageScroll}
-        contentContainerStyle={styles.usageRow}
+        style={styles.pillScroll}
+        contentContainerStyle={styles.pillRow}
         onLayout={event => setViewport(event.nativeEvent.layout.width)}
         onContentSizeChange={width => setContent(width)}
       >
@@ -92,11 +111,11 @@ function LandUsageSelector({ value, onChange }: {
               onLayout={event => items.current.set(usage, event.nativeEvent.layout)}
               onPress={() => selected ? reveal(usage, true) : onChange(usage)}
               activeOpacity={0.8}
-              style={[styles.landUsageOption, selected && styles.landUsageOptionActive]}
+              style={[styles.pill, selected && styles.pillActive]}
             >
               <Feather accessible={false} name={selected ? 'check-circle' : 'circle'}
                 size={16} color={selected ? P.champagne : P.muted} />
-              <Text numberOfLines={1} style={[styles.landUsageOptionText, selected && styles.landUsageOptionTextActive]}>
+              <Text numberOfLines={1} style={[styles.pillText, selected && styles.pillTextActive]}>
                 {usageLabels[usage]}
               </Text>
             </TouchableOpacity>
@@ -1037,14 +1056,21 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
                         <Text style={styles.footerDocsText}>
                           {item.images.length} photo{item.images.length === 1 ? '' : 's'}
                         </Text>
-                        <View style={styles.cardActions}>
-                          {mayEdit && <ScreenButton variant="compact" disabled={submitting}
+                        <ScrollView
+                          horizontal
+                          nestedScrollEnabled
+                          showsHorizontalScrollIndicator={false}
+                          keyboardShouldPersistTaps="handled"
+                          style={styles.pillScroll}
+                          contentContainerStyle={styles.pillRow}
+                        >
+                          {mayEdit && <ListingAction disabled={submitting}
                             label={needsChanges || isRejected ? 'Edit and resubmit' : isDraft ? 'Continue draft' : 'Edit listing'}
                             onPress={() => { void openListingEditor(item); }} />}
                           {isActive && item.saleStatus === 'Available' && <>
-                            <ScreenButton variant="compact" label="Unpublish" disabled={submitting}
+                            <ListingAction label="Unpublish" disabled={submitting}
                               onPress={() => void handleUpdateSaleStatus(item, 'Unpublished')} />
-                            <ScreenButton variant="compact" label="Mark sold" disabled={submitting}
+                            <ListingAction label="Mark sold" disabled={submitting}
                               onPress={() => RN.Platform.OS === 'web'
                                 ? window.confirm('Mark this property as sold?') && void handleUpdateSaleStatus(item, 'Sold')
                                 : Alert.alert('Mark as sold?', 'The property will leave the public marketplace.', [
@@ -1052,11 +1078,11 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
                                   { text: 'Mark sold', onPress: () => void handleUpdateSaleStatus(item, 'Sold') },
                                 ])} />
                           </>}
-                          {isActive && item.saleStatus === 'Unpublished' && <ScreenButton variant="compact" label="Republish" disabled={submitting}
+                          {isActive && item.saleStatus === 'Unpublished' && <ListingAction label="Republish" disabled={submitting}
                             onPress={() => void handleUpdateSaleStatus(item, 'Available')} />}
-                          {isActive && item.saleStatus === 'Available' && <ScreenButton variant="compact" label="View public listing"
+                          {isActive && item.saleStatus === 'Available' && <ListingAction label="View public listing"
                             onPress={() => onSelectListing(item)} />}
-                        </View>
+                        </ScrollView>
                       </View>
                     </View>
                   );
@@ -1629,9 +1655,9 @@ const styles = withScreenStyles({
     fontWeight: '600',
     marginTop: 2,
   },
-  usageScroll: { width: '100%', flexGrow: 0 },
-  usageRow: { gap: 8, flexDirection: 'row' },
-  landUsageOption: {
+  pillScroll: { width: '100%', flexGrow: 0 },
+  pillRow: { gap: 8, flexDirection: 'row' },
+  pill: {
     flexShrink: 0,
     minHeight: 44,
     flexDirection: 'row',
@@ -1642,15 +1668,15 @@ const styles = withScreenStyles({
     borderRadius: 999,
     backgroundColor: P.lavender,
   },
-  landUsageOptionActive: { backgroundColor: P.violet },
-  landUsageOptionText: {
+  pillActive: { backgroundColor: P.violet },
+  pillText: {
     flexShrink: 1,
     fontSize: 13,
     lineHeight: 19,
     fontWeight: '600',
     color: P.text,
   },
-  landUsageOptionTextActive: { color: P.surface },
+  pillTextActive: { color: P.surface },
   usagePill: {
     flex: 1,
     backgroundColor: '#FAF5FF',

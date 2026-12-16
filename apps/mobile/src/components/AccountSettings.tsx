@@ -2,7 +2,7 @@ import { appleToken } from '../services/apple';
 import { legalLinks } from '../services/legalLinks';
 import { MembershipStatusCard } from './MembershipAccess';
 import { useRef, useState, type ReactNode } from 'react';
-import { Linking, StyleSheet, TouchableOpacity, View } from 'react-native';
+import { Linking, StyleSheet, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import { nativeApplicationVersion, nativeBuildVersion } from 'expo-application';
 import Constants from 'expo-constants';
 import Feather from '@expo/vector-icons/Feather';
@@ -62,6 +62,8 @@ export function AccountSettings({ user, usage, onRefreshUsage, onSignOut }: {
   const running = useRef(false);
   const checkForUpdate = useAppUpdateCheck();
   const appVersion = nativeApplicationVersion ?? Constants.expoConfig?.version ?? '';
+  const { width, fontScale } = useWindowDimensions();
+  const compact = width / fontScale < 420;
   const initials = user.fullName.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase();
   const open = (value: Panel | null) => {
     if (running.current) return;
@@ -97,13 +99,22 @@ export function AccountSettings({ user, usage, onRefreshUsage, onSignOut }: {
 
 
   return <>
-    <View style={styles.header}>
-      <View style={styles.avatar}><Text style={styles.initials}>{initials}</Text></View>
+    <View style={[styles.header, compact && styles.compactHeader]}>
+      <View style={[styles.avatar, compact && styles.compactAvatar]}><Text maxFontSizeMultiplier={1.25} style={styles.initials}>{initials}</Text></View>
       <View style={styles.identity}>
-        <Text style={styles.userName}>{user.fullName}</Text>
-        <Text style={ScreenUI.subtitle}>{user.email}</Text>
+        <Text numberOfLines={2} style={styles.userName}>{user.fullName}</Text>
+        <Text numberOfLines={2} selectable style={ScreenUI.subtitle}>{user.email}</Text>
       </View>
-      <ScreenButton label="Edit profile" variant="compact" onPress={() => open('profile')} disabled={busy} />
+      <TouchableOpacity
+        accessibilityRole="button"
+        accessibilityLabel="Edit profile"
+        accessibilityState={{ disabled: busy }}
+        disabled={busy}
+        onPress={() => open('profile')}
+        style={styles.editIcon}
+      >
+        <Feather name="edit-2" size={18} color={busy ? P.muted : P.violet} />
+      </TouchableOpacity>
     </View>
 
     {panel === 'profile' && <Group title="Edit profile">
@@ -203,10 +214,13 @@ export function AccountSettings({ user, usage, onRefreshUsage, onSignOut }: {
 }
 
 const styles = StyleSheet.create({
-  header: { ...ScreenUI.card, flexDirection: 'row', alignItems: 'center', gap: 12, flexWrap: 'wrap' },
+  header: { ...ScreenUI.card, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  compactHeader: { padding: 12, gap: 8 },
+  compactAvatar: { width: 44, height: 44, borderRadius: 22 },
+  editIcon: { width: 44, height: 44, borderRadius: 22, backgroundColor: P.lavender, alignItems: 'center', justifyContent: 'center' },
   avatar: { backgroundColor: P.violet, width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center' },
   initials: { color: '#FFFFFF', fontWeight: '700', fontSize: 17 },
-  identity: { flexGrow: 1, flexShrink: 1, minWidth: 120 },
+  identity: { flex: 1, minWidth: 0 },
   userName: { color: P.text, fontWeight: '700', fontSize: 18 },
   group: { ...ScreenUI.card, paddingVertical: 12, gap: 10 },
   title: { color: P.violet, fontWeight: '700', fontSize: 16 },

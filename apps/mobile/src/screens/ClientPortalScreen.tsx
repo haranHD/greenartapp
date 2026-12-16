@@ -51,8 +51,8 @@ export const ClientPortalScreen: React.FC<ClientPortalScreenProps> = ({
   onOpenFavouriteListing,
 }) => {
   const { reduced } = useReducedMotion();
-  const { width } = useWindowDimensions();
-  const isCompact = width < 370;
+  const { width, fontScale } = useWindowDimensions();
+  const isCompact = width / fontScale < 375;
 
   return (
     <ScrollView
@@ -70,9 +70,9 @@ export const ClientPortalScreen: React.FC<ClientPortalScreenProps> = ({
         <PremiumTabNavigation
           accessibilityLabel="Account sections"
           items={[
-            { id: 'overview', label: 'Account Details', icon: 'account-circle-outline' },
+            { id: 'overview', label: isCompact ? 'Account' : 'Account Details', icon: 'account-circle-outline' },
             { id: 'vault', label: 'Title Vault', icon: 'folder-lock-outline' },
-            { id: 'enquiries', label: 'My Enquiries', icon: 'message-text-outline', count: submittedEnquiries.length },
+            { id: 'enquiries', label: isCompact ? 'Enquiries' : 'My Enquiries', icon: 'message-text-outline', count: submittedEnquiries.length },
           ]}
           activeTab={profileViewMode}
           onTabChange={setProfileViewMode}
