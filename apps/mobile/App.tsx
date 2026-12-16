@@ -28,6 +28,7 @@ import * as RN from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { DailyValuationUsage, UserProfile } from '@greenart/shared-types';
 import { authService, AuthState } from './src/services/auth';
+import type { DeviceLocationResult } from './src/services/gpsFix';
 import { locationService } from './src/services/location';
 
 import {
@@ -190,7 +191,9 @@ function GreenartMobileApp() {
   };
 
   // Device Location State
-  const [userDeviceLocation, setUserDeviceLocation] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [userDeviceLocation, setUserDeviceLocation] = useState<DeviceLocationResult | null>(null);
+  const gpsRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => gpsRequest.current?.abort(), [activeTab]);
   const [isLocating, setIsLocating] = useState<boolean>(false);
   const [locationStatusMessage, setLocationStatusMessage] = useState<string | null>(null);
 
@@ -231,38 +234,53 @@ function GreenartMobileApp() {
   };
 
   const handleUseCurrentLocation = async () => {
+    gpsRequest.current?.abort();
+    const controller = new AbortController();
+    gpsRequest.current = controller;
+    const before = calculationSeqRef.current;
     setIsLocating(true);
     setLocationStatusMessage(null);
     try {
-      const res = await locationService.requestForegroundLocation();
-      if (res.success && res.location) {
-        const { latitude, longitude } = res.location;
-        setUserDeviceLocation({ latitude, longitude });
-        handleSelectCoordinates(latitude, longitude, 'My Current Location');
-        setLocationStatusMessage(`Centered map on current location (lat: ${latitude.toFixed(4)}, lng: ${longitude.toFixed(4)})`);
-        const selection = calculationSeqRef.current;
-        const remote = await mobileApi.resolveLocation(latitude, longitude);
-        const resolved = remote?.locality && remote.district && remote.state
-          ? remote : await deviceLocationHint(latitude, longitude) ?? remote;
-        if (selection !== calculationSeqRef.current) return;
-        if (resolved?.locality || resolved?.district) {
-          const label = [resolved.locality, resolved.district].filter(Boolean).join(', ');
-          handleSelectCoordinates(latitude, longitude, label || 'My Current Location', {
-            locality: resolved.locality,
-            district: resolved.district,
-            state: resolved.state,
-          });
-          setSearchTabQuery('');
-          setHomeSearchQuery('');
-          setLocationStatusMessage(`Centered map on ${label} (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`);
+      const res = await locationService.requestForegroundLocation(controller.signal);
+      if (controller.signal.aborted || before !== calculationSeqRef.current) return;
+      if (!res.success) {
+        setLocationStatusMessage(res.errorMessage);
+        return;
+      }
+
+      const { latitude, longitude, accuracy } = res.location;
+      gpsRequest.current = null;
+      setIsLocating(false);
+      handleSelectCoordinates(latitude, longitude, 'My Current Location');
+      setUserDeviceLocation(res.location);
+      setMapZoom(accuracy && accuracy <= 30 ? 18 : 16);
+      if (!accuracy || accuracy > 20) {
+        setLocationStatusMessage('Approximate location. Check the pin and drag it onto your property before valuing.');
+      }
+
+      // A place name is optional and must never reposition a GPS or manually adjusted pin.
+      const selection = calculationSeqRef.current;
+      const remote = await mobileApi.resolveLocation(latitude, longitude);
+      const resolved = remote?.locality && remote.district && remote.state
+        ? remote : await deviceLocationHint(latitude, longitude) ?? remote;
+      if (selection !== calculationSeqRef.current || gpsRequest.current) return;
+      if (resolved?.locality || resolved?.district) {
+        setActiveLocality([resolved.locality, resolved.district].filter(Boolean).join(', '));
+        if (resolved.locality && resolved.district && resolved.state) {
+          resolvedValuationPin.current = { latitude, longitude, location: {
+            locality: resolved.locality, district: resolved.district, state: resolved.state,
+          } };
         }
-      } else {
-        setLocationStatusMessage(res.errorMessage || 'Location permission was declined. Manual search is active.');
       }
     } catch {
-      setLocationStatusMessage('Unable to retrieve location. Manual search is active.');
+      if (!controller.signal.aborted && before === calculationSeqRef.current) {
+        setLocationStatusMessage('Unable to retrieve location. Manual search is active.');
+      }
     } finally {
-      setIsLocating(false);
+      if (gpsRequest.current === controller) {
+        gpsRequest.current = null;
+        setIsLocating(false);
+      }
     }
   };
 
@@ -695,6 +713,8 @@ function GreenartMobileApp() {
 
   // Coordinate & Locality Selection Handlers
   const handleSelectCoordinates = (lat: number, lng: number, localityName: string, resolved?: Partial<NonNullable<ConfirmedPin['location']>>) => {
+    gpsRequest.current?.abort();
+    setUserDeviceLocation(null);
     const { locality, district, state } = resolved ?? {};
     resolvedValuationPin.current = locality && district && state
       ? { latitude: lat, longitude: lng, location: { locality, district, state } }
@@ -712,8 +732,8 @@ function GreenartMobileApp() {
     setEstimateStep('selection');
     setTargetLat(lat);
     setTargetLng(lng);
-    setLatInput(lat.toFixed(4));
-    setLngInput(lng.toFixed(4));
+    setLatInput(lat.toFixed(6));
+    setLngInput(lng.toFixed(6));
     setActiveLocality(localityName);
     setLocationStatusMessage(null);
     setSelectionError(null);
@@ -743,7 +763,7 @@ function GreenartMobileApp() {
           latitude: resolved.latitude,
           longitude: resolved.longitude,
         });
-        setAddressLocateStatus(`📍 Pin placed at: ${resolved.name} (${resolved.latitude.toFixed(4)}, ${resolved.longitude.toFixed(4)})`);
+        setAddressLocateStatus(`📍 Pin placed at: ${resolved.name} (${resolved.latitude.toFixed(6)}, ${resolved.longitude.toFixed(6)})`);
         setSearchTabQuery('');
         setHomeSearchQuery('');
       } else {

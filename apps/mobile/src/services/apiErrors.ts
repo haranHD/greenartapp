@@ -25,9 +25,9 @@ const messagesByCode: Record<string, string> = {
   ValuationRequestConflict: 'Start a new check for the selected location.',
   ValuationRequestExpired: 'This check expired. You can try again.',
   ValuationRequestIdRequired: 'Update the app to continue checking land prices.',
-  ValuationUsageUnavailable: failureMessages.interrupted,
+  ValuationUsageUnavailable: 'We couldn’t check your valuation allowance. Please retry.',
   ValuationRetryPending: 'Market research is temporarily unavailable. Please try again shortly.',
-  ValuationCacheUnavailable: failureMessages.interrupted,
+  ValuationCacheUnavailable: 'We couldn’t load saved land prices. Please retry this pin.',
   geocoding_upstream_error: 'Place suggestions are unavailable. Select a saved location or move the map pin.',
   geocoding_timeout: 'Location search timed out. Try again or move the map pin.',
   geocoding_error: 'Location search failed. Try again or move the map pin.',
@@ -44,6 +44,14 @@ const messagesByCode: Record<string, string> = {
   CheckoutDisabled: 'Premium purchases are currently unavailable.',
   PurchaseUnverified: 'This purchase could not be verified.',
   PurchaseCheckUnavailable: 'Store verification is temporarily unavailable. Check payment status again shortly.',
+};
+
+const pricingErrors: Record<string, string> = {
+  ResearchNotConfigured: 'Market research is not configured. Please contact support.',
+  ModelUnavailable: 'The pricing model is unavailable. Please contact support.',
+  AuthenticationFailure: 'The pricing provider could not be reached. Please contact support.',
+  RateLimitExceeded: 'Market research is busy. Please wait a minute and retry.',
+  QuotaExhausted: 'Market research has reached its limit. Please try again later.',
 };
 
 const knownValidationMessages = new Set([
@@ -81,6 +89,9 @@ export function safeApiFailure(status: number, body: unknown, path: string) {
   const record = body && typeof body === 'object' ? body as Record<string, unknown> : {};
   const rawCode = typeof record.code === 'string' ? record.code : '';
   const code = Object.prototype.hasOwnProperty.call(messagesByCode, rawCode) ? rawCode : undefined;
+  if (path.endsWith('/estimates/area-market') && Object.prototype.hasOwnProperty.call(pricingErrors, rawCode)) {
+    return { code: rawCode, error: pricingErrors[rawCode] };
+  }
   const rawMessage = typeof record.error === 'string' ? record.error : undefined;
   const kind: ApiFailure = status === 401 ? 'session' : status === 402 ? 'configuration' : status === 429 ? 'rateLimit' :
     status === 408 || status === 504 ? 'timeout' : status >= 500 ? 'interrupted' : 'unexpected';

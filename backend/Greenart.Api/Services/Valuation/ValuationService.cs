@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Diagnostics;
+using System.Text.Json;
 using Greenart.Api.Configuration;
 using Greenart.Api.Contracts.Requests;
 using Greenart.Api.Contracts.Responses;
@@ -48,7 +49,7 @@ public sealed class ValuationService(
     };
 
     private static readonly ConcurrentDictionary<string, byte> _inFlightCoordinates = new(StringComparer.Ordinal);
-    private static readonly ConcurrentDictionary<string, (DateTime ExpiresUtc, AreaMarketEstimateResponse Response)> _inMemoryNativeCache = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<string, (DateTime ExpiresUtc, byte[] Payload)> _inMemoryNativeCache = new(StringComparer.Ordinal);
     private static readonly TimeZoneInfo MarketTimeZone = TimeZoneInfo.FindSystemTimeZoneById("Asia/Kolkata");
     private static readonly TimeSpan NativeCacheTtl = TimeSpan.FromMinutes(30);
 
@@ -56,17 +57,16 @@ public sealed class ValuationService(
         AreaMarketEstimateRequest request,
         CancellationToken cancellationToken)
     {
-        var flightKey = $"{Math.Round(request.Latitude, 4).ToString("F4", CultureInfo.InvariantCulture)}:{Math.Round(request.Longitude, 4).ToString("F4", CultureInfo.InvariantCulture)}";
-        var cacheKey = $"{flightKey}:{request.IncludeIndustrial}:{request.Category?.Trim().ToLowerInvariant() ?? ""}";
+        var cacheKey = new ValuationCachePolicy(aiOptions, researchOptions).Key(request);
 
         if (!request.IncludeDiagnostics && !researchOptions.UsesTavily &&
             _inMemoryNativeCache.TryGetValue(cacheKey, out var cached) &&
             cached.ExpiresUtc > DateTime.UtcNow)
         {
-            return new ValuationExecutionOutcome(true, StatusCodes.Status200OK, cached.Response, null, null);
+            return new ValuationExecutionOutcome(true, StatusCodes.Status200OK, ReadMemoryResult(cached.Payload, request), null, null);
         }
 
-        if (!_inFlightCoordinates.TryAdd(flightKey, 0))
+        if (!_inFlightCoordinates.TryAdd(cacheKey, 0))
         {
             return new ValuationExecutionOutcome(
                 false,
@@ -84,14 +84,28 @@ public sealed class ValuationService(
             {
                 if (_inMemoryNativeCache.Count >= 200)
                     _inMemoryNativeCache.Clear();
-                _inMemoryNativeCache[cacheKey] = (DateTime.UtcNow.Add(NativeCacheTtl), response);
+                _inMemoryNativeCache[cacheKey] = (DateTime.UtcNow.Add(NativeCacheTtl), WriteMemoryResult(response));
             }
             return outcome;
         }
         finally
         {
-            _inFlightCoordinates.TryRemove(flightKey, out _);
+            _inFlightCoordinates.TryRemove(cacheKey, out _);
         }
+    }
+
+    // Keep caller hints out of shared results. Each response needs its own exact pin.
+    internal static byte[] WriteMemoryResult(AreaMarketEstimateResponse response)
+    {
+        var snapshot = response.CopyForPin(new SelectedLocationDto());
+        return JsonSerializer.SerializeToUtf8Bytes(snapshot);
+    }
+
+    internal static AreaMarketEstimateResponse ReadMemoryResult(byte[] payload, AreaMarketEstimateRequest request)
+    {
+        var result = JsonSerializer.Deserialize<AreaMarketEstimateResponse>(payload)!;
+        result.SelectedLocation = new() { Latitude = request.Latitude, Longitude = request.Longitude, Location = request.Location };
+        return result;
     }
 
     internal async Task<ValuationExecutionOutcome> GenerateValuationAsync(

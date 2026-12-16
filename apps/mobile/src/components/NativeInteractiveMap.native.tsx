@@ -38,7 +38,7 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
   const isInternalUpdateRef = useRef(false);
 
   const platformKey = Platform.OS === "ios" ? process.env.EXPO_PUBLIC_GOOGLE_MAPS_IOS_WEBVIEW_KEY : process.env.EXPO_PUBLIC_GOOGLE_MAPS_ANDROID_WEBVIEW_KEY;
-  const effectiveKey = (apiKey || platformKey || process.env.EXPO_PUBLIC_GOOGLE_MAPS_WEBVIEW_KEY || '').trim();
+  const effectiveKey = apiKey?.trim() || platformKey?.trim() || process.env.EXPO_PUBLIC_GOOGLE_MAPS_WEBVIEW_KEY?.trim() || '';
   const mapHeight = style?.height || height || 420;
 
   // Sync coordinates into the WebView without reloading the page
@@ -70,7 +70,11 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
   const handleMessage = (event: any) => {
     try {
       const data = JSON.parse(event.nativeEvent.data);
-      if (data?.type === 'MAP_UNAVAILABLE') {
+      if (data?.type === 'MAP_FALLBACK') {
+        if (__DEV__ && ['missing-key', 'authorization', 'script', 'initialization'].includes(data.reason)) {
+          console.warn('Google Maps fallback:', data.reason);
+        }
+      } else if (data?.type === 'MAP_UNAVAILABLE') {
         setIsLoading(false);
         setHasError(true);
       } else if (data?.type === 'LOCATION_SELECTED') {
@@ -102,7 +106,6 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <style>
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     html, body {
@@ -201,8 +204,6 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
     }
   </style>
 
-  ${effectiveKey ? `<script src="https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(effectiveKey)}&libraries=geometry"></script>` : ''}
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 </head>
 <body>
   <div id="map"></div>
@@ -306,15 +307,15 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
         });
 
         gMarker.addListener('dragend', function(e) {
-          var lat = Math.round(e.latLng.lat() * 10000) / 10000;
-          var lng = Math.round(e.latLng.lng() * 10000) / 10000;
+          var lat = Math.round(e.latLng.lat() * 1000000) / 1000000;
+          var lng = Math.round(e.latLng.lng() * 1000000) / 1000000;
           gCircle.setCenter({ lat: lat, lng: lng });
           postLocation(lat, lng);
         });
 
         gMap.addListener('click', function(e) {
-          var lat = Math.round(e.latLng.lat() * 10000) / 10000;
-          var lng = Math.round(e.latLng.lng() * 10000) / 10000;
+          var lat = Math.round(e.latLng.lat() * 1000000) / 1000000;
+          var lng = Math.round(e.latLng.lng() * 1000000) / 1000000;
           gMarker.setPosition({ lat: lat, lng: lng });
           gCircle.setCenter({ lat: lat, lng: lng });
           postLocation(lat, lng);
@@ -357,7 +358,7 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
         document.getElementById('map-provider').textContent = 'Google Maps';
         return true;
       } catch (err) {
-        console.warn('Google Maps native init failed:', err);
+        console.warn('Google Maps initialization failed');
         return false;
       }
     }
@@ -400,8 +401,8 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
 
       lMarker.on('dragend', function(e) {
         var pos = e.target.getLatLng();
-        var lat = Math.round(pos.lat * 10000) / 10000;
-        var lng = Math.round(pos.lng * 10000) / 10000;
+        var lat = Math.round(pos.lat * 1000000) / 1000000;
+        var lng = Math.round(pos.lng * 1000000) / 1000000;
         if (lCircle) lCircle.setLatLng([lat, lng]);
         postLocation(lat, lng);
       });
@@ -417,8 +418,8 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
       lRecordLayer = L.layerGroup().addTo(lMap);
 
       lMap.on('click', function(e) {
-        var lat = Math.round(e.latlng.lat * 10000) / 10000;
-        var lng = Math.round(e.latlng.lng * 10000) / 10000;
+        var lat = Math.round(e.latlng.lat * 1000000) / 1000000;
+        var lng = Math.round(e.latlng.lng * 1000000) / 1000000;
         window.updatePosition(lat, lng, lMap.getZoom());
         postLocation(lat, lng);
       });
@@ -461,21 +462,40 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
       switchMapType('roadmap');
     }
 
-    // Trap Google Maps authentication errors (RefererNotAllowedMapError, etc.)
-    window.gm_authFailure = function() {
+    // Register callbacks before loading either SDK. A slow fallback CDN must not block Google.
+    var fallbackStarted = false;
+    function fallback(reason) {
+      if (fallbackStarted) return;
+      fallbackStarted = true;
+      clearTimeout(googleTimeout);
       isGoogleActive = false;
-      initLeaflet();
+      window.ReactNativeWebView?.postMessage(JSON.stringify({ type: 'MAP_FALLBACK', reason: reason }));
+      var css = document.createElement('link');
+      css.rel = 'stylesheet';
+      css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+      document.head.appendChild(css);
+      var leaflet = document.createElement('script');
+      leaflet.onload = initLeaflet;
+      leaflet.onerror = initLeaflet;
+      leaflet.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+      document.head.appendChild(leaflet);
+    }
+    window.gm_authFailure = function() { fallback('authorization'); };
+    window.startGoogleMap = function() {
+      if (fallbackStarted) return;
+      clearTimeout(googleTimeout);
+      if (!initGoogleMaps()) fallback('initialization');
     };
-
-    // Initialize: Try Google Maps first, then fallback to Leaflet
-    if (${Boolean(effectiveKey)} && typeof window.google?.maps?.Map === 'function') {
-      var success = initGoogleMaps();
-      if (!success) {
-        isGoogleActive = false;
-        initLeaflet();
-      }
+    var googleTimeout;
+    if (${Boolean(effectiveKey)}) {
+      var sdk = document.createElement('script');
+      sdk.async = true;
+      sdk.onerror = function() { fallback('script'); };
+      sdk.src = 'https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(effectiveKey)}&loading=async&callback=startGoogleMap&libraries=geometry';
+      googleTimeout = setTimeout(function() { fallback('script'); }, 15000);
+      document.head.appendChild(sdk);
     } else {
-      initLeaflet();
+      fallback('missing-key');
     }
   </script>
 </body>

@@ -2,6 +2,7 @@ using System.Net.Http;
 using System.Text.Json;
 using Greenart.Api.Configuration;
 using Greenart.Api.Contracts.Requests;
+using Greenart.Api.Contracts.Responses;
 using Greenart.Api.Models;
 using Greenart.Api.Services.AI;
 using Greenart.Api.Services.Location;
@@ -13,6 +14,27 @@ namespace Greenart.Api.Tests;
 
 public sealed class ValuationQualityAndEvidenceTests
 {
+    [Fact]
+    public void SharedPricePreservesRatesAndReturnsOnlyTheCurrentCallersPin()
+    {
+        var first = new AreaMarketEstimateResponse
+        {
+            SelectedLocation = new() { Latitude = 11.341, Longitude = 77.7172, Location = new() { Locality = "First hint" } },
+            Categories = [new() { Category = "Residential", Status = "Available", Central = new() { PerCent = 80000m } }]
+        };
+        var next = new AreaMarketEstimateRequest
+        {
+            Latitude = 11.34103, Longitude = 77.7172, Location = new() { Locality = "Second hint" }
+        };
+        var bytes = ValuationService.WriteMemoryResult(first);
+        Assert.DoesNotContain("First hint", System.Text.Encoding.UTF8.GetString(bytes));
+        var hit = ValuationService.ReadMemoryResult(bytes, next);
+        Assert.Equal(11.341, first.SelectedLocation.Latitude);
+        Assert.Equal(next.Latitude, hit.SelectedLocation.Latitude);
+        Assert.Equal("Second hint", hit.SelectedLocation.Location!.Locality);
+        Assert.Equal(80000m, Assert.Single(hit.Categories).Central!.PerCent);
+    }
+
     [Fact]
     public void PromptService_SanitizesInvalidFragmentsAndBuildsLocationQueries()
     {

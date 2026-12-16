@@ -3,7 +3,7 @@ const { resolve } = require('node:path');
 
 const providerSecret = /(?:sk-[a-z0-9_-]{24,}|tvly-[a-z0-9_-]{20,}|re_[a-z0-9_-]{20,}|GOCSPX-[a-z0-9_-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)/i;
 const serverVariable = /(?:API_?KEY|PASSWORD|SECRET|PRIVATE_?KEY|ACCESS_TOKEN|CONNECTIONSTRINGS|DATABASE_URL)/i;
-const mapsVariable = /GOOGLE_MAPS_(?:WEB|WEBVIEW)_KEY$/;
+const mapsVariable = /GOOGLE_MAPS_(?:WEB|(?:IOS_|ANDROID_)?WEBVIEW)_KEY$/;
 const mapsKey = /^AIza[0-9A-Za-z_-]{35}$/;
 
 function readEnvFile(file) {

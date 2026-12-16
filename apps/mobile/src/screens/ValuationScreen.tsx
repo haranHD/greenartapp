@@ -256,7 +256,7 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
               <Text style={styles.cardTitle}>{activeLocality}</Text>
               {!!activeDistrict && <Text style={styles.locationDistrict}>{activeDistrict}</Text>}
               <Text style={styles.locationCoords}>
-                {targetLat.toFixed(4)}° N, {targetLng.toFixed(4)}° E
+                {targetLat.toFixed(6)}° N, {targetLng.toFixed(6)}° E
               </Text>
               <TouchableOpacity
                 accessibilityRole="button"
@@ -412,7 +412,7 @@ export const ValuationScreen: React.FC<ValuationScreenProps> = ({
 
                   {showCoordsDetails && (
                     <Text style={styles.coordsDetailText}>
-                      {targetLat.toFixed(4)}° N, {targetLng.toFixed(4)}° E
+                      {targetLat.toFixed(6)}° N, {targetLng.toFixed(6)}° E
                     </Text>
                   )}
                 </View>

@@ -164,6 +164,14 @@ public sealed class ValuationDiagnosticsDto
 public sealed class AreaMarketEstimateResponse
 {
     public SelectedLocationDto SelectedLocation { get; set; } = new();
+
+    internal AreaMarketEstimateResponse CopyForPin(SelectedLocationDto pin)
+    {
+        var copy = (AreaMarketEstimateResponse)MemberwiseClone();
+        copy.SelectedLocation = pin;
+        return copy;
+    }
+
     public string? Locality { get; set; }
     public string? Taluk { get; set; }
     public string? District { get; set; }

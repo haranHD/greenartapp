@@ -63,3 +63,13 @@ test('password login gives verification and account guidance only for recognized
   assert.match(safeApiFailure(403, { error: 'Your account is Deactivated. Please contact support.' }, login).error, /deactivated/);
   assert.doesNotMatch(safeApiFailure(403, unverified, '/me').error, /verification code/);
 });
+
+test('pricing failures distinguish storage, allowance and provider errors without exposing details', () => {
+  const path = '/estimates/area-market';
+  const body = { error: 'private provider details', code: 'ModelUnavailable' };
+  assert.match(safeApiFailure(502, body, path).error, /pricing model/);
+  assert.equal(safeApiFailure(502, body, '/auth/login').code, undefined);
+  assert.match(safeApiFailure(503, {code: 'ValuationCacheUnavailable'}, path).error, /saved land prices/);
+  assert.match(safeApiFailure(503, {code: 'ValuationUsageUnavailable'}, path).error, /allowance/);
+  assert.doesNotMatch(safeApiFailure(502, body, path).error, /private provider/);
+});

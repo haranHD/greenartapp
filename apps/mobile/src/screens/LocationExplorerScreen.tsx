@@ -52,7 +52,7 @@ export interface LocationExplorerScreenProps {
   loadingLocalities: boolean;
   onUseCurrentLocation?: () => void;
   isLocating?: boolean;
-  userDeviceLocation?: { latitude: number; longitude: number } | null;
+  userDeviceLocation?: { latitude: number; longitude: number; accuracy?: number } | null;
   locationStatusMessage?: string | null;
   onLocateAddress?: (address: string) => Promise<void>;
   isLocatingAddress?: boolean;
@@ -111,7 +111,13 @@ export const LocationExplorerScreen: React.FC<LocationExplorerScreenProps> = ({
       <ScreenEntrance style={styles.layout}>
         <View style={styles.header}>
           <Text style={styles.title}>Location Explorer</Text>
-          {userDeviceLocation && <Text style={styles.gpsStatus}>GPS Active</Text>}
+          {(isLocating || userDeviceLocation) && (
+            <Text accessibilityLiveRegion="polite" style={[styles.gpsStatus,
+              !isLocating && (!userDeviceLocation?.accuracy || userDeviceLocation.accuracy > 20) && styles.approximate]}>
+              {isLocating ? 'Finding location…' : userDeviceLocation?.accuracy
+                ? `GPS ±${Math.ceil(userDeviceLocation.accuracy)} m` : 'Accuracy unknown'}
+            </Text>
+          )}
         </View>
         <Text style={styles.subtitle}>Search for an address or place a pin on the map.</Text>
         <View>
@@ -299,7 +305,7 @@ export const LocationExplorerScreen: React.FC<LocationExplorerScreenProps> = ({
             <Text style={styles.name}>{activeLocality}</Text>
             {district && <Text style={styles.district}>{district}</Text>}
             <View style={styles.row}>
-              <Text style={styles.meta}>{targetLat.toFixed(4)}° N, {targetLng.toFixed(4)}° E</Text>
+              <Text style={styles.meta}>{targetLat.toFixed(6)}° N, {targetLng.toFixed(6)}° E</Text>
               <Text style={styles.meta}>{currentUsageObj.label}</Text>
             </View>
           </View>
@@ -375,7 +381,8 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
   title: { flexShrink: 1, fontSize: 24, lineHeight: 31, fontWeight: '700', color: '#240046', letterSpacing: -0.5 },
   subtitle: { marginTop: -8, fontSize: 13, lineHeight: 19, color: '#645B6C' },
-  gpsStatus: { fontSize: 11, color: '#047857', fontWeight: '600' },
+  gpsStatus: { fontSize: 12, color: '#047857', fontWeight: '600', backgroundColor: '#E6F6EE', paddingHorizontal: 9, paddingVertical: 5, borderRadius: 16 },
+  approximate: { color: '#92400E', backgroundColor: '#FEF3C7' },
   mapCard: { flexGrow: 1, backgroundColor: '#FFFFFF', borderRadius: 14, borderWidth: 1, borderColor: '#E5E0E9', overflow: 'hidden' },
   searchBarBox: {
     minHeight: 50, paddingLeft: 12, paddingRight: 5, gap: 7, flexDirection: 'row', alignItems: 'center',

@@ -161,15 +161,15 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
         });
 
         marker.addListener('dragend', (e: any) => {
-          const lat = Math.round(e.latLng.lat() * 10000) / 10000;
-          const lng = Math.round(e.latLng.lng() * 10000) / 10000;
+          const lat = Math.round(e.latLng.lat() * 1000000) / 1000000;
+          const lng = Math.round(e.latLng.lng() * 1000000) / 1000000;
           circle.setCenter({ lat, lng });
           onSelectLocation(lat, lng);
         });
 
         map.addListener('click', (e: any) => {
-          const lat = Math.round(e.latLng.lat() * 10000) / 10000;
-          const lng = Math.round(e.latLng.lng() * 10000) / 10000;
+          const lat = Math.round(e.latLng.lat() * 1000000) / 1000000;
+          const lng = Math.round(e.latLng.lng() * 1000000) / 1000000;
           marker.setPosition({ lat, lng });
           circle.setCenter({ lat, lng });
           onSelectLocation(lat, lng);
@@ -263,8 +263,8 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
 
         marker.on('dragend', (e: any) => {
           const pos = e.target.getLatLng();
-          const lat = Math.round(pos.lat * 10000) / 10000;
-          const lng = Math.round(pos.lng * 10000) / 10000;
+          const lat = Math.round(pos.lat * 1000000) / 1000000;
+          const lng = Math.round(pos.lng * 1000000) / 1000000;
           if (circleRef.current) circleRef.current.setLatLng([lat, lng]);
           onSelectLocation(lat, lng);
         });
@@ -278,8 +278,8 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
         }).addTo(map);
 
         map.on('click', (e: any) => {
-          const lat = Math.round(e.latlng.lat * 10000) / 10000;
-          const lng = Math.round(e.latlng.lng * 10000) / 10000;
+          const lat = Math.round(e.latlng.lat * 1000000) / 1000000;
+          const lng = Math.round(e.latlng.lng * 1000000) / 1000000;
           marker.setLatLng([lat, lng]);
           circle.setLatLng([lat, lng]);
           onSelectLocation(lat, lng);
