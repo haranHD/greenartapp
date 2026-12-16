@@ -1,3 +1,4 @@
+import { uploadType } from '../services/nativeCompatibility';
 import { convertCentToAcreRate } from '../utils/formatters';
 import { AppText as Text, AppTextInput as TextInput } from './AppText';
 import { EmptyPropertyIllustration } from './EmptyPropertyIllustration';
@@ -7,7 +8,6 @@ import Feather from '@expo/vector-icons/Feather';
 import { Premium as P } from '../theme/premium';
 import { ScreenUI, withScreenStyles } from '../theme/screenUI';
 import { ScreenEntrance } from './ScreenEntrance';
-import { PremiumChoice } from './PremiumChoice';
 import { PremiumTabNavigation, premiumTabScreenBackground } from './PremiumTabNavigation';
 import { GpsCamera } from './GpsCamera';
 import React, { useEffect, useRef, useState } from 'react';
@@ -18,7 +18,6 @@ import {
   Alert,
   ActivityIndicator,
   Image,
-  Linking,
 } from 'react-native';
 import * as RN from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
@@ -37,6 +36,76 @@ import { ScreenButton } from './ScreenButton';
 import { authService } from '../services/auth';
 
 import type { useSellerReview } from '../hooks/useSellerReview';
+
+const usageLabels: Record<LandUsageType, string> = {
+  [LandUsageType.Residential]: 'Residential',
+  [LandUsageType.Commercial]: 'Commercial',
+  [LandUsageType.AgriculturalWet]: 'Agricultural wet',
+  [LandUsageType.AgriculturalDry]: 'Agricultural dry',
+  [LandUsageType.Industrial]: 'Industrial',
+  [LandUsageType.MixedUse]: 'Mixed use',
+};
+
+function LandUsageSelector({ value, onChange }: {
+  value: LandUsageType;
+  onChange: (usage: LandUsageType) => void;
+}) {
+  const scroll = useRef<ScrollView>(null);
+  const [viewport, setViewport] = useState(0);
+  const [content, setContent] = useState(0);
+  const items = useRef(new Map<LandUsageType, RN.LayoutRectangle>());
+  const { reduced } = useReducedMotion();
+
+  function reveal(usage: LandUsageType, animated: boolean) {
+    const item = items.current.get(usage);
+    if (!item || !viewport) return;
+    const x = Math.max(0, item.x - (viewport - item.width) / 2);
+    scroll.current?.scrollTo({ x, animated: animated && !reduced });
+  }
+
+  useEffect(() => {
+    reveal(value, false);
+  }, [value, viewport, content]);
+
+  return (
+    <View accessibilityRole="radiogroup" accessibilityLabel="Land usage type">
+      <Text style={styles.inputLabel}>LAND USAGE TYPE</Text>
+      <ScrollView
+        ref={scroll}
+        horizontal
+        nestedScrollEnabled
+        keyboardShouldPersistTaps="handled"
+        showsHorizontalScrollIndicator={false}
+        style={styles.usageScroll}
+        contentContainerStyle={styles.usageRow}
+        onLayout={event => setViewport(event.nativeEvent.layout.width)}
+        onContentSizeChange={width => setContent(width)}
+      >
+        {Object.values(LandUsageType).map(usage => {
+          const selected = value === usage;
+          return (
+            <TouchableOpacity
+              key={usage}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: selected }}
+              accessibilityLabel={usageLabels[usage]}
+              onLayout={event => items.current.set(usage, event.nativeEvent.layout)}
+              onPress={() => selected ? reveal(usage, true) : onChange(usage)}
+              activeOpacity={0.8}
+              style={[styles.landUsageOption, selected && styles.landUsageOptionActive]}
+            >
+              <Feather accessible={false} name={selected ? 'check-circle' : 'circle'}
+                size={16} color={selected ? P.champagne : P.muted} />
+              <Text numberOfLines={1} style={[styles.landUsageOptionText, selected && styles.landUsageOptionTextActive]}>
+                {usageLabels[usage]}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </ScrollView>
+    </View>
+  );
+}
 
 export interface SellLandFlowViewProps {
   review: ReturnType<typeof useSellerReview>;
@@ -232,34 +301,11 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
 
   const handlePickGalleryPhotos = async () => {
     setMediaError(null);
-    let perm = await ImagePicker.getMediaLibraryPermissionsAsync();
-    const isPermitted = (p: ImagePicker.MediaLibraryPermissionResponse) =>
-      p.granted || (p as any).accessPrivileges === 'limited';
-
-    if (!isPermitted(perm)) {
-      perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    }
-
-    if (!isPermitted(perm)) {
-      if (perm.canAskAgain === false) {
-        setMediaError('Photo library access is disabled in system settings. Enable Photos permission in App Settings, or use Attach Document.');
-        Alert.alert(
-          'Photo Permission Needed',
-          'Please allow Photos access in your device settings to select property images.',
-          [
-            { text: 'Cancel', style: 'cancel' },
-            { text: 'Open Settings', onPress: () => { void (Linking as any).openSettings?.(); } },
-          ]
-        );
-      } else {
-        setMediaError('Photo library permission is required to select property photographs.');
-      }
-      return;
-    }
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
       allowsMultipleSelection: true,
       quality: 0.85,
+      preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
       selectionLimit: 12,
     });
     if (result.canceled || !result.assets?.length) return;
@@ -270,11 +316,16 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
         setMediaError(`${asset.fileName || 'Photo'} exceeds the 10 MB limit.`);
         continue;
       }
+      const mimeType = uploadType(asset.fileName || asset.uri, asset.mimeType);
+      if (!mimeType) {
+        setMediaError('Unsupported file format. Choose JPEG, PNG or WebP photos, or attach a PDF document.');
+        continue;
+      }
       added.push({
         localId: `ph-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         uri: asset.uri,
         name: asset.fileName || `photo_${Date.now()}.jpg`,
-        mimeType: asset.mimeType || 'image/jpeg',
+        mimeType,
         size: asset.fileSize,
         webFile: (asset as any).file,
         isCover: queuedPhotos.length === 0 && added.length === 0,
@@ -303,11 +354,16 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
         setMediaError(`${asset.name} exceeds the 10 MB limit.`);
         continue;
       }
+      const mimeType = uploadType(asset.name, asset.mimeType, true);
+      if (!mimeType) {
+        setMediaError('Unsupported file format. Choose JPEG, PNG or WebP photos, or attach a PDF document.');
+        continue;
+      }
       added.push({
         localId: `doc-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         uri: asset.uri,
         name: asset.name,
-        mimeType: asset.mimeType || 'application/pdf',
+        mimeType,
         size: asset.size,
         webFile: (asset as any).file,
         isCover: false,
@@ -1121,12 +1177,7 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
               <Text style={styles.formSectionTitle}>Land extent and use</Text>
 
               <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>LAND USAGE TYPE</Text>
-                <View style={styles.usagePills}>
-                  {Object.values(LandUsageType).map((u) => (
-                    <PremiumChoice key={u} label={u === 'AgriculturalWet' ? 'Agricultural wet' : u === 'AgriculturalDry' ? 'Agricultural dry' : u} selected={landUsage === u} onPress={() => setLandUsage(u)} />
-                  ))}
-                </View>
+                <LandUsageSelector value={landUsage} onChange={setLandUsage} />
               </View>
 
               <View style={columns}>
@@ -1202,9 +1253,9 @@ export const SellLandFlowView: React.FC<SellLandFlowViewProps> = ({
               {mediaError && <Text accessibilityRole="alert" style={styles.sellerErrorText}>{mediaError}</Text>}
 
               <View style={[styles.cardActions, { marginBottom: 12 }]}>
-                <ScreenButton variant="compact" label="Upload from Gallery" disabled={submitting} onPress={() => void handlePickGalleryPhotos()} />
+                <ScreenButton variant="compact" label="Upload from Gallery" disabled={submitting} onPress={() => void handlePickGalleryPhotos().catch(() => setMediaError('Could not open this file. Please try again.'))} />
                 {RN.Platform.OS !== 'web' && <ScreenButton variant="compact" label="Capture GPS Photo"  disabled={submitting || queuedPhotos.length >= 12} onPress={() => void handleSubmitListing(ListingStatus.Draft, true)} />}
-                <ScreenButton variant="compact" label="Attach document" disabled={submitting} onPress={() => void handlePickDocuments()} />
+                <ScreenButton variant="compact" label="Attach document" disabled={submitting} onPress={() => void handlePickDocuments().catch(() => setMediaError('Could not open this file. Please try again.'))} />
               </View>
 
               {RN.Platform.OS !== 'web' && <Text style={styles.inputLabel}>{draftSnapshot.current?.status === ListingStatus.Active
@@ -1578,11 +1629,28 @@ const styles = withScreenStyles({
     fontWeight: '600',
     marginTop: 2,
   },
-  usagePills: {
+  usageScroll: { width: '100%', flexGrow: 0 },
+  usageRow: { gap: 8, flexDirection: 'row' },
+  landUsageOption: {
+    flexShrink: 0,
+    minHeight: 44,
     flexDirection: 'row',
-    gap: 8,
-    marginTop: 4,
+    alignItems: 'center',
+    gap: 7,
+    paddingHorizontal: 15,
+    paddingVertical: 9,
+    borderRadius: 999,
+    backgroundColor: P.lavender,
   },
+  landUsageOptionActive: { backgroundColor: P.violet },
+  landUsageOptionText: {
+    flexShrink: 1,
+    fontSize: 13,
+    lineHeight: 19,
+    fontWeight: '600',
+    color: P.text,
+  },
+  landUsageOptionTextActive: { color: P.surface },
   usagePill: {
     flex: 1,
     backgroundColor: '#FAF5FF',

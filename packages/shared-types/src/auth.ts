@@ -1,4 +1,5 @@
 export interface UserProfile {
+  usesApple?: boolean;
   hasPassword?: boolean;
   id: string;
   email: string;

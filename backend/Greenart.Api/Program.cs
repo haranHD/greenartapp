@@ -144,6 +144,8 @@ switch (emailProvider)
     default:
         throw new InvalidOperationException("EMAIL_PROVIDER must be SMTP or Resend.");
 }
+builder.Services.AddHttpClient("GoogleIdentity").RemoveAllLoggers();
+builder.Services.AddSingleton<AppleIdentity>();
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<ISellerService, SellerService>();
 if (builder.Configuration.GetValue<bool>("SellerPush:Enabled") && !string.IsNullOrWhiteSpace(postgresConnectionString))

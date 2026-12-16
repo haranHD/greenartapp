@@ -114,7 +114,7 @@ export function GpsCamera({ listing, token, close, saved }: Props) {
   const action = (label: string, onPress: () => void) => <Pressable disabled={!!busy} onPress={onPress} hitSlop={8}>
     <Text style={s.button}>{label}</Text></Pressable>;
   return <Modal visible onRequestClose={() => !busy && close()}>
-    <View style={{ flex: 1, backgroundColor: '#121212', paddingTop: insets.top, paddingBottom: insets.bottom }}>
+    <View style={{ flex: 1, backgroundColor: '#121212', paddingLeft: insets.left, paddingRight: insets.right, paddingTop: insets.top, paddingBottom: insets.bottom }}>
       <View style={s.row}>{action('‹ Back', close)}<Text style={s.title}>GPS Camera</Text>
         {!shot && !front ? action(flash ? 'Flash on' : 'Flash off', () => setFlash(!flash)) : <View />}</View>
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
@@ -146,7 +146,7 @@ export function GpsCamera({ listing, token, close, saved }: Props) {
   </Modal>;
 }
 const s = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18, paddingVertical: 13 },
+  row: { flexWrap: "wrap", flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18, paddingVertical: 13 },
   button: { fontWeight: '700', color: gold, padding: 6 },
   title: { color: 'white', fontWeight: '700', fontSize: 17 },
   info: { color: 'white', fontSize: 13, lineHeight: 18, textAlign: 'center', marginTop: 8, paddingHorizontal: 12 },

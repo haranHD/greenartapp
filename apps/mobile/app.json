@@ -10,7 +10,8 @@
     ],
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "group.greenart.mobile"
+      "bundleIdentifier": "group.greenart.mobile",
+      "usesAppleSignIn": true
     },
     "android": {
       "package": "group.greenart.mobile",
@@ -18,9 +19,15 @@
       "permissions": [
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION",
-        "android.permission.READ_MEDIA_IMAGES",
-        "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.CAMERA"
+      ],
+      "blockedPermissions": [
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.READ_MEDIA_VIDEO",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.ACCESS_BACKGROUND_LOCATION"
       ]
     },
     "web": {
@@ -29,21 +36,31 @@
     "plugins": [
       "./plugins/withMonorepoPaths",
       "expo-notifications",
-      ["expo-camera", {"cameraPermission":"Allow Landzo to capture property photos.", "recordAudioAndroid":false, "microphonePermission":false,"barcodeScannerEnabled":false}],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow this app to capture property photos.",
+          "recordAudioAndroid": false,
+          "microphonePermission": false,
+          "barcodeScannerEnabled": false
+        }
+      ],
       [
         "expo-image-picker",
         {
-          "photosPermission": "Allow GreenArt to access your photos to upload property images.",
-          "cameraPermission": "Allow GreenArt to use your camera to capture property photographs."
+          "photosPermission": "Allow this app to access your photos to upload property images.",
+          "cameraPermission": "Allow this app to use your camera to capture property photographs.",
+          "microphonePermission": false
         }
       ],
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Allow GreenArt to access your live GPS location to center the map and tag optional GPS property photos."
+          "locationWhenInUsePermission": "Allow this app to access your live GPS location to center the map and tag optional GPS property photos.",
+          "locationAlwaysPermission": false,
+          "locationAlwaysAndWhenInUsePermission": false
         }
       ],
-      "@react-native-google-signin/google-signin",
       "expo-iap",
       [
         "expo-splash-screen",
@@ -51,7 +68,9 @@
           "image": "./assets/splash.png",
           "backgroundColor": "#F6F7FB"
         }
-      ]
+      ],
+      "expo-secure-store",
+      "expo-apple-authentication"
     ],
     "extra": {
       "eas": {
@@ -67,6 +86,7 @@
     },
     "runtimeVersion": {
       "policy": "fingerprint"
-    }
+    },
+    "scheme": "group.greenart.mobile"
   }
 }

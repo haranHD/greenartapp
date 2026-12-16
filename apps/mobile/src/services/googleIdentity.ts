@@ -96,7 +96,9 @@ export async function requestGoogleIdentity(interactiveOnly = false): Promise<st
   try {
     const { GoogleSignin, statusCodes }: typeof import('@react-native-google-signin/google-signin') =
       require('@react-native-google-signin/google-signin');
-    GoogleSignin.configure({ webClientId, offlineAccess: false });
+    const iosClientId = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?.trim();
+    if (Platform.OS === "ios" && !iosClientId) throw new Error("Google sign-in is unavailable on this build.");
+    GoogleSignin.configure({ webClientId, iosClientId, offlineAccess: false });
     if (Platform.OS === 'android') await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
     try {
       if (interactiveOnly) await GoogleSignin.signOut();

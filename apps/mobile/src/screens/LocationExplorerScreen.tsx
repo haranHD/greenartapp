@@ -96,7 +96,7 @@ export const LocationExplorerScreen: React.FC<LocationExplorerScreenProps> = ({
   const { width, height } = useWindowDimensions();
   const [searchFocused, setSearchFocused] = React.useState(false);
   const [isMapExpanded, setIsMapExpanded] = React.useState(false);
-  const [mapHeight, setMapHeight] = React.useState(200);
+  const [mapHeight, setMapHeight] = React.useState(260);
   const district = localities.find(loc => loc.name === activeLocality)?.district;
   const compactSearch = width < 380;
 
@@ -290,8 +290,10 @@ export const LocationExplorerScreen: React.FC<LocationExplorerScreenProps> = ({
         <View style={styles.mapCard}>
           <View style={styles.panel}>
             <View style={styles.row}>
-              <Feather name="map-pin" size={14} color="#A57A19" />
-              <Text style={styles.label}>Selected location</Text>
+              <View style={styles.selectionLabel}>
+                <Feather name="map-pin" size={14} color="#A57A19" />
+                <Text style={styles.label}>Selected location</Text>
+              </View>
               <Text style={styles.meta}>{bufferMeters} m buffer · {pinRecordsWithin1km} Comp{pinRecordsWithin1km === 1 ? '' : 's'}</Text>
             </View>
             <Text style={styles.name}>{activeLocality}</Text>
@@ -369,12 +371,12 @@ export const LocationExplorerScreen: React.FC<LocationExplorerScreenProps> = ({
 const styles = StyleSheet.create({
   scrollView: { flex: 1, backgroundColor: '#F8F8FA' },
   scrollBody: { flexGrow: 1, width: '100%', maxWidth: 960, alignSelf: 'center' },
-  layout: { padding: 16, gap: 12 },
+  layout: { flexGrow: 1, padding: 16, gap: 12 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
   title: { flexShrink: 1, fontSize: 24, lineHeight: 31, fontWeight: '700', color: '#240046', letterSpacing: -0.5 },
   subtitle: { marginTop: -8, fontSize: 13, lineHeight: 19, color: '#645B6C' },
   gpsStatus: { fontSize: 11, color: '#047857', fontWeight: '600' },
-  mapCard: { backgroundColor: '#FFFFFF', borderRadius: 14, borderWidth: 1, borderColor: '#E5E0E9', overflow: 'hidden' },
+  mapCard: { flexGrow: 1, backgroundColor: '#FFFFFF', borderRadius: 14, borderWidth: 1, borderColor: '#E5E0E9', overflow: 'hidden' },
   searchBarBox: {
     minHeight: 50, paddingLeft: 12, paddingRight: 5, gap: 7, flexDirection: 'row', alignItems: 'center',
     backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E5E0E9', borderRadius: 13,
@@ -523,7 +525,7 @@ const styles = StyleSheet.create({
     color: '#817889',
     textAlign: 'center',
   },
-  map: { minHeight: 260, backgroundColor: '#E5E0E9', overflow: 'hidden' },
+  map: { flexGrow: 1, minHeight: 260, backgroundColor: '#E5E0E9', overflow: 'hidden' },
   controls: { position: 'absolute', left: 8, bottom: 46 },
   touch: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
   icon: {
@@ -532,11 +534,12 @@ const styles = StyleSheet.create({
     shadowColor: '#21142B', shadowOffset: { width: 0, height: 1 }, shadowRadius: 3, shadowOpacity: 0.1, elevation: 2,
   },
   panel: { backgroundColor: '#FFFFFF', padding: 14, gap: 4 },
-  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 6 },
+  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 6, rowGap: 4 },
+  selectionLabel: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   label: { flexShrink: 1, fontSize: 12, color: '#240046', fontWeight: '600' },
   name: { fontSize: 18, fontWeight: '600', color: '#21142B' },
   district: { fontSize: 13, color: '#645B6C' },
-  meta: { fontSize: 12, color: '#756B7D' },
+  meta: { fontSize: 12, color: '#645B6C' },
   primaryFindBtn: {
     minHeight: 48, borderRadius: 12, backgroundColor: '#240046',
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,

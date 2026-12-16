@@ -8,7 +8,8 @@ namespace Greenart.Api.Services.Memberships;
 // A future provider adapter must verify the provider assertion before producing an entitlement.
 public interface IMembershipBillingProvider
 {
-    Task<VerifiedEntitlement?> VerifyAsync(Guid account, string assertion, CancellationToken ct);
+    string Provider { get; }
+    Task<VerifiedEntitlement?> VerifyAsync(Guid account, string productId, string assertion, CancellationToken ct);
 }
 public record VerifiedEntitlement(string Reference, DateTimeOffset StartsAt, DateTimeOffset? ExpiresAt);
 public record MembershipPolicy(bool Development);
@@ -98,7 +99,7 @@ public sealed class MembershipAuditService(GreenartDbContext db, TimeProvider cl
 }
 
 public sealed class MembershipService(GreenartDbContext db, MembershipAccessService access, MembershipPolicy policy,
-    MembershipAuditService audit, ValuationUsageService usage, TimeProvider clock)
+    MembershipAuditService audit, ValuationUsageService usage, TimeProvider clock, IConfiguration? config = null)
 {
     public async Task<PlanSettings> Settings(CancellationToken ct)
     {
@@ -111,7 +112,7 @@ public sealed class MembershipService(GreenartDbContext db, MembershipAccessServ
     {
         var s = await usage.SettingsAsync(ct);
         return new { free = FeaturePermissionService.Permissions(s,false), premium = FeaturePermissionService.Permissions(s,true),
-            billingAvailable=false };
+            billingAvailable=false, stores = MembershipStores.Catalog(config) };
     }
 
     public async Task<object?> Details(Guid id, CancellationToken ct)
@@ -160,4 +161,15 @@ public sealed class MembershipService(GreenartDbContext db, MembershipAccessServ
         await tx.CommitAsync(ct);
         return true;
     }
+}
+
+// Product metadata never confers entitlement. Phase 1 remains read-only.
+public sealed record MembershipStore(string Provider, string? ProductId, string Proof, bool CheckoutAvailable = false);
+public static class MembershipStores
+{
+    public static MembershipStore[] Catalog(IConfiguration? config) =>
+    [
+        new("android", config?["PLAY_PREMIUM_PRODUCT"]?.Trim(), "purchaseToken"),
+        new("ios", config?["APPLE_PREMIUM_PRODUCT"]?.Trim(), "signedTransaction")
+    ];
 }

@@ -10,6 +10,7 @@ public sealed class UserProfileDto
     public string Role { get; set; } = "Customer";
     public string AccountStatus { get; set; } = "Active";
     public bool HasPassword { get; set; }
+    public bool UsesApple { get; set; }
     public bool IsSellerVerified { get; set; }
     public string SellerType { get; set; } = "IndividualOwner";
     public string CreatedAtUtc { get; set; } = string.Empty;

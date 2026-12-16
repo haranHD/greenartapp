@@ -71,6 +71,7 @@ public sealed partial class PremiumTests
         var store = new FakePlay();
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
+            ["PLAY_PREMIUM_PRODUCT"] = Product,
             ["PREMIUM_CHECKOUT_APPROVED"] = "true",
             ["BROKER_CARD_PUBLIC_ORIGIN"] = "https://broker.example.invalid",
         }).Build();

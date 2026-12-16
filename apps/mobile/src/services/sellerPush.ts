@@ -11,7 +11,7 @@ export async function disconnectSellerPush(access: string) {
 }
 
 export function watchSellerPush(access: string, refresh: () => void) {
-  const projectId = Constants.expoConfig?.extra?.eas?.projectId;
+  const projectId = Constants.easConfig?.projectId ?? Constants.expoConfig?.extra?.eas?.projectId;
   if (!projectId || Platform.OS === 'web' || Constants.appOwnership === 'expo') return;
   const notifications: typeof import('expo-notifications') = require('expo-notifications');
   let stopped = false;
@@ -48,6 +48,9 @@ export function watchSellerPush(access: string, refresh: () => void) {
   const received = notifications.addNotificationReceivedListener(event => {
     if (event.request.content.data?.type === 'seller-review') refresh();
   });
+  const opened = notifications.addNotificationResponseReceivedListener(({ notification }) => {
+    if (notification.request.content.data?.type === "seller-review") refresh();
+  });
   const active = AppState.addEventListener('change', state => {
     if (state === 'active') void register();
   });
@@ -56,6 +59,7 @@ export function watchSellerPush(access: string, refresh: () => void) {
     clearTimeout(retry);
     rotated.remove();
     received.remove();
+    opened.remove();
     active.remove();
   };
 }

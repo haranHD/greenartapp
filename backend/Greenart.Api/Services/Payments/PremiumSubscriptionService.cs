@@ -15,10 +15,10 @@ public sealed class PremiumSubscriptionService(GreenartDbContext db, ValuationUs
     IDataProtectionProvider protection, IConfiguration config, TimeProvider clock)
 {
     private IDataProtector Protector => protection.CreateProtector("premium-subscription-token-v1");
-    public string Product => config["PLAY_PREMIUM_PRODUCT"] ?? "premium_monthly_499";
-    public bool CheckoutApproved => config.GetValue<bool>("PREMIUM_CHECKOUT_APPROVED") && store.IsConfigured;
+    public string Product => config["PLAY_PREMIUM_PRODUCT"]?.Trim() ?? string.Empty;
+    public bool CheckoutApproved => Product.Length > 0 && config.GetValue<bool>("PREMIUM_CHECKOUT_APPROVED") && store.IsConfigured;
     public bool VerificationEnabled => CheckoutApproved ||
-        (config.GetValue<bool>("PREMIUM_VERIFICATION_ENABLED") && store.IsConfigured);
+        (Product.Length > 0 && config.GetValue<bool>("PREMIUM_VERIFICATION_ENABLED") && store.IsConfigured);
 
     public static SubscriptionView View(PremiumSubscription row) =>
         new(row.Product, row.State, row.StartsAt, row.ExpiresAt, row.AutoRenews, row.UpdatedAt);

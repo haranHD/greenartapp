@@ -12,11 +12,24 @@ namespace Greenart.Api.Controllers;
 [ApiController]
 public sealed class AuthController(IAuthService authService) : ControllerBase
 {
+    [HttpPost("/api/v1/auth/apple/challenge")]
+    [AllowAnonymous]
+    [EnableRateLimiting("AuthRateLimit")]
+    [ResponseCache(NoStore = true)]
+    public IActionResult AppleChallenge([FromServices] AppleIdentity apple) =>
+        apple.Challenge() is string nonce ? Ok(new { nonce }) : StatusCode(503);
+
+    [HttpPost("/api/v1/auth/apple")]
+    [AllowAnonymous]
+    [EnableRateLimiting("AuthRateLimit")]
+    public async Task<IActionResult> AppleLogin([FromBody] ExternalLoginRequest request, CancellationToken ct) =>
+        ToActionResult(await authService.LoginWithAppleAsync(request, ct));
+
     [HttpPost("/api/v1/auth/google")]
     [AllowAnonymous]
     [EnableRateLimiting("AuthRateLimit")]
     [ProducesResponseType(typeof(AuthResponse), StatusCodes.Status200OK)]
-    public async Task<IActionResult> GoogleLogin([FromBody] GoogleLoginRequest request, CancellationToken cancellationToken) =>
+    public async Task<IActionResult> GoogleLogin([FromBody] ExternalLoginRequest request, CancellationToken cancellationToken) =>
         ToActionResult(await authService.LoginWithGoogleAsync(request, cancellationToken));
 
     [HttpPost("/api/v1/auth/register/request-otp")]

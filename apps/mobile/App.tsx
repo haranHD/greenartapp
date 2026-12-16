@@ -1,3 +1,4 @@
+import { linkDestination } from './src/services/nativeCompatibility';
 import { deviceLocationHint } from './src/services/deviceGeocoding';
 import { useSellerReview } from './src/hooks/useSellerReview';
 import { sellerDismissal } from './src/services/sellerDismissal';
@@ -17,6 +18,7 @@ import {
   View,
   TouchableOpacity,
   BackHandler,
+  Linking,
   Platform,
   StatusBar,
   KeyboardAvoidingView,
@@ -171,8 +173,6 @@ function GreenartMobileApp() {
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [isInitializingSession, setIsInitializingSession] = useState<boolean>(true);
   const [landingAnimDone, setLandingAnimDone] = useState<boolean>(false);
-  const [isLoggingIn, setIsLoggingIn] = useState<boolean>(false);
-  const [authError, setAuthError] = useState<string | null>(null);
 
   const review = useSellerReview(isAuthenticated ? currentUser?.id : undefined);
   const notice = sellerNotice(review.sellerStatus);
@@ -201,7 +201,6 @@ function GreenartMobileApp() {
       if (!isMounted) return;
       setCurrentUser(state.user);
       setIsAuthenticated(state.isAuthenticated);
-      setAuthError(state.authError);
     });
 
     (async () => {
@@ -225,20 +224,6 @@ function GreenartMobileApp() {
       reconnect();
     };
   }, []);
-
-  const handleLoginWithGoogle = async () => {
-    setIsLoggingIn(true);
-    setAuthError(null);
-    try {
-      const googleIdToken = (typeof window !== 'undefined' && (window as any).googleIdToken)
-        || 'test-google-token:sub-google-verified-999:client@greenart.com:Verified Land Client';
-      await authService.loginWithGoogle(googleIdToken);
-    } catch (err: any) {
-      setAuthError(err?.message || 'Authentication failed. Please retry.');
-    } finally {
-      setIsLoggingIn(false);
-    }
-  };
 
   const handleLogout = async () => {
     await authService.logout();
@@ -289,6 +274,25 @@ function GreenartMobileApp() {
   const [backendHealth, setBackendHealth] = useState<HealthStatusResponse | null>(null);
   const [dailyUsage, setDailyUsage] = useState<DailyValuationUsage | null>(null);
   const [membershipRequested, setMembershipRequested] = useState(false);
+  const [destination, setDestination] = useState<ReturnType<typeof linkDestination>>(null);
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    let live = true;
+    const receive = ({ url }: { url: string }) => {
+      const route = linkDestination(url);
+      if (live && route) setDestination(route);
+    };
+    const listener = Linking.addEventListener('url', receive);
+    void Linking.getInitialURL().then(url => { if (url) receive({ url }); }).catch(() => {});
+    return () => { live = false; listener.remove(); };
+  }, []);
+  useEffect(() => {
+    if (!isAuthenticated || !currentUser || !destination) return;
+    if (destination === 'membership') setMembershipRequested(true);
+    else setActiveTab(destination);
+    setDestination(null);
+  }, [isAuthenticated, currentUser, destination]);
+
   const usageOwner = useRef<string | null>(null);
   const recentResults = useRef(new Map<string, AreaValuationResponse>());
   const retryCheck = useRef<{ latitude: number; longitude: number; id: string } | null>(null);

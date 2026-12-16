@@ -53,6 +53,7 @@ const knownValidationMessages = new Set([
   'An account with this email already exists. Please sign in instead.',
   'Current password is incorrect.',
   'This account uses Google sign-in.',
+  'Use your existing sign-in method for this email.',
   'Choose a password different from your current password.',
   'Enter matching new passwords of at least eight characters.',
   'The code is incorrect or expired. Request a new code if needed.',
@@ -87,6 +88,7 @@ export function safeApiFailure(status: number, body: unknown, path: string) {
     : status === 403 ? 'You don’t have access to this action.'
     : status === 404 ? 'This item is no longer available.' : failureMessages[kind];
   const googleSignIn = path.endsWith('/auth/google');
+  const appleSignIn = path.endsWith("/auth/apple");
   let error = generic;
   if (code) {
     error = messagesByCode[code];
@@ -95,8 +97,10 @@ export function safeApiFailure(status: number, body: unknown, path: string) {
   } else if (status === 403 && path.endsWith('/auth/login') && rawMessage) {
     error = rawMessage === 'Please verify your email address before signing in.'
       ? verifyBeforeLogin : googleSignInDenials.get(rawMessage) ?? generic;
-  } else if (status === 403 && googleSignIn && rawMessage) {
+  } else if (status === 403 && (googleSignIn || appleSignIn) && rawMessage) {
     error = googleSignInDenials.get(rawMessage) ?? generic;
+  } else if (status === 401 && appleSignIn) {
+    error = "Apple sign-in could not be verified. Please try again.";
   } else if (status === 401 && googleSignIn) {
     error = 'Google sign-in could not be verified. Please try again.';
   } else if (status === 401 && path.endsWith('/auth/login')) {

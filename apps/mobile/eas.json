@@ -8,49 +8,71 @@
       "developmentClient": true,
       "distribution": "internal",
       "env": {
-        "NODE_PATH": "/home/expo/workingdir/build/apps/mobile/node_modules:/home/expo/workingdir/build/node_modules",
-        "REACT_NATIVE_NODE_MODULES_DIR": "/home/expo/workingdir/build/node_modules/react-native",
         "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "336212526910-8lfshu66vf1v0a54b80538arrkp51sjs.apps.googleusercontent.com",
         "EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID": "336212526910-v9m1h6r9giu1ro780ec6e1qmsngd1eqb.apps.googleusercontent.com"
+      },
+      "android": {
+        "env": {
+          "NODE_PATH": "/home/expo/workingdir/build/apps/mobile/node_modules:/home/expo/workingdir/build/node_modules",
+          "REACT_NATIVE_NODE_MODULES_DIR": "/home/expo/workingdir/build/node_modules/react-native"
+        }
+      },
+      "ios": {
+        "simulator": false
       }
     },
     "preview": {
       "distribution": "internal",
       "env": {
-        "NODE_PATH": "/home/expo/workingdir/build/apps/mobile/node_modules:/home/expo/workingdir/build/node_modules",
-        "REACT_NATIVE_NODE_MODULES_DIR": "/home/expo/workingdir/build/node_modules/react-native",
         "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "336212526910-8lfshu66vf1v0a54b80538arrkp51sjs.apps.googleusercontent.com",
         "EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID": "336212526910-v9m1h6r9giu1ro780ec6e1qmsngd1eqb.apps.googleusercontent.com"
       },
       "android": {
-        "buildType": "apk"
+        "buildType": "apk",
+        "env": {
+          "NODE_PATH": "/home/expo/workingdir/build/apps/mobile/node_modules:/home/expo/workingdir/build/node_modules",
+          "REACT_NATIVE_NODE_MODULES_DIR": "/home/expo/workingdir/build/node_modules/react-native"
+        }
       },
       "channel": "preview",
-      "environment": "preview"
+      "environment": "preview",
+      "ios": {
+        "simulator": false
+      }
     },
     "preview~": {
       "distribution": "internal",
-      "env": {
-        "NODE_PATH": "/home/expo/workingdir/build/apps/mobile/node_modules:/home/expo/workingdir/build/node_modules",
-        "REACT_NATIVE_NODE_MODULES_DIR": "/home/expo/workingdir/build/node_modules/react-native"
-      },
+      "env": {},
       "android": {
-        "buildType": "apk"
+        "buildType": "apk",
+        "env": {
+          "NODE_PATH": "/home/expo/workingdir/build/apps/mobile/node_modules:/home/expo/workingdir/build/node_modules",
+          "REACT_NATIVE_NODE_MODULES_DIR": "/home/expo/workingdir/build/node_modules/react-native"
+        }
+      },
+      "ios": {
+        "simulator": false
       }
     },
     "production": {
       "env": {
-        "NODE_PATH": "/home/expo/workingdir/build/apps/mobile/node_modules:/home/expo/workingdir/build/node_modules",
-        "REACT_NATIVE_NODE_MODULES_DIR": "/home/expo/workingdir/build/node_modules/react-native",
         "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "336212526910-8lfshu66vf1v0a54b80538arrkp51sjs.apps.googleusercontent.com",
         "EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID": "336212526910-v9m1h6r9giu1ro780ec6e1qmsngd1eqb.apps.googleusercontent.com"
       },
       "android": {
-        "buildType": "app-bundle"
+        "buildType": "app-bundle",
+        "env": {
+          "NODE_PATH": "/home/expo/workingdir/build/apps/mobile/node_modules:/home/expo/workingdir/build/node_modules",
+          "REACT_NATIVE_NODE_MODULES_DIR": "/home/expo/workingdir/build/node_modules/react-native"
+        }
       },
       "channel": "production",
       "environment": "production",
-      "autoIncrement": true
+      "autoIncrement": true,
+      "ios": {
+        "simulator": false
+      },
+      "distribution": "store"
     }
   },
   "submit": {

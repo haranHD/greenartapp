@@ -1,3 +1,4 @@
+import { checkoutEnabled } from '../services/membership';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Linking, Modal, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
@@ -12,7 +13,7 @@ import { mobileApi } from '../services/api';
 import { Premium } from '../theme/premium';
 import { ScreenUI } from '../theme/screenUI';
 
-const android = Platform.OS === 'android' && Constants.executionEnvironment !== ExecutionEnvironment.StoreClient;
+const android = checkoutEnabled && Platform.OS === 'android' && Constants.executionEnvironment !== ExecutionEnvironment.StoreClient;
 const playManageUrl = 'https://play.google.com/store/account/subscriptions?package=group.greenart.mobile';
 
 export function PremiumMembership({ token, userId, initialPanel, onClose, onVerified, onDayPass }: {
@@ -142,14 +143,14 @@ export function PremiumMembership({ token, userId, initialPanel, onClose, onVeri
               <Text style={ScreenUI.subtitle}>Daily reset {midnightLabel(usage.resetAt)}. Unused searches expire at reset.</Text>
               {!!usage.premiumExpiresAt && <Text>Membership valid through {new Date(usage.premiumExpiresAt).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' })}</Text>}
             </View>
-            <View style={styles.card}><Text style={ScreenUI.heading}>Free · ₹0</Text>
+            <View style={styles.card}><Text style={ScreenUI.heading}>Free</Text>
               <Text>{usage.freeAllowance} daily valuation searches, marketplace and standard account access.</Text></View>
             <View style={styles.card}><Text style={ScreenUI.heading}>Day Pass</Text>
-              <Text>Proposed ₹49. One-time purchase, ends at midnight IST. {usage.premiumAllowance > 0 ? `${usage.premiumAllowance} extra searches.` : 'Extra search allowance pending.'}</Text>
-              <ScreenButton label={usage.checkoutAvailable ? 'View Day Pass' : 'Day Pass checkout unavailable'}
-                variant="secondary" disabled={!usage.checkoutAvailable} onPress={onDayPass} /></View>
+              <Text>One-time purchase, ends at midnight IST. {usage.premiumAllowance > 0 ? `${usage.premiumAllowance} extra searches.` : 'Extra search allowance pending.'}</Text>
+              <ScreenButton label={checkoutEnabled && usage.checkoutAvailable ? 'View Day Pass' : 'Day Pass checkout unavailable'}
+                variant="secondary" disabled={!checkoutEnabled || !usage.checkoutAvailable} onPress={onDayPass} /></View>
             <View style={styles.card}><Text style={ScreenUI.heading}>Monthly Premium</Text>
-              <Text>{retailPrice ? `${retailPrice} per month` : 'Proposed ₹499 per month.'} Renews monthly until cancelled in Google Play.</Text>
+              <Text>{retailPrice ? `${retailPrice} per month` : 'Pricing coming soon.'}</Text>
               <Text>{usage.freeAllowance + membership.premiumAdditionalAllowance} daily searches and a Premium membership indicator.</Text>
               <View style={styles.preview} accessibilityLabel="Broker Card preview">
                 <Text style={styles.previewTitle}>Broker Card preview</Text>
@@ -164,7 +165,7 @@ export function PremiumMembership({ token, userId, initialPanel, onClose, onVeri
                   if (!actions.current.restore) { setStatus('Google Play is still loading. Try again shortly.'); return; }
                   await actions.current.restore();
                 })} />}
-              <ScreenButton label="Manage Google Play subscription" variant="secondary" onPress={() => void perform(() => Linking.openURL(playManageUrl))} />
+              <ScreenButton label={Platform.OS === "ios" ? "Manage App Store subscriptions" : "Manage Google Play subscription"} variant="secondary" onPress={() => void perform(() => Linking.openURL(Platform.OS === "ios" ? "https://apps.apple.com/account/subscriptions" : playManageUrl))} />
               <ScreenButton label="My Broker Card" variant="secondary" onPress={() => setPanel('card')} />
             </View>
             {!!membership.history.length && <View style={styles.card}>

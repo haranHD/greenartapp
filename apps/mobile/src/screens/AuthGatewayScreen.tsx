@@ -1,3 +1,4 @@
+import { AppleButton, appleToken } from '../services/apple';
 import { legalLinks } from '../services/legalLinks';
 import { verifyBeforeLogin } from '../services/apiErrors';
 import { isExpoGoNative, requestGoogleIdentity } from '../services/googleIdentity';
@@ -182,16 +183,16 @@ export const AuthGatewayScreen: React.FC<AuthGatewayScreenProps> = ({
     }
   };
 
-  const completeGoogleLogin = useCallback(async (getToken: () => string | null | Promise<string | null>) => {
+  const completeSocialLogin = useCallback(async (getToken: () => string | null | Promise<string | null>, provider: 'google' | 'apple' = 'google') => {
     setLoading(true);
     setErrorMessage(null);
     try {
       const token = await getToken();
       if (!token) return;
-      await authService.loginWithGoogle(token);
+      await authService.loginWithIdentity(token, provider);
       onSuccess();
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : 'Google sign-in temporarily unavailable.');
+      setErrorMessage(error instanceof Error ? error.message : 'Sign-in temporarily unavailable.');
     } finally {
       setLoading(false);
     }
@@ -204,12 +205,12 @@ export const AuthGatewayScreen: React.FC<AuthGatewayScreenProps> = ({
     if ('error' in result) {
       setErrorMessage(result.error);
     } else {
-      void completeGoogleLogin(() => result.idToken);
+      void completeSocialLogin(() => result.idToken);
     }
-  }, [completeGoogleLogin]);
+  }, [completeSocialLogin]);
 
   const handleGoogleLogin = () => {
-    if (!loading) void completeGoogleLogin(requestGoogleIdentity);
+    if (!loading) void completeSocialLogin(requestGoogleIdentity);
   };
 
   const handleRequestOtp = async () => {
@@ -447,7 +448,10 @@ export const AuthGatewayScreen: React.FC<AuthGatewayScreenProps> = ({
               setSuccessMessage('');
             }} />
 
-            {!isExpoGoNative && <TouchableOpacity
+            {!isExpoGoNative && <AppleButton onPress={() => {
+              if (!loading) void completeSocialLogin(appleToken, 'apple');
+            }} />}
+            {!isExpoGoNative && (Platform.OS !== 'ios' || !!process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID) && <TouchableOpacity
               style={styles.googleBtn}
               onPress={handleGoogleLogin}
               accessibilityRole="button"

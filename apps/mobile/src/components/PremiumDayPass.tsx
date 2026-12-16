@@ -1,3 +1,4 @@
+import { checkoutEnabled } from '../services/membership';
 import { useEffect, useRef, useState } from 'react';
 import { AppState, Modal, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
@@ -36,7 +37,7 @@ interface Props {
 export function PremiumDayPass({ visible, usage, userId, token, onClose, onVerified }: Props) {
   const provider = Platform.OS === 'android' || Platform.OS === 'ios' ? Platform.OS : null;
   const productId = provider === 'android' ? usage?.androidProduct : provider === 'ios' ? usage?.iosProduct : undefined;
-  const checkoutReady = visible && !!provider && !!productId && !!usage?.checkoutAvailable &&
+  const checkoutReady = checkoutEnabled && visible && !!provider && !!productId && !!usage?.checkoutAvailable &&
     Constants.executionEnvironment !== ExecutionEnvironment.StoreClient;
   const [offer, setOffer] = useState<Product | null>(null);
   const [phase, setPhase] = useState<'ready' | 'loading' | 'checkout' | 'verifying' | 'pending' | 'retry'>('loading');

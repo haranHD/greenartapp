@@ -1,10 +1,10 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { AppState, Modal, ScrollView, StyleSheet, View } from 'react-native';
+import { Platform, AppState, Modal, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { mobileApi } from '../services/api';
 import { authService } from '../services/auth';
-import { AccountMembership, activePremium, allowed } from '../services/membership';
+import { AccountMembership, membershipStore, activePremium, allowed } from '../services/membership';
 import { Premium as P } from '../theme/premium';
 import { ScreenUI } from '../theme/screenUI';
 import { useReducedMotion } from '../hooks/useReducedMotion';
@@ -114,7 +114,7 @@ function PremiumScreen() {
       <Text style={ScreenUI.subtitle}>Digital Broker Card · {plans[key].brokerCard?'Included':'Unavailable'}</Text>
     </View>)}
     <Text style={styles.title}>Pricing coming soon</Text>
-    <Text style={ScreenUI.subtitle}>Google Play Billing is planned for Android. Purchases are unavailable.</Text>
+    <Text style={ScreenUI.subtitle}>{(membershipStore(data, Platform.OS)?.provider ?? Platform.OS) === "ios" ? "Apple StoreKit is planned for iOS." : "Google Play Billing is planned for Android."} Purchases are unavailable.</Text>
     <ScreenButton label="Upgrade to Premium · Coming Soon" disabled onPress={()=>{}}/>
     <Text style={styles.title}>Membership history</Text>
     {!data.history.length && <Text>No changes recorded.</Text>}

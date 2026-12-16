@@ -2,7 +2,7 @@ using System.ComponentModel.DataAnnotations;
 
 namespace Greenart.Api.Contracts.Requests;
 
-public sealed class GoogleLoginRequest
+public sealed class ExternalLoginRequest
 {
     [Required]
     public string IdToken { get; set; } = string.Empty;
@@ -123,4 +123,6 @@ public sealed class DeleteAccountRequest
 
     [MaxLength(8192)]
     public string? GoogleIdToken { get; set; }
+    [MaxLength(8192)]
+    public string? AppleIdToken { get; set; }
 }

@@ -21,7 +21,7 @@ for (const file of testFiles) {
     platform: 'node',
     format: 'cjs',
     outfile: path.join(outDir, file.replace(/\.ts$/, '.cjs')),
-    alias: { 'react-native': mockReactNative, 'expo-constants': mockExpoConstants },
+    alias: { 'expo-secure-store': path.join(mobileDir, 'scripts', 'mock-secure-store.js'), 'react-native': mockReactNative, 'expo-constants': mockExpoConstants },
   });
 }
 

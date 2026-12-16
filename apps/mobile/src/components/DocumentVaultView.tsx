@@ -1,3 +1,4 @@
+import { uploadType } from '../services/nativeCompatibility';
 import { useEffect, useState } from 'react';
 import { StyleSheet, TouchableOpacity, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
@@ -53,7 +54,7 @@ export const DocumentVaultView = () => {
       const result = await DocumentPicker.getDocumentAsync({ type: 'application/pdf', copyToCacheDirectory: true });
       if (result.canceled) return;
       const selected = result.assets[0];
-      if (!selected || (selected.size != null && selected.size > MaxBytes)) {
+      if (!selected || uploadType(selected.name, selected.mimeType, true) !== 'application/pdf' || (selected.size != null && selected.size > MaxBytes)) {
         setFile(null);
         setError('Choose a PDF file of up to 8 MB.');
         return;

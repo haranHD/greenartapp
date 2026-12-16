@@ -288,23 +288,6 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
         mapInstanceRef.current = map;
         markerRef.current = marker;
         circleRef.current = circle;
-
-        // Invalidate size in multiple intervals to ensure tiles render immediately
-        setTimeout(() => {
-          try {
-            map.invalidateSize();
-          } catch {
-            // ignore
-          }
-        }, 100);
-
-        setTimeout(() => {
-          try {
-            map.invalidateSize();
-          } catch {
-            // ignore
-          }
-        }, 400);
       } else {
         mapInstanceRef.current.setView([targetLat, targetLng], mapZoom);
         if (markerRef.current) markerRef.current.setLatLng([targetLat, targetLng]);
@@ -380,6 +363,17 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
       recordMarkersRef.current = [];
     };
   }, [engine]);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (engine !== 'leaflet' || !container) return;
+    const resize = () => mapInstanceRef.current?.invalidateSize?.({ animate: false });
+    resize();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(resize);
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [engine, mapHeight]);
 
   const canSwitchProvider = Boolean(effectiveKey && !googleFailed && (engine === 'google' || engine === 'leaflet'));
   const providerText = engine === 'google' ? 'Google Maps' : engine === 'leaflet' ? 'OpenStreetMap' : 'Connecting…';

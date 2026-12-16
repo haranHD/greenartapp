@@ -1024,7 +1024,7 @@ class MobileApiClient {
     return this.accountRequest<void>('/auth/reset-password', { email, recoveryToken, newPassword, confirmPassword });
   }
 
-  deleteAccount(token: string, credentials: { password?: string; googleIdToken?: string }) {
+  deleteAccount(token: string, credentials: { password?: string; googleIdToken?: string; appleIdToken?: string }) {
     return this.accountRequest<void>('/me/delete', credentials, token);
   }
 
@@ -1394,9 +1394,17 @@ class MobileApiClient {
     return await response.json() as LocalityDetailsDto;
   }
 
-  public async loginWithGoogle(idToken: string): Promise<any> {
+  async appleChallenge(): Promise<string> {
+    const response = await this.fetchWithTimeout('/auth/apple/challenge', { method: 'POST' }, 8000);
+    if (!response.ok) throw new Error('Apple sign-in is unavailable.');
+    const { nonce } = await response.json();
+    if (typeof nonce !== 'string' || !nonce) throw new Error('Apple sign-in is unavailable.');
+    return nonce;
+  }
+
+  public async loginWithIdentity(idToken: string, provider: 'apple' | 'google' = 'google'): Promise<any> {
     const response = await this.fetchWithTimeout(
-      '/auth/google',
+      '/auth/' + provider,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
@@ -1405,7 +1413,7 @@ class MobileApiClient {
       12000
     );
     if (!response.ok) {
-      let errMsg = 'Google sign-in failed.';
+      let errMsg = 'Sign-in failed.';
       try {
         const errJson = await response.json();
         errMsg = errJson.error || errJson.message || errMsg;

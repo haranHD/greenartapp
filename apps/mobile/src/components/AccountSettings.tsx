@@ -1,3 +1,4 @@
+import { appleToken } from '../services/apple';
 import { legalLinks } from '../services/legalLinks';
 import { MembershipStatusCard } from './MembershipAccess';
 import { useRef, useState, type ReactNode } from 'react';
@@ -123,7 +124,7 @@ export function AccountSettings({ user, usage, onRefreshUsage, onSignOut }: {
       <Row label="Account Security" icon="shield" onPress={() => open(panel === 'security' ? null : 'security')} />
       {panel === 'security' && <Text style={ScreenUI.subtitle}>{user.hasPassword
         ? 'You sign in with a password. Changing it ends existing refresh sessions on all devices.'
-        : 'You sign in with Google. Manage your password and sign-in security in your Google Account.'}</Text>}
+        : user.usesApple ? 'Manage sign-in security in your Apple Account.' : 'You sign in with Google. Manage your password and sign-in security in your Google Account.'}</Text>}
       {panel === 'password' && <>
         <FormField label="Current password" password value={currentPassword} onChangeText={setCurrentPassword} textContentType="password" />
         <FormField label="New password" password value={newPassword} onChangeText={setNewPassword} textContentType="newPassword" maxLength={128} />
@@ -179,11 +180,16 @@ export function AccountSettings({ user, usage, onRefreshUsage, onSignOut }: {
         <Text style={ScreenUI.subtitle}>This ends your access and removes your profile from GreenArt. Type DELETE and confirm your identity.</Text>
         <FormField label="Type DELETE to confirm" value={deletePhrase} onChangeText={setDeletePhrase} autoCapitalize="characters" />
         {user.hasPassword && <FormField label="Current password" password value={currentPassword} onChangeText={setCurrentPassword} />}
-        <ScreenButton label={user.hasPassword ? 'Permanently delete account' : 'Confirm with Google and delete'}
+        <ScreenButton label={user.hasPassword ? 'Permanently delete account' : user.usesApple ? 'Confirm with Apple and delete' : 'Confirm with Google and delete'}
           variant="destructive" disabled={deletePhrase !== 'DELETE' || (!!user.hasPassword && !currentPassword)} busy={busy}
           onPress={() => void run(async () => {
             if (user.hasPassword) await authService.deleteAccount({ password: currentPassword });
             else {
+              if (user.usesApple) {
+                const appleIdToken = await appleToken();
+                if (appleIdToken) await authService.deleteAccount({ appleIdToken });
+                return;
+              }
               const googleIdToken = await requestGoogleIdentity(true);
               if (googleIdToken) await authService.deleteAccount({ googleIdToken });
             }

@@ -24,7 +24,8 @@ public interface IAuthService
     Task<AuthServiceResult<VerifyOtpResponse>> VerifyOtpAsync(VerifyOtpRequest request, CancellationToken cancellationToken);
     Task<AuthServiceResult<AuthResponse>> CompleteRegistrationAsync(CompleteRegistrationRequest request, CancellationToken cancellationToken);
     Task<AuthServiceResult<AuthResponse>> LoginWithPasswordAsync(PasswordLoginRequest request, CancellationToken cancellationToken);
-    Task<AuthServiceResult<AuthResponse>> LoginWithGoogleAsync(GoogleLoginRequest request, CancellationToken cancellationToken);
+    Task<AuthServiceResult<AuthResponse>> LoginWithAppleAsync(ExternalLoginRequest request, CancellationToken ct);
+    Task<AuthServiceResult<AuthResponse>> LoginWithGoogleAsync(ExternalLoginRequest request, CancellationToken cancellationToken);
     Task<AuthServiceResult<AuthTokensResponse>> RefreshAsync(RefreshTokenRequest request, CancellationToken cancellationToken);
     Task<AuthServiceResult<object>> RevokeAsync(RevokeTokenRequest request, CancellationToken cancellationToken);
     Task<AuthServiceResult<UserProfileDto>> GetProfileAsync(Guid userId, CancellationToken cancellationToken);
@@ -296,25 +297,26 @@ public sealed class AuthService(
         return issued;
     }
 
-    public async Task<AuthServiceResult<AuthResponse>> LoginWithGoogleAsync(
-        GoogleLoginRequest request,
-        CancellationToken cancellationToken)
+    public async Task<AuthServiceResult<AuthResponse>> LoginWithAppleAsync(ExternalLoginRequest request, CancellationToken ct) =>
+        await ExternalLoginAsync(await serviceProvider.GetRequiredService<AppleIdentity>().ValidateAsync(request.IdToken, ct), true, ct);
+
+    public async Task<AuthServiceResult<AuthResponse>> LoginWithGoogleAsync(ExternalLoginRequest request, CancellationToken ct) =>
+        await ExternalLoginAsync(await ValidateGoogleIdTokenAsync(request.IdToken, ct), false, ct);
+
+    private async Task<AuthServiceResult<AuthResponse>> ExternalLoginAsync(ExternalIdentity? identity, bool apple, CancellationToken cancellationToken)
     {
+        if (identity is null) return new(false, 401, null, "Invalid or expired identity token.");
         var db = TryGetDbContext();
         if (db is null) return DbUnavailable<AuthResponse>();
 
-        var googleUser = await ValidateGoogleIdTokenAsync(request.IdToken, cancellationToken);
-        if (googleUser is null)
-        {
-            return new AuthServiceResult<AuthResponse>(false, StatusCodes.Status401Unauthorized, null, "Invalid or expired Google ID token.");
-        }
-
-        var user = await db.Users.FirstOrDefaultAsync(u => u.GoogleSubjectId == googleUser.Subject, cancellationToken);
+        var user = await db.Users.FirstOrDefaultAsync(u => u.GoogleSubjectId == identity.Subject, cancellationToken);
         if (user is null)
         {
-            var existingByEmail = await db.Users.FirstOrDefaultAsync(u => u.Email == googleUser.Email, cancellationToken);
+            var existingByEmail = await db.Users.FirstOrDefaultAsync(u => u.Email == identity.Email, cancellationToken);
             if (existingByEmail is not null)
             {
+                if (apple || existingByEmail.GoogleSubjectId.StartsWith("apple:", StringComparison.Ordinal))
+                    return new(false, 409, null, "Use your existing sign-in method for this email.");
                 if (!existingByEmail.IsEmailVerified)
                 {
                     return new AuthServiceResult<AuthResponse>(
@@ -325,17 +327,17 @@ public sealed class AuthService(
                 }
 
                 user = existingByEmail;
-                user.GoogleSubjectId = googleUser.Subject;
+                user.GoogleSubjectId = identity.Subject;
             }
             else
             {
                 user = new UserEntity
                 {
                     Id = Guid.NewGuid(),
-                    Email = googleUser.Email,
-                    FullName = googleUser.Name ?? googleUser.Email.Split('@')[0],
-                    GoogleSubjectId = googleUser.Subject,
-                    AvatarUrl = googleUser.Picture,
+                    Email = identity.Email,
+                    FullName = identity.Name ?? identity.Email.Split('@')[0],
+                    GoogleSubjectId = identity.Subject,
+                    AvatarUrl = identity.Picture,
                     Role = UserRole.Customer,
                     AccountStatus = AccountStatus.Active,
                     IsSellerVerified = false,
@@ -354,9 +356,9 @@ public sealed class AuthService(
         }
 
         user.IsEmailVerified = true;
-        if (!string.IsNullOrWhiteSpace(googleUser.Picture))
+        if (!string.IsNullOrWhiteSpace(identity.Picture))
         {
-            user.AvatarUrl = googleUser.Picture;
+            user.AvatarUrl = identity.Picture;
         }
         user.LastLoginAtUtc = DateTime.UtcNow;
 
@@ -603,14 +605,16 @@ public sealed class AuthService(
     {
         var db = TryGetDbContext();
         if (db is null) return DbUnavailable<object>();
-        var google = string.IsNullOrEmpty(request.GoogleIdToken) ? null : await ValidateGoogleIdTokenAsync(request.GoogleIdToken, ct);
+        var identity = !string.IsNullOrEmpty(request.AppleIdToken)
+            ? await serviceProvider.GetRequiredService<AppleIdentity>().ValidateAsync(request.AppleIdToken, ct)
+            : string.IsNullOrEmpty(request.GoogleIdToken) ? null : await ValidateGoogleIdTokenAsync(request.GoogleIdToken, ct);
         await using var transaction = await LockAccountAsync(db, userId, null, ct);
         var user = await db.Users.FirstOrDefaultAsync(row => row.Id == userId, ct);
         if (user is not { AccountStatus: AccountStatus.Active, Role: UserRole.Customer })
             return new(false, StatusCodes.Status403Forbidden, null, "Account deletion is unavailable.");
         var verified = CanRecover(user)
             ? request.Password is not null && VerifyPassword(request.Password, user.PasswordHash!, user.PasswordSalt!)
-            : google is { IssuedAtSeconds: var issued } && google.Subject == user.GoogleSubjectId &&
+            : identity is { IssuedAtSeconds: var issued } && identity.Subject == user.GoogleSubjectId &&
               issued >= DateTimeOffset.UtcNow.AddMinutes(-5).ToUnixTimeSeconds() &&
               issued <= DateTimeOffset.UtcNow.AddMinutes(1).ToUnixTimeSeconds();
         if (!verified)
@@ -760,13 +764,13 @@ public sealed class AuthService(
         return (raw, entity);
     }
 
-    private async Task<GoogleTokenPayload?> ValidateGoogleIdTokenAsync(string idToken, CancellationToken cancellationToken)
+    private async Task<ExternalIdentity?> ValidateGoogleIdTokenAsync(string idToken, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(idToken)) return null;
 
         try
         {
-            var client = httpClientFactory.CreateClient();
+            var client = httpClientFactory.CreateClient("GoogleIdentity");
             using var response = await client.GetAsync(
                 $"https://oauth2.googleapis.com/tokeninfo?id_token={Uri.EscapeDataString(idToken.Trim())}",
                 cancellationToken);
@@ -778,12 +782,12 @@ public sealed class AuthService(
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Google ID token validation failed.");
+            logger.LogWarning("Google ID token validation failed ({Type}).", ex.GetType().Name);
             return null;
         }
     }
 
-    internal static GoogleTokenPayload? ParseAndValidateGoogleClaims(
+    internal static ExternalIdentity? ParseAndValidateGoogleClaims(
         JsonElement root,
         string[] allowedAudiences,
         DateTimeOffset nowUtc)
@@ -827,7 +831,7 @@ public sealed class AuthService(
             ? (issuedAt.ValueKind == JsonValueKind.Number ? issuedAt.GetInt64() :
                 issuedAt.ValueKind == JsonValueKind.String && long.TryParse(issuedAt.GetString(), out var parsed) ? parsed : 0L)
             : 0L;
-        return new GoogleTokenPayload(sub.Trim(), email.Trim().ToLowerInvariant(), name, picture, issued);
+        return new ExternalIdentity(sub.Trim(), email.Trim().ToLowerInvariant(), name, picture, issued);
     }
 
     internal static (string Hash, string Salt) HashPassword(string password)
@@ -878,6 +882,7 @@ public sealed class AuthService(
         Role = user.Role.ToString(),
         AccountStatus = user.AccountStatus.ToString(),
         HasPassword = CanRecover(user),
+        UsesApple = user.GoogleSubjectId.StartsWith("apple:", StringComparison.Ordinal),
         IsSellerVerified = user.IsSellerVerified,
         SellerType = user.SellerType.ToString(),
         CreatedAtUtc = user.CreatedAtUtc.ToString("O", CultureInfo.InvariantCulture),
@@ -887,5 +892,5 @@ public sealed class AuthService(
     private static AuthServiceResult<T> DbUnavailable<T>() =>
         new(false, StatusCodes.Status503ServiceUnavailable, default, "The account service is temporarily unavailable.");
 
-    internal sealed record GoogleTokenPayload(string Subject, string Email, string? Name, string? Picture, long IssuedAtSeconds);
+    internal sealed record ExternalIdentity(string Subject, string Email, string? Name, string? Picture, long IssuedAtSeconds);
 }

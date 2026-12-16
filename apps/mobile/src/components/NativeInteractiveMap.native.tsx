@@ -1,7 +1,7 @@
 import { AppText as Text } from './AppText';
 import Feather from '@expo/vector-icons/Feather';
 import React, { useRef, useEffect, useState } from 'react';
-import { View, StyleSheet, ActivityIndicator, TouchableOpacity } from 'react-native';
+import { Platform, View, StyleSheet, ActivityIndicator, TouchableOpacity } from 'react-native';
 import { WebView } from 'react-native-webview';
 
 export interface NativeInteractiveMapProps {
@@ -37,7 +37,8 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
   const [hasError, setHasError] = useState(false);
   const isInternalUpdateRef = useRef(false);
 
-  const effectiveKey = (apiKey || process.env.EXPO_PUBLIC_GOOGLE_MAPS_WEBVIEW_KEY || '').trim();
+  const platformKey = Platform.OS === "ios" ? process.env.EXPO_PUBLIC_GOOGLE_MAPS_IOS_WEBVIEW_KEY : process.env.EXPO_PUBLIC_GOOGLE_MAPS_ANDROID_WEBVIEW_KEY;
+  const effectiveKey = (apiKey || platformKey || process.env.EXPO_PUBLIC_GOOGLE_MAPS_WEBVIEW_KEY || '').trim();
   const mapHeight = style?.height || height || 420;
 
   // Sync coordinates into the WebView without reloading the page

@@ -1,3 +1,4 @@
+import { readSession, writeSession } from './sessionKey';
 import { disconnectSellerPush } from './sellerPush';
 import { connection } from './apiErrors';
 // Secure Authentication Service for Greenart Properties Mobile & Web
@@ -43,9 +44,10 @@ class MemoryTokenStore {
     return null;
   }
 
-  public setTokens(access: string, refresh: string, user?: UserProfile): void {
+  public async setTokens(access: string, refresh: string, user?: UserProfile): Promise<void> {
     this.accessToken = access;
     this.refreshToken = refresh;
+    await writeSession(refresh);
     if (user) this.savedUser = user;
 
     if (Platform.OS === 'web' && typeof window !== 'undefined' && window.sessionStorage) {
@@ -57,9 +59,10 @@ class MemoryTokenStore {
     }
   }
 
-  public clear(): void {
+  public async clear(): Promise<void> {
     this.accessToken = null;
     this.refreshToken = null;
+    await writeSession(null);
     this.savedUser = null;
 
     if (Platform.OS === 'web' && typeof window !== 'undefined' && window.sessionStorage) {
@@ -116,7 +119,7 @@ class AuthService {
     this.updateState({ isLoading: true, authError: null });
 
     const accessToken = tokenStore.getAccessToken();
-    const refreshToken = tokenStore.getRefreshToken();
+    const refreshToken = tokenStore.getRefreshToken() ?? await readSession();
     const savedUser = tokenStore.getSavedUser();
 
     if (!accessToken && !refreshToken && !savedUser) {
@@ -156,19 +159,19 @@ class AuthService {
       return;
     }
 
-    tokenStore.clear();
+    if (!connection.issue()) await tokenStore.clear();
     this.updateState({ user: null, isAuthenticated: false, isLoading: false });
   }
 
   /**
-   * Authenticates using a Google ID token from OAuth login flow.
+   * Authenticates using a provider ID token from OAuth login flow.
    */
-  public async loginWithGoogle(idToken: string): Promise<UserProfile> {
+  public async loginWithIdentity(idToken: string, provider: 'apple' | 'google' = 'google'): Promise<UserProfile> {
     this.updateState({ isLoading: true, authError: null });
 
     try {
-      const data: AuthResponse = await mobileApi.loginWithGoogle(idToken);
-      tokenStore.setTokens(data.accessToken, data.refreshToken, data.user);
+      const data: AuthResponse = await mobileApi.loginWithIdentity(idToken, provider);
+      await tokenStore.setTokens(data.accessToken, data.refreshToken, data.user);
 
       this.updateState({
         user: data.user,
@@ -179,7 +182,7 @@ class AuthService {
 
       return data.user;
     } catch (err: any) {
-      const msg = err?.message || 'Google authentication failed. Please check your network and retry.';
+      const msg = err?.message || 'Authentication failed. Please check your network and retry.';
       this.updateState({ isLoading: false, authError: msg });
       throw new Error(msg);
     }
@@ -242,7 +245,7 @@ class AuthService {
         phoneNumber?.trim()
       );
 
-      tokenStore.setTokens(data.accessToken, data.refreshToken, data.user);
+      await tokenStore.setTokens(data.accessToken, data.refreshToken, data.user);
       this.updateState({
         user: data.user,
         isAuthenticated: true,
@@ -268,7 +271,7 @@ class AuthService {
 
     try {
       const data: AuthResponse = await mobileApi.loginWithPassword(input, password);
-      tokenStore.setTokens(data.accessToken, data.refreshToken, data.user);
+      await tokenStore.setTokens(data.accessToken, data.refreshToken, data.user);
 
       this.updateState({
         user: data.user,
@@ -292,7 +295,7 @@ class AuthService {
     try {
       const data: AuthTokens = await mobileApi.refreshTokens(refreshToken);
       if (data && data.accessToken) {
-        tokenStore.setTokens(data.accessToken, data.refreshToken);
+        await tokenStore.setTokens(data.accessToken, data.refreshToken);
         return data;
       }
       return null;
@@ -314,7 +317,7 @@ class AuthService {
       } catch { }
     }
 
-    tokenStore.clear();
+    await tokenStore.clear();
     this.updateState({
       user: null,
       isAuthenticated: false,
@@ -345,7 +348,8 @@ class AuthService {
   public async updateProfile(fullName: string, phoneNumber?: string, avatarUrl?: string): Promise<UserProfile> {
     const token = this.getAccessToken();
     const updatedUser = await mobileApi.updateProfile(fullName, phoneNumber, avatarUrl, token || undefined);
-    tokenStore.setTokens(token || 'session-token', tokenStore.getRefreshToken() || 'refresh-token', updatedUser);
+    const refresh = tokenStore.getRefreshToken();
+    if (token && refresh) await tokenStore.setTokens(token, refresh, updatedUser);
     this.updateState({ user: updatedUser });
     return updatedUser;
   }
@@ -359,7 +363,7 @@ class AuthService {
     await mobileApi.changePassword(currentPassword, newPassword, confirmPassword, token);
   }
 
-  public async deleteAccount(credentials: { password?: string; googleIdToken?: string }): Promise<void> {
+  public async deleteAccount(credentials: { password?: string; googleIdToken?: string; appleIdToken?: string }): Promise<void> {
     const token = this.getAccessToken();
     if (!token) throw new Error('Sign in again to delete your account.');
     await mobileApi.deleteAccount(token, credentials);
