@@ -1,3 +1,4 @@
+import { districts, searchDistricts } from '../utils/marketplaceDistricts';
 import { useEffect, useRef, useState, type ComponentProps } from 'react';
 import { Animated, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -19,7 +20,8 @@ const palette = {
   muted: '#5C506C',
 };
 
-const quickDistricts = ['All', 'Coimbatore', 'Erode', 'Tiruppur', 'Chennai', 'Salem'];
+const quickDistricts = ['Coimbatore', 'Erode', 'Tiruppur', 'Chennai', 'Salem'];
+const chips = ['All', ...new Set([...quickDistricts, ...districts])];
 const usageOptions = [
   { value: 'All', label: 'All', icon: 'view-grid-outline' },
   { value: LandUsageType.Residential, label: 'Residential', icon: 'home-outline' },
@@ -85,7 +87,6 @@ function FilterChoice({ label, group, selected, reduced, icon, onPress }: Filter
 }
 
 interface MarketplaceFiltersProps {
-  districts: string[];
   district: string;
   usage: string;
   resultCount: number;
@@ -93,7 +94,7 @@ interface MarketplaceFiltersProps {
   onUsageChange: (usage: string) => void;
 }
 
-export function MarketplaceFilters({ districts, district, usage, resultCount, onDistrictChange, onUsageChange }: MarketplaceFiltersProps) {
+export function MarketplaceFilters({ district, usage, resultCount, onDistrictChange, onUsageChange }: MarketplaceFiltersProps) {
   const insets = useSafeAreaInsets();
   const { reduced } = useReducedMotion();
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -101,15 +102,7 @@ export function MarketplaceFilters({ districts, district, usage, resultCount, on
   const districtScroll = useRef<ScrollView>(null);
   const districtOffsets = useRef(new Map<string, number>());
 
-  const knownDistricts = new Map(quickDistricts.map(name => [name.toLowerCase(), name]));
-  for (const name of districts) {
-    const key = name.toLowerCase();
-    if (name.trim() && !knownDistricts.has(key)) knownDistricts.set(key, name);
-  }
-  const chips = quickDistricts.includes(district) ? quickDistricts : ['All', district, ...quickDistricts.slice(1)];
-  const allDistricts = [...knownDistricts.values()].slice(1).sort((first, second) => first.localeCompare(second, 'en-IN'));
-  const search = query.trim().toLowerCase();
-  const matchingDistricts = ['All', ...allDistricts].filter(name => name.toLowerCase().includes(search));
+  const matchingDistricts = searchDistricts(query);
   const usageLabel = usageOptions.find(option => option.value === usage)?.label;
 
   const closeSheet = () => {
@@ -133,7 +126,7 @@ export function MarketplaceFilters({ districts, district, usage, resultCount, on
           <PremiumPressable reducedMotion={reduced} accessibilityLabel="View all districts"
             accessibilityState={{ expanded: sheetOpen }} style={styles.viewAll}
             onPress={() => { setQuery(''); setSheetOpen(true); }}>
-            <Text style={styles.link}>View all</Text>
+            <Text style={styles.link}>View all ({districts.length})</Text>
             <Feather accessible={false} name="chevron-right" size={13} color={palette.violet} />
           </PremiumPressable>
         </View>

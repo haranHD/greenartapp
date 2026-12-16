@@ -1,7 +1,9 @@
+import { districtName } from '../utils/marketplaceDistricts';
 import { AppText as Text, AppTextInput as TextInput } from './AppText';
 import { EmptyPropertyIllustration } from './EmptyPropertyIllustration';
 import { PremiumPressable } from './PremiumPressable';
 import { useReducedMotion } from '../hooks/useReducedMotion';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import Feather from '@expo/vector-icons/Feather';
 import { Premium as P } from '../theme/premium';
 import { ScreenUI, withScreenStyles } from '../theme/screenUI';
@@ -42,12 +44,11 @@ export const PlotMarketplaceView: React.FC<PlotMarketplaceViewProps> = ({
   const [selectedUsage, setSelectedUsage] = useState<string>('All');
   const [maxBudget, setMaxBudget] = useState<number | null>(null);
 
-  const districts = useMemo(() => [...new Set(listings.map(listing => listing.district))], [listings]);
 
   const filteredListings = useMemo(() => {
     return listings.filter((item) => {
       // District filter
-      if (selectedDistrict !== 'All' && item.district.toLowerCase() !== selectedDistrict.toLowerCase()) {
+      if (selectedDistrict !== 'All' && districtName(item.district) !== selectedDistrict) {
         return false;
       }
       // Usage filter
@@ -62,7 +63,7 @@ export const PlotMarketplaceView: React.FC<PlotMarketplaceViewProps> = ({
       if (searchQuery.trim().length > 0) {
         const q = searchQuery.toLowerCase();
         const matchesLocality = item.locality.toLowerCase().includes(q);
-        const matchesDistrict = item.district.toLowerCase().includes(q);
+        const matchesDistrict = item.district.toLowerCase().includes(q) || districtName(item.district).toLowerCase().includes(q);
         const matchesTitle = item.title.toLowerCase().includes(q);
         const matchesTaluk = item.taluk ? item.taluk.toLowerCase().includes(q) : false;
         if (!matchesLocality && !matchesDistrict && !matchesTitle && !matchesTaluk) {
@@ -107,7 +108,7 @@ export const PlotMarketplaceView: React.FC<PlotMarketplaceViewProps> = ({
           </View>
         </View>
 
-        <MarketplaceFilters districts={districts} district={selectedDistrict} usage={selectedUsage}
+        <MarketplaceFilters district={selectedDistrict} usage={selectedUsage}
           resultCount={filteredListings.length} onDistrictChange={setSelectedDistrict}
           onUsageChange={setSelectedUsage} />
 
@@ -132,6 +133,7 @@ export const PlotMarketplaceView: React.FC<PlotMarketplaceViewProps> = ({
           </View>
         ) : (
           filteredListings.map((listing) => {
+            const saved = favouriteIds.includes(listing.id);
             return (
               <View key={listing.id}>
                 <PremiumPressable reducedMotion={reduced}
@@ -142,7 +144,7 @@ export const PlotMarketplaceView: React.FC<PlotMarketplaceViewProps> = ({
                   {/* Plot Image Container */}
                   <View style={styles.cardImageContainer}>
                     <PropertyThumbnail uri={listing.images[0]} style={styles.cardImage} />
-                    <View style={styles.cardBadgeOverlay}>
+                    <View style={[styles.cardBadgeOverlay, onToggleFavourite && styles.withFavourite]}>
                       <View style={styles.usageTag}>
                         <Text style={styles.usageTagText}>{listing.landUsage}</Text>
                       </View>
@@ -168,7 +170,7 @@ export const PlotMarketplaceView: React.FC<PlotMarketplaceViewProps> = ({
                     <View style={styles.locationRow}>
                       <View style={styles.locationDot} />
                       <Text style={styles.locationText}>
-                        {listing.locality}, {listing.district} {listing.taluk ? `(${listing.taluk} Taluk)` : ''}
+                        {listing.locality}, {districtName(listing.district)} {listing.taluk ? `(${listing.taluk} Taluk)` : ''}
                       </Text>
                     </View>
 
@@ -220,23 +222,14 @@ export const PlotMarketplaceView: React.FC<PlotMarketplaceViewProps> = ({
                 </PremiumPressable>
                 {onToggleFavourite && (
                   <TouchableOpacity
-                    style={{
-                      position: 'absolute',
-                      top: 10,
-                      zIndex: 1,
-                      right: 10,
-                      backgroundColor: 'rgba(255,255,255,0.92)',
-                      borderRadius: 999,
-                      paddingHorizontal: 10,
-                      paddingVertical: 5,
-                    }}
+                    style={styles.favouriteButton}
                     onPress={() => onToggleFavourite(listing.id)}
                     accessibilityRole="button"
-                    accessibilityLabel={favouriteIds.includes(listing.id) ? 'Remove from favourites' : 'Save to favourites'}
+                    accessibilityState={{ selected: saved }}
+                    accessibilityLabel={saved ? 'Remove from favourites' : 'Save to favourites'}
                   >
-                    <Text style={{ fontSize: 13, fontWeight: '700', color: favouriteIds.includes(listing.id) ? '#B91C1C' : '#240046' }}>
-                      {favouriteIds.includes(listing.id) ? '♥ Saved' : '♡ Save'}
-                    </Text>
+                    <MaterialCommunityIcons accessible={false} name={saved ? 'heart' : 'heart-outline'}
+                      size={23} color={saved ? '#B91C1C' : P.violet} />
                   </TouchableOpacity>
                 )}
               </View>
@@ -321,8 +314,27 @@ const styles = withScreenStyles({
     left: 10,
     right: 10,
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 6,
     alignItems: 'center',
+  },
+  withFavourite: { right: 64 },
+  favouriteButton: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    zIndex: 1,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: P.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: P.violet,
+    shadowOffset: { width: 0, height: 2 },
+    shadowRadius: 5,
+    shadowOpacity: 0.12,
+    elevation: 4,
   },
   usageTag: {
     backgroundColor: 'rgba(15, 23, 42, 0.85)',
