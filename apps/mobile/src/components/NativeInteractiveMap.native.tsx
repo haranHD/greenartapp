@@ -37,8 +37,11 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
   const [hasError, setHasError] = useState(false);
   const isInternalUpdateRef = useRef(false);
 
-  const platformKey = Platform.OS === "ios" ? process.env.EXPO_PUBLIC_GOOGLE_MAPS_IOS_WEBVIEW_KEY : process.env.EXPO_PUBLIC_GOOGLE_MAPS_ANDROID_WEBVIEW_KEY;
-  const effectiveKey = apiKey?.trim() || platformKey?.trim() || process.env.EXPO_PUBLIC_GOOGLE_MAPS_WEBVIEW_KEY?.trim() || '';
+  // Keep the legacy shared key out of Android bundles.
+  const platformKey = Platform.OS === 'android'
+    ? process.env.EXPO_PUBLIC_GOOGLE_MAPS_ANDROID_WEBVIEW_KEY
+    : process.env.EXPO_PUBLIC_GOOGLE_MAPS_IOS_WEBVIEW_KEY || process.env.EXPO_PUBLIC_GOOGLE_MAPS_WEBVIEW_KEY;
+  const effectiveKey = apiKey?.trim() || platformKey?.trim() || '';
   const mapHeight = style?.height || height || 420;
 
   // Sync coordinates into the WebView without reloading the page
@@ -528,7 +531,9 @@ export const NativeInteractiveMap: React.FC<NativeInteractiveMapProps> = ({
             originWhitelist={['*']}
             source={{
               html: htmlContent,
-              baseUrl: 'https://greenartproperties.com',
+              baseUrl: Platform.OS === 'android' && platformKey
+                ? 'https://greenartapp-mobile.vercel.app/'
+                : 'https://greenartproperties.com',
             }}
             onMessage={handleMessage}
             onLoadStart={() => setIsLoading(true)}
