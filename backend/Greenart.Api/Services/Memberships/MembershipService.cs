@@ -1,6 +1,7 @@
 using Greenart.Api.Data;
 using Greenart.Api.Models;
 using Greenart.Api.Services.Valuation;
+using Greenart.Api.Services.Payments;
 using Microsoft.EntityFrameworkCore;
 
 namespace Greenart.Api.Services.Memberships;
@@ -108,20 +109,44 @@ public sealed class MembershipService(GreenartDbContext db, MembershipAccessServ
         return new(row.FreeAllowance,row.PremiumAdditionalAllowance,row.ExtraSearchesEnabled,row.BrokerCardsEnabled,model,row.Revision);
     }
 
-    public async Task<object> Plans(CancellationToken ct)
+    private object PlansFor(ValuationUsageSettings s) => new {
+        free = FeaturePermissionService.Permissions(s,false), premium = FeaturePermissionService.Permissions(s,true),
+        billingAvailable=false, stores = MembershipStores.Catalog(config) };
+
+    public async Task<object> Plans(CancellationToken ct) =>
+        PlansFor((await usage.UsageSettingsAsync(ct)).Settings);
+
+    private async Task<Member?> LegacyMember(Guid id, bool premiumEnabled, CancellationToken ct)
     {
-        var s = await usage.SettingsAsync(ct);
-        return new { free = FeaturePermissionService.Permissions(s,false), premium = FeaturePermissionService.Permissions(s,true),
-            billingAvailable=false, stores = MembershipStores.Catalog(config) };
+        var now = clock.GetUtcNow();
+        var today = ValuationUsageService.UsageDate(now);
+        var account = await db.Users.Where(u => u.Id == id && u.Role == UserRole.Customer)
+            .Select(u => new { u.FullName, u.Email, u.PhoneNumber, u.CreatedAtUtc,
+                Searches = db.ValuationUsageRequests.Count(r => r.UserId == id &&
+                    r.UsageDate == today && r.State == "Consumed") }).SingleOrDefaultAsync(ct);
+        if (account == null) return null;
+        var subscription = premiumEnabled ? await PremiumEntitlements.Active(db, now)
+            .Where(p => p.UserId == id).OrderByDescending(p => p.ExpiresAt)
+            .Select(p => new { p.StartsAt, p.ExpiresAt }).FirstOrDefaultAsync(ct) : null;
+        return new Member {
+            UserId=id, FullName=account.FullName, Email=account.Email, Phone=account.PhoneNumber,
+            Tier=subscription == null ? "Free" : "Premium", Status="Active",
+            Source=subscription == null ? "Registration" : "Existing subscription",
+            ActivatedAt=subscription?.StartsAt ?? account.CreatedAtUtc, ExpiresAt=subscription?.ExpiresAt,
+            Searches=account.Searches
+        };
     }
 
-    public async Task<object?> Details(Guid id, CancellationToken ct)
+    public async Task<object?> Details(Guid id, CancellationToken ct, bool featuresOnly = false)
     {
-        var member = await access.Find(id,clock.GetUtcNow(),ct);
+        var (settings, legacy) = await usage.UsageSettingsAsync(ct);
+        var member = legacy ? await LegacyMember(id, settings.PremiumEnabled, ct)
+            : await access.Find(id,clock.GetUtcNow(),ct);
         if (member == null) return null;
-        var settings = await usage.SettingsAsync(ct);
-        return new { member, features=FeaturePermissionService.Permissions(settings,member.Premium), plans=await Plans(ct),
-            history=await audit.Events(id).Select(e=>new { e.Action,e.Source,e.RecordedAt,e.Detail }).Take(100).ToListAsync(ct) };
+        var features = FeaturePermissionService.Permissions(settings,member.Premium);
+        if (featuresOnly) return features;
+        return new { member, features, plans=PlansFor(settings),
+            history=legacy ? Array.Empty<object>() : await audit.Events(id).Select(e=>new { e.Action,e.Source,e.RecordedAt,e.Detail }).Take(100).ToArrayAsync(ct) };
     }
 
     public async Task<bool> Configure(Guid actor, PlanSettings input, CancellationToken ct)

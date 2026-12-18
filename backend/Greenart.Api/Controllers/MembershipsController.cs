@@ -10,8 +10,8 @@ namespace Greenart.Api.Controllers;
 
 [ApiController, Route("api/v1/memberships"), Authorize(Policy="CustomerPolicy")]
 [ResponseCache(NoStore=true,Location=ResponseCacheLocation.None)]
-public sealed class MembershipsController(MembershipService service, MembershipAccessService access,
-    MembershipAuditService audit, ValuationUsageService usage, TimeProvider clock) : ControllerBase
+public sealed class MembershipsController(MembershipService service,
+    MembershipAuditService audit, ValuationUsageService usage) : ControllerBase
 {
     private Guid Actor => Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub")!);
 
@@ -25,13 +25,12 @@ public sealed class MembershipsController(MembershipService service, MembershipA
     [HttpGet("features")]
     public async Task<IActionResult> Features(CancellationToken ct)
     {
-        var member=await access.Find(Actor,clock.GetUtcNow(),ct);
-        return member == null ? NotFound() : Ok(FeaturePermissionService.Permissions(await usage.SettingsAsync(ct),member.Premium));
+        return await service.Details(Actor,ct,featuresOnly:true) is { } features ? Ok(features) : NotFound();
     }
 
     [HttpGet("history")]
     public async Task<IActionResult> History(CancellationToken ct, int page=1) =>
-        Ok(await audit.Events(Actor).Select(e=>new { e.Source,e.Action,e.RecordedAt,e.Detail })
+        (await usage.UsageSettingsAsync(ct)).Legacy ? Ok(Array.Empty<object>()) : Ok(await audit.Events(Actor).Select(e=>new { e.Source,e.Action,e.RecordedAt,e.Detail })
             .Skip((Math.Clamp(page,1,1000000)-1)*50).Take(50).ToListAsync(ct));
 }
 

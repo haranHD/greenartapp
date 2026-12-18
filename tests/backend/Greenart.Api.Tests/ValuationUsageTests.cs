@@ -16,6 +16,21 @@ namespace Greenart.Api.Tests;
 public sealed class ValuationUsageTests
 {
     [Fact]
+    public async Task PostgreSqlQuota_MembershipLoadsForCustomer()
+    {
+        using var provider = CreateProvider(out _, out _, approved: false);
+        if (provider == null) return;
+        var id = await AddUserAsync(provider);
+        using var scope = provider.CreateScope();
+        var service = scope.ServiceProvider.GetRequiredService<MembershipService>();
+        var result = System.Text.Json.JsonSerializer.SerializeToElement(await service.Details(id, default));
+        Assert.Equal(id, result.GetProperty("member").GetProperty("UserId").GetGuid());
+        Assert.Equal("Free", result.GetProperty("member").GetProperty("Tier").GetString());
+        Assert.False(result.GetProperty("features").GetProperty("brokerCard").GetBoolean());
+        Assert.Equal(3, result.GetProperty("plans").GetProperty("free").GetProperty("dailyLimit").GetInt32());
+    }
+
+    [Fact]
     public async Task PostgreSqlQuota_EnforcesConcurrentReservationsAndMidnightReset()
     {
         using var provider = CreateProvider(out var clock, out _, approved: false);
@@ -110,6 +125,8 @@ public sealed class ValuationUsageTests
             new Dictionary<string, string?> { ["VALUATION_CHECKOUT_APPROVED"] = approved ? "true" : "false" }).Build());
         services.AddSingleton(new MembershipPolicy(false));
         services.AddScoped<MembershipAccessService>();
+        services.AddScoped<MembershipAuditService>();
+        services.AddScoped<MembershipService>();
         services.AddScoped<ValuationUsageService>();
         services.AddScoped<ValuationPaymentService>();
         return services.BuildServiceProvider();

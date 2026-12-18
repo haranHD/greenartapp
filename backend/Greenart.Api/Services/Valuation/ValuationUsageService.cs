@@ -38,14 +38,23 @@ public sealed class ValuationUsageService(IServiceProvider services, TimeProvide
 
     // Migration 010 adds the membership tables and extra-search switch atomically.
     // During rollout keep using the existing subscription ledger on older databases.
-    private async Task<(ValuationUsageSettings Settings, bool Legacy)> UsageSettingsAsync(CancellationToken ct)
+    internal async Task<(ValuationUsageSettings Settings, bool Legacy)> UsageSettingsAsync(CancellationToken ct)
     {
         var legacy = await Db.Database.SqlQuery<bool>(
             $"""SELECT to_regclass('public.user_memberships') IS NULL AS "Value" """).SingleAsync(ct);
         if (!legacy) return (await SettingsAsync(ct), false);
 
         var settings = await Db.ValuationUsageSettings
-            .FromSqlRaw("SELECT s.*, true AS extra_searches_enabled FROM public.valuation_usage_settings s")
+            // Before migration 007 only the base allowance fields exist.
+            .FromSqlRaw("""
+                SELECT id, free_allowance, paid_allowance, daily_paid_cap, enabled,
+                       android_product, ios_product, revision,
+                       COALESCE((to_jsonb(s)->>'premium_enabled')::boolean, false) AS premium_enabled,
+                       COALESCE((to_jsonb(s)->>'premium_additional_allowance')::integer, 0) AS premium_additional_allowance,
+                       COALESCE((to_jsonb(s)->>'broker_cards_enabled')::boolean, false) AS broker_cards_enabled,
+                       false AS premium_checkout_enabled, true AS extra_searches_enabled
+                FROM public.valuation_usage_settings s
+                """)
             .AsNoTracking().SingleAsync(s => s.Id == 1, ct);
         return (settings, true);
     }

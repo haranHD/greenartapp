@@ -22,7 +22,7 @@ database=greenart_cache_test_project
 psql=("$pg_bin/psql" -X -v ON_ERROR_STOP=1 -h "$cluster" -U greenart_test -d "$database")
 "${psql[@]}" -f "$root/scripts/testing/database-baseline.sql"
 for migration in "$root"/database/migrations/*.sql; do
-  if [[ "$mode" != --migrations && "${migration##*/}" == 010_memberships.sql ]]; then
+  if [[ "$mode" != --migrations && "${migration##*/}"  =~ ^(007_premium_membership|010_memberships)\.sql$ ]]; then
     GREENART_TEST_CACHE_CONNECTION="Host=$cluster;Database=$database;Username=greenart_test" \
       dotnet test --no-restore "$root/tests/backend/Greenart.Api.Tests/Greenart.Api.Tests.csproj" -m:1 \
         --filter 'FullyQualifiedName~ValuationUsageTests.PostgreSqlQuota'

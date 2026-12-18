@@ -13,3 +13,5 @@ Built-in imagegen adaptations of the supplied brand artwork. The market figures 
 Create a square 1:1 full bleed mobile icon based on this exact logo. Retain the large shiny gold location pin centered on a luminous gold outlined diamond of green farmland with faint violet bars behind. Enlarge and simplify for legibility, illustration occupies 80% width and height. Seamless dark purple background to all edges, no frame, no rounded corners, NO TEXT, NO numbers, NO market value panel.
 
 Reproduce the attached Land OG artwork as faithfully as possible for a square splash screen. Keep the original pin, plot, purple bar chart, market panel Market Value ₹48.75L ▲ +6.2%, LAND OG and exact tagline Your Land. Our Insights. Keep the rounded purple border and make the exterior flat near-black purple #100021. Center it squarely, no additional elements.
+
+Google sign-in uses the unmodified [Google G](https://developers.google.com/static/identity/images/g-logo.png) in `google-g.png`.

@@ -458,9 +458,8 @@ export const AuthGatewayScreen: React.FC<AuthGatewayScreenProps> = ({
               disabled={loading}
               activeOpacity={0.85}
             >
-              <View style={styles.googleIconBox} accessible={false} aria-hidden>
-                <Text allowFontScaling={false} style={styles.googleIconLetter}>G</Text>
-              </View>
+              <Image source={require("../../assets/google-g.png")} resizeMode="contain"
+                style={styles.googleIcon} accessible={false} aria-hidden />
               <Text style={styles.googleBtnText}>Continue with Google</Text>
             </TouchableOpacity>}
           </View>
@@ -941,20 +940,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     gap: 8,
   },
-  googleIconBox: {
-    width: 20,
-    height: 20,
-    flexShrink: 0,
-    borderRadius: 10,
-    backgroundColor: '#4285F4',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  googleIconLetter: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '900',
-  },
+  googleIcon: { width: 20, height: 20, flexShrink: 0 },
   googleBtnText: { ...ScreenUI.secondaryText, flexShrink: 1 },
   stepBar: {
     flexDirection: 'row',

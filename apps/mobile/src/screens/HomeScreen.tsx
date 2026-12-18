@@ -349,7 +349,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         <MembershipStatusCard />
         {/* PRIMARY GREENART MODULES (Section 8 Requirement) */}
         <View style={styles.sectionHeading}>
-          <Text style={styles.sectionTitle}>GreenArt Services</Text>
+          <Text style={styles.sectionTitle}>Land OG Services</Text>
           <Text style={styles.sectionCaption}>Select a primary module to get started</Text>
         </View>
 

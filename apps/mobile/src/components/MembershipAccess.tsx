@@ -3,6 +3,7 @@ import { Platform, AppState, Modal, ScrollView, StyleSheet, View } from 'react-n
 import { SafeAreaView } from 'react-native-safe-area-context';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { mobileApi } from '../services/api';
+import { connection } from '../services/apiErrors';
 import { authService } from '../services/auth';
 import { AccountMembership, membershipStore, activePremium, allowed } from '../services/membership';
 import { Premium as P } from '../theme/premium';
@@ -26,7 +27,8 @@ export function MembershipProvider({ user, children }: { user?: string; children
   const { reduced } = useReducedMotion();
   useEffect(() => {
     const sub = AppState.addEventListener('change', value => { if (value==='active') refresh(); });
-    return () => sub.remove();
+    const unsubscribe = connection.onRecovered(refresh);
+    return () => { unsubscribe(); sub.remove(); };
   }, []);
   useEffect(() => {
     const token = authService.getAccessToken();
@@ -34,7 +36,9 @@ export function MembershipProvider({ user, children }: { user?: string; children
     const controller = new AbortController();
     setFailed(false);
     mobileApi.membership(token,controller.signal).then(result => {
-      if (!controller.signal.aborted && result.member.userId===user) setData(result);
+      if (controller.signal.aborted) return;
+      if (result.member.userId !== user) throw new Error('Membership account mismatch');
+      setData(result);
     }).catch(() => {
       if (!controller.signal.aborted) { setFailed(true); setData(undefined); }
     });
