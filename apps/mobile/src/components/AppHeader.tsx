@@ -1,6 +1,6 @@
 import { AppText as Text } from './AppText';
 import React from 'react';
-import { View, TouchableOpacity, StyleSheet, useWindowDimensions } from 'react-native';
+import { Image, View, TouchableOpacity, StyleSheet, useWindowDimensions } from 'react-native';
 import Feather from '@expo/vector-icons/Feather';
 import { Premium } from '../theme/premium';
 
@@ -20,11 +20,9 @@ export const AppHeader: React.FC<AppHeaderProps> = ({ isHealthy, healthStatus, o
     <View style={[styles.header, compact && { paddingHorizontal: 14 }]}>
       <View style={styles.inner}>
         <View style={styles.brandRow}>
-          <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden style={styles.brandMark}>
-            <Text allowFontScaling={false} style={styles.brandInitial}>L</Text>
-          </View>
+          <Image accessible={false} source={require("../../assets/land-og.png")} style={styles.brandMark} />
           <View style={styles.brandTextCol}>
-            <Text style={styles.brandTitle}>Landzo</Text>
+            <Text style={styles.brandTitle}>Land OG</Text>
             <Text style={styles.brandSubtitle}>Property Insights</Text>
           </View>
         </View>
@@ -84,12 +82,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: Premium.violet,
     flexShrink: 0,
-  },
-  brandInitial: {
-    color: '#C9A34E',
-    fontSize: 20,
-    lineHeight: 24,
-    fontWeight: '800',
   },
   brandTextCol: {
     justifyContent: 'center',

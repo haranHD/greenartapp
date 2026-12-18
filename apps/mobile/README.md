@@ -21,7 +21,7 @@ npm run start --workspace @greenart/mobile
 - Press `w` to open web preview.
 
 
-## Landzo Android releases
+## Land OG Android releases
 
 The installed app checks Expo for a compatible update at launch without waiting for the download. After downloading, the update normally runs on the next cold launch. The existing store update prompt handles native releases separately. APKs built before this setup need replacing once.
 
@@ -44,7 +44,7 @@ npx eas-cli@28.3.0 build --platform android --profile production
 
 After pushing to main, create GitHub environments named **preview** and **production**. Restrict deployments to main and configure required reviewers for production where available. Store an Expo access token with project publishing access as the environment secret **EXPO_TOKEN** in each environment. Protect workflow changes and limit access to both credentials because Expo tokens may have project-wide permissions.
 
-Pushes to main and pull requests only run tests and TypeScript. Use **Actions → Landzo Android → Run workflow** on main to release.
+Pushes to main and pull requests only run tests and TypeScript. Use **Actions → Land OG Android → Run workflow** on main to release.
 
 1. Choose **preview**. The candidate uses production public settings so the same bundle can be promoted without rebuilding. Test with a safe account since the candidate can reach live services. Record the Android update group ID shown by Expo.
 2. Confirm the candidate runtime matches the intended production build. Cold-start the preview app online, allow time for download, then close and reopen it. Test Google login, map selection, valuation and the changed feature.

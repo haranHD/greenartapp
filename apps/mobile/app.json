@@ -1,6 +1,7 @@
 {
   "expo": {
-    "name": "Landzo",
+    "name": "Land OG",
+    "icon": "./assets/icon.png",
     "slug": "greenart-properties",
     "version": "0.1.0",
     "orientation": "portrait",
@@ -15,6 +16,10 @@
     },
     "android": {
       "package": "group.greenart.mobile",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#220344"
+      },
       "softwareKeyboardLayoutMode": "resize",
       "permissions": [
         "android.permission.ACCESS_COARSE_LOCATION",
@@ -31,7 +36,7 @@
       ]
     },
     "web": {
-      "favicon": "./assets/landzo-favicon.png"
+      "favicon": "./assets/favicon.png"
     },
     "plugins": [
       "./plugins/withMonorepoPaths",
@@ -66,7 +71,8 @@
         "expo-splash-screen",
         {
           "image": "./assets/splash.png",
-          "backgroundColor": "#F6F7FB"
+          "imageWidth": 288,
+          "backgroundColor": "#0F0220"
         }
       ],
       "expo-secure-store",

@@ -10,7 +10,7 @@ body{margin:0}
 .site header a,.site footer a,.action{text-decoration:none;font-weight:600;font-size:15px}
 .site nav a:hover,.site footer a:hover{text-decoration:underline}
 .site .brand{font-size:26px;letter-spacing:-1px;gap:10px;font-weight:750}
-.brand span{display:grid;place-items:center;background:#280442;color:var(--gold);width:40px;height:40px;border-radius:13px;font-size:23px}
+.brand img{border-radius:13px}
 .site .action{display:inline-flex;gap:18px;background:#31094d;color:white;padding:12px 22px;border-radius:12px}
 .site .action:hover{background:#50206c}
 .site .action:after{content:'→';font-size:20px;line-height:1}

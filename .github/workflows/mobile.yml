@@ -1,4 +1,4 @@
-name: Landzo Android
+name: Land OG Android
 on:
   push:
     branches: [main]

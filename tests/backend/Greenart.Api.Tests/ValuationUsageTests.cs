@@ -3,6 +3,7 @@ using Greenart.Api.Contracts.Responses;
 using Greenart.Api.Data;
 using Greenart.Api.Models;
 using Greenart.Api.Services.Payments;
+using Greenart.Api.Services.Memberships;
 using Greenart.Api.Services.Valuation;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -107,6 +108,8 @@ public sealed class ValuationUsageTests
         services.AddSingleton<IStorePurchaseVerifier>(store);
         services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(
             new Dictionary<string, string?> { ["VALUATION_CHECKOUT_APPROVED"] = approved ? "true" : "false" }).Build());
+        services.AddSingleton(new MembershipPolicy(false));
+        services.AddScoped<MembershipAccessService>();
         services.AddScoped<ValuationUsageService>();
         services.AddScoped<ValuationPaymentService>();
         return services.BuildServiceProvider();

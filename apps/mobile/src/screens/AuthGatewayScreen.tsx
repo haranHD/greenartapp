@@ -10,6 +10,7 @@ import { PremiumTabNavigation } from '../components/PremiumTabNavigation';
 import { AppText as Text, AppTextInput as TextInput } from '../components/AppText';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Image,
   View,
   TouchableOpacity,
   ActivityIndicator,
@@ -312,10 +313,8 @@ export const AuthGatewayScreen: React.FC<AuthGatewayScreenProps> = ({
     <AuthFormLayout>
       <View style={styles.heroSection}>
         <View style={styles.brandRow}>
-          <View style={styles.brandMark} accessible={false} aria-hidden>
-            <Text allowFontScaling={false} style={styles.brandInitial}>L</Text>
-          </View>
-          <Text style={styles.brandName}>Landzo</Text>
+          <Image accessible={false} source={require("../../assets/land-og.png")} style={styles.brandMark} />
+          <Text style={styles.brandName}>Land OG</Text>
         </View>
         <Text accessibilityRole="header" style={styles.heroTitle}>Access your account</Text>
       </View>
@@ -841,7 +840,6 @@ const styles = StyleSheet.create({
   heroSection: { alignItems: 'center', gap: 6, paddingHorizontal: 4 },
   brandRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 },
   brandMark: { backgroundColor: Colors.primary, width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  brandInitial: { color: Colors.gold, fontSize: 20, lineHeight: 24, fontWeight: '700' },
   brandName: { color: Colors.primary, fontSize: 18, fontWeight: '700', flexShrink: 1 },
   heroTitle: { ...ScreenUI.heading, textAlign: 'center' },
   inputFocused: { borderColor: Colors.violetAccent, backgroundColor: Colors.primaryMuted },

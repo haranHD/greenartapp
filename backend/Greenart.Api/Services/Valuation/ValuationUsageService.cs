@@ -36,16 +36,31 @@ public sealed class ValuationUsageService(IServiceProvider services, TimeProvide
     internal Task<ValuationUsageSettings> SettingsAsync(CancellationToken ct) =>
         Db.ValuationUsageSettings.AsNoTracking().SingleAsync(setting => setting.Id == 1, ct);
 
+    // Migration 010 adds the membership tables and extra-search switch atomically.
+    // During rollout keep using the existing subscription ledger on older databases.
+    private async Task<(ValuationUsageSettings Settings, bool Legacy)> UsageSettingsAsync(CancellationToken ct)
+    {
+        var legacy = await Db.Database.SqlQuery<bool>(
+            $"""SELECT to_regclass('public.user_memberships') IS NULL AS "Value" """).SingleAsync(ct);
+        if (!legacy) return (await SettingsAsync(ct), false);
+
+        var settings = await Db.ValuationUsageSettings
+            .FromSqlRaw("SELECT s.*, true AS extra_searches_enabled FROM public.valuation_usage_settings s")
+            .AsNoTracking().SingleAsync(s => s.Id == 1, ct);
+        return (settings, true);
+    }
+
     internal bool CheckoutAllowed(ValuationUsageSettings settings) =>
         settings.Enabled && settings.PaidAllowance > 0 && settings.DailyPaidCap >= settings.PaidAllowance &&
         configuration.GetValue<bool>("VALUATION_CHECKOUT_APPROVED");
 
     public async Task<DailyValuationUsage> GetUsageAsync(Guid user, CancellationToken ct) =>
-        await ReadUsageAsync(user, await SettingsAsync(ct), clock.GetUtcNow(), false, ct);
+        await ReadUsageAsync(user, clock.GetUtcNow(), false, ct);
 
-    private async Task<DailyValuationUsage> ReadUsageAsync(Guid user, ValuationUsageSettings settings,
+    private async Task<DailyValuationUsage> ReadUsageAsync(Guid user,
         DateTimeOffset now, bool includeHeld, CancellationToken ct)
     {
+        var (settings, legacy) = await UsageSettingsAsync(ct);
         var date = UsageDate(now);
         var heldOrUsed = await Db.ValuationUsageRequests.AsNoTracking()
             .Where(row => row.UserId == user && row.UsageDate == date &&
@@ -57,7 +72,7 @@ public sealed class ValuationUsageService(IServiceProvider services, TimeProvide
         var paidAllowance = await Db.ValuationDayPasses.AsNoTracking().Where(row =>
             row.UserId == user && row.State == "Verified" && row.ExpiresAt > now)
             .SumAsync(row => (int?)row.Allowance, ct) ?? 0;
-        var premiumExpiry = services.GetService<MembershipAccessService>() is { } membership
+        var premiumExpiry = !legacy && services.GetService<MembershipAccessService>() is { } membership
             ? await membership.EffectiveExpiry(user, now, ct) : settings.PremiumEnabled ? await PremiumEntitlements.ExpiryAsync(Db, user, now, ct) : null;
         var premiumExtra = FeaturePermissionService.Extra(settings, premiumExpiry.HasValue);
         var standardAllowance = settings.FreeAllowance + premiumExtra;
@@ -92,8 +107,7 @@ public sealed class ValuationUsageService(IServiceProvider services, TimeProvide
             Db.ValuationUsageRequests.Add(row);
         }
 
-        var settings = await SettingsAsync(ct);
-        var usage = await ReadUsageAsync(user, settings, now, true, ct);
+        var usage = await ReadUsageAsync(user, now, true, ct);
         var paid = usage.FreeRemaining == 0 && usage.PaidRemaining > 0;
         var denied = usage.FreeRemaining == 0 && !paid;
         row.Paid = paid;

@@ -53,7 +53,7 @@ export function MembershipProvider({ user, children }: { user?: string; children
     {(panel==='premium'||panel==='card') && <Modal animationType={reduced?'none':'slide'} onRequestClose={close}>
       <SafeAreaView style={{flex:1,backgroundColor:P.background}}>
         <ScrollView contentContainerStyle={styles.content}>
-          <View style={styles.row}><Text style={ScreenUI.heading}>{panel==='card'?'My Broker Card':'Landzo Premium'}</Text>
+          <View style={styles.row}><Text style={ScreenUI.heading}>{panel==='card'?'My Broker Card':'Land OG Premium'}</Text>
             <ScreenButton label="Close" variant="text" onPress={close}/></View>
           {panel==='card' && allowed(data,'brokerCard') && authService.getAccessToken()
             ? <BrokerCardEditor token={authService.getAccessToken()!}/> : <PremiumScreen />}
@@ -83,7 +83,7 @@ export function MembershipStatusCard({ profile=false }: { profile?: boolean }) {
   const premium=activePremium(data);
   return <View style={styles.box}>
     <View style={styles.row}>
-      <View style={{flexShrink:1}}>{premium?<PremiumBadge/>:<Text style={styles.title}>{profile?'Free':'Landzo Premium'}</Text>}
+      <View style={{flexShrink:1}}>{premium?<PremiumBadge/>:<Text style={styles.title}>{profile?'Free':'Land OG Premium'}</Text>}
         <Text style={ScreenUI.subtitle}>{premium?'Active membership':profile?'Active membership':'Compare plans'}</Text></View>
       <ScreenButton variant="compact" label={premium?(profile?'Manage Membership':'View details'):'Explore Premium'} onPress={()=>open('premium')}/>
     </View>

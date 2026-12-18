@@ -11,7 +11,7 @@ case "${ACTION:-}" in
       export "$key=$value"
     done
     exec eas update --platform android --channel preview --environment production \
-      --message "Landzo candidate ${GITHUB_SHA:?}" --non-interactive
+      --message "Land OG candidate ${GITHUB_SHA:?}" --non-interactive
     ;;
   promote) source_branch=preview ;;
   rollback) source_branch=production ;;
@@ -31,4 +31,4 @@ eas update:view "$UPDATE_GROUP" --json |
   { echo "Expected an Android update group on $source_branch." >&2; exit 1; }
 
 exec eas update:republish --group "$UPDATE_GROUP" --destination-channel production \
-  --platform android --message "Landzo $ACTION $UPDATE_GROUP" --non-interactive
+  --platform android --message "Land OG $ACTION $UPDATE_GROUP" --non-interactive
